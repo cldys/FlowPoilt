@@ -383,7 +383,10 @@ function Drafts({ id }: { id: string }) {
                   <b>{d.title}</b>
                   <p>{d.brief || '暂无活动规则'}</p>
                 </div>
-                <span className="rev">修订 {d.revision}</span>
+                <span className="rev">
+                  修订 {d.revision}
+                  {d.publishedRevision ? ' · 已发布 ' + d.publishedRevision : ''}
+                </span>
                 <time>{timestamp(d.updatedAt)}</time>
                 <ChevronRight size={16} />
               </button>

@@ -39,6 +39,8 @@ export const draftSchema = draftInput.extend({
   id: z.uuid(),
   revision: z.number().int().positive(),
   updatedAt: z.iso.datetime(),
+  publishedRevision: z.int().positive().nullable().optional(),
+  publishedTitle: z.string().nullable().optional(),
 })
 export type Draft = z.infer<typeof draftSchema>
 export const detailSchema = draftSchema.extend({ document: workflowDocument })

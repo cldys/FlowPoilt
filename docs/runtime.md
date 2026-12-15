@@ -37,7 +37,7 @@
 
 ## 执行记录与事件流
 
-`GET /api/executions` 返回本人最近 100 个测试执行，标题及修订来自固定快照。`GET /api/executions/{id}` 在同一数据库快照内读取该实例的事件、节点尝试和动作流水。读取历史不调用节点服务。
+`GET /api/executions` 按活动、修订和来源筛选，返回本人最近 100 条匹配的测试或演示发布执行，标题及修订来自固定快照。`GET /api/executions/{id}` 在同一数据库快照内读取该实例的事件、节点尝试和动作流水。读取历史不调用节点服务。
 
 `GET /api/executions/{id}/events?after=2` 通过 SSE 发送序号大于 2 的事件。起点默认为 -1，自动重连时 Last-Event-ID 优先。每批重新检查账号、角色和会话。complete 表示到达终态，revoked 表示权限失效。客户端断线不影响服务端执行。
 

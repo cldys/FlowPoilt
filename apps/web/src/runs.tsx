@@ -22,6 +22,7 @@ import {
   detailSchema,
   draftSchema,
   executionDetail,
+  type DemoOrder,
   executionSummary,
   registry,
   validateGraph,
@@ -75,8 +76,8 @@ export default function Runs({ user, route }: { user: string; route: string }) {
   const [, , key, id, revision] = route.split('/')
   return (
     <div className="runs">
-      {key === 'new' ? (
-        <Start user={user} initial={id} revision={revision} />
+      {key === 'new' || key === 'published' ? (
+        <Start user={user} initial={id} revision={revision} published={key === 'published'} />
       ) : key && /^[a-f0-9-]{36}$/.test(key) ? (
         <Details user={user} id={key} />
       ) : (
@@ -88,16 +89,27 @@ export default function Runs({ user, route }: { user: string; route: string }) {
 function Overview({ user }: { user: string }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
+  const [activity, setActivity] = useState('')
+  const [revision, setRevision] = useState('')
+  const [source, setSource] = useState('')
+  const list = useQuery({
+    queryKey: ['drafts', user],
+    queryFn: async () => draftSchema.array().parse(await api('/workflows')),
+  })
+  const params = new URLSearchParams()
+  if (activity) params.set('workflowId', activity)
+  if (revision) params.set('revision', revision)
+  if (source) params.set('source', source)
   const runs = useQuery({
-    queryKey: ['runs', user],
-    queryFn: async () => executionSummary.array().parse(await api('/executions')),
+    queryKey: ['runs', user, activity, revision, source],
+    queryFn: async () => executionSummary.array().parse(await api('/executions?' + params)),
     refetchInterval: 4000,
   })
   const rows = runs.data ?? []
   const visible = rows.filter(
     (r) =>
       (!status || status === r.status) &&
-      [r.title, r.userId, r.eventId, r.id].some((v) =>
+      [r.title, r.userId, r.eventId, r.orderId ?? '', r.id].some((v) =>
         v.toLowerCase().includes(query.toLowerCase().trim()),
       ),
   )
@@ -106,14 +118,52 @@ function Overview({ user }: { user: string }) {
       <div className="pageTitle">
         <div>
           <h1>执行中心</h1>
-          <p>最近 100 次测试执行 · 仅使用个人模拟数据</p>
+          <p>筛选后最近 100 条记录 · 仅使用个人模拟数据</p>
         </div>
-        <button className="primary" onClick={() => nav('/new')}>
-          <Play size={16} />
-          新建测试
-        </button>
+        <div className="runButtons">
+          <button className="secondary" onClick={() => nav('/published')}>
+            <Radio size={16} />
+            发送演示事件
+          </button>
+          <button className="primary" onClick={() => nav('/new')}>
+            <Play size={16} />
+            新建测试
+          </button>
+        </div>
       </div>
       <div className="runFilters">
+        <select
+          aria-label="筛选活动"
+          value={activity}
+          onChange={(e) => setActivity(e.target.value)}
+        >
+          <option value="">全部活动</option>
+          {list.data?.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.title} · {d.id.slice(0, 6)}
+            </option>
+          ))}
+        </select>
+        <input
+          className="versionFilter"
+          aria-label="筛选修订"
+          placeholder="修订号"
+          inputMode="numeric"
+          value={revision}
+          onChange={(e) => {
+            const v = e.target.value
+            if (!v || (/^[1-9]\d{0,9}$/.test(v) && Number(v) <= 2147483647)) setRevision(v)
+          }}
+        />
+        <select
+          aria-label="筛选来源"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+        >
+          <option value="">全部来源</option>
+          <option value="published">发布演示</option>
+          <option value="test">测试执行</option>
+        </select>
         <div className="field">
           <Search size={16} />
           <input
@@ -140,6 +190,11 @@ function Overview({ user }: { user: string }) {
           刷新
         </button>
       </div>
+      {runs.data && (
+        <p className="runCount">
+          当前结果 {visible.length} 笔 · 成功发券 {visible.reduce((n, r) => n + r.issued, 0)} 张
+        </p>
+      )}
       <section className="list">
         {runs.isPending ? (
           <p className="empty">正在加载…</p>
@@ -160,7 +215,9 @@ function Overview({ user }: { user: string }) {
               <div className="info">
                 <b>{r.title}</b>
                 <p>
-                  修订 {r.revision} · {r.userId} · {r.eventId}
+                  {r.source === 'published' ? '发布演示' : '测试执行'} · 修订 {r.revision} ·{' '}
+                  {r.userId} · {r.orderId ?? r.eventId} ·{' '}
+                  {r.issued ? '已发 ' + r.issued + ' 张券' : r.reason}
                 </p>
               </div>
               <time>{stamp(r.createdAt)}</time>
@@ -177,7 +234,9 @@ function Start({
   user,
   initial,
   revision,
+  published,
 }: {
+  published: boolean
   user: string
   initial?: string
   revision?: string
@@ -187,6 +246,14 @@ function Start({
   const [amount, setAmount] = useState('100.00')
   const [eventId, setEvent] = useState(() => crypto.randomUUID() as string)
   const [fault, setFault] = useState('')
+  const [example, setExample] = useState('')
+  type Sample = DemoOrder & { eventId: string; occurredAt: string }
+  const examples = useQuery({
+    queryKey: ['paymentExamples'],
+    enabled: published,
+    queryFn: async () => (await api('/demo/payment-examples')) as Sample[],
+  })
+  const sample = examples.data?.find((s) => s.eventId === example)
   const list = useQuery({
     queryKey: ['drafts', user],
     queryFn: async () => draftSchema.array().parse(await api('/workflows')),
@@ -196,12 +263,18 @@ function Start({
     queryFn: async () => demoSchema.parse(await api('/demo')),
     gcTime: 0,
   })
-  const id = choice ? list.data?.find((d) => d.id === choice)?.id : list.data?.[0]?.id
-  const pinned = id === initial ? revision : undefined
+  const candidates = list.data?.filter((d) => !published || d.publishedRevision)
+  const target = choice ? candidates?.find((d) => d.id === choice) : candidates?.[0]
+  const id = target?.id
+  const pinned = published
+    ? target?.publishedRevision?.toString()
+    : id === initial
+      ? revision
+      : undefined
   const unavailable =
     !!choice &&
     !!list.data &&
-    (!id || (choice === initial && !/^[1-9]\d{0,9}$/.test(revision ?? '')))
+    (!id || (!published && choice === initial && !/^[1-9]\d{0,9}$/.test(revision ?? '')))
   const draft = useQuery({
     queryKey: ['testFlow', user, id, pinned],
     enabled: !!id && !unavailable,
@@ -224,20 +297,25 @@ function Start({
     mutationFn: async () => {
       const payload = {
         workflowId: flow!.id,
-        revision: flow!.revision,
+        revision: published ? undefined : flow!.revision,
         eventId,
         userId: customer,
-        fault: fault || undefined,
+        fault: published ? undefined : fault || undefined,
+        occurredAt: trigger === 'paid' ? sample?.occurredAt : undefined,
       }
-      if (trigger === 'manual') return api('/executions', { ...payload, type: 'manual' })
+      if (trigger === 'manual')
+        return api(published ? '/published-events' : '/executions', {
+          ...payload,
+          type: 'manual',
+        })
       return api(
-        '/events',
+        published ? '/published-events' : '/events',
         trigger === 'register'
           ? { ...payload, type: 'user.registered' }
           : {
               ...payload,
               type: 'order.paid',
-              orderId: eventId,
+              orderId: sample?.orderId ?? eventId,
               paidAmountFen: Math.round(Number(amount) * 100),
             },
       )
@@ -253,8 +331,12 @@ function Start({
       <Back />
       <div className="pageTitle">
         <div>
-          <h1>新建测试</h1>
-          <p>固定所选修订，积分、发券与短信仅写入个人模拟账本。</p>
+          <h1>{published ? '发送演示事件' : '新建测试'}</h1>
+          <p>
+            {published
+              ? '按事件到达时生效的版本执行，仅写入个人模拟账本。'
+              : '固定所选修订，积分、发券与短信仅写入个人模拟账本。'}
+          </p>
         </div>
       </div>
       <div className="runGrid">
@@ -267,31 +349,73 @@ function Start({
         >
           <h2>触发设置</h2>
           <label>
-            流程草稿
+            {published ? '已发布活动' : '流程草稿'}
             <select
               value={id ?? ''}
               onChange={(e) => {
                 setChoice(e.target.value)
                 setFault('')
+                setExample('')
+                setEvent(crypto.randomUUID())
               }}
             >
               {unavailable && !id && (
                 <option value="" disabled>
-                  请选择流程草稿
+                  {published ? '请选择已发布活动' : '请选择流程草稿'}
                 </option>
               )}
-              {list.data?.map((d) => (
+              {candidates?.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.title} · 修订 {d.id === id && pinned ? pinned : d.revision}
+                  {published ? d.publishedTitle : d.title} · 修订{' '}
+                  {published
+                    ? d.publishedRevision
+                    : d.id === id && pinned
+                      ? pinned
+                      : d.revision}
                 </option>
               ))}
             </select>
           </label>
           {unavailable && <p role="alert">指定的草稿或修订不可用，请重新选择流程。</p>}
-          {list.data?.length === 0 && <p>请先在工作台保存一份草稿。</p>}
+          {candidates?.length === 0 && (
+            <p>
+              {published
+                ? '请在审批中心发布获批版本后再发送事件。'
+                : '请先在工作台保存一份草稿。'}
+            </p>
+          )}
+          {published && trigger === 'paid' && (
+            <label>
+              订单样例
+              <select
+                value={example}
+                onChange={(e) => {
+                  const s = examples.data?.find((s) => s.eventId === e.target.value)
+                  setExample(e.target.value)
+                  setEvent(s?.eventId ?? crypto.randomUUID())
+                  if (s) {
+                    setCustomer(s.userId)
+                    setAmount((s.paidAmountFen / 100).toFixed(2))
+                  }
+                }}
+              >
+                <option value="">自定义订单</option>
+                {examples.data?.map((s) => (
+                  <option key={s.eventId} value={s.eventId}>
+                    {s.orderId} · {s.userId} · ¥{(s.paidAmountFen / 100).toFixed(2)}
+                  </option>
+                ))}
+              </select>
+              {sample && <small>事件时间 · {stamp(sample.occurredAt)}（上海）</small>}
+            </label>
+          )}
           <label>
             模拟用户
-            <select value={customer} onChange={(e) => setCustomer(e.target.value)}>
+            <select
+              disabled={!!sample}
+              value={customer}
+              onChange={(e) => setCustomer(e.target.value)}
+            >
               {demo.data?.customers.map((u) => (
                 <option key={u.userId} value={u.userId}>
                   {u.userId} · {u.name} · {u.isMember ? 'LV' + u.level : '非会员'}
@@ -303,6 +427,7 @@ function Start({
             <label>
               实付金额（元）
               <input
+                disabled={!!sample}
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -310,24 +435,31 @@ function Start({
             </label>
           )}
           <label>
-            事件编号{trigger === 'paid' ? '（同时用作订单编号）' : ''}
-            <input maxLength={80} value={eventId} onChange={(e) => setEvent(e.target.value)} />
+            事件编号{trigger === 'paid' && !sample ? '（同时用作订单编号）' : ''}
+            <input
+              disabled={!!sample}
+              maxLength={80}
+              value={eventId}
+              onChange={(e) => setEvent(e.target.value)}
+            />
           </label>
-          <label>
-            模拟故障
-            <select value={fault} onChange={(e) => setFault(e.target.value)}>
-              <option value="">无故障</option>
-              {graph?.nodes.some((n) => n.type === 'coupon') && (
-                <option value="coupon-response-lost">发券入账后响应丢失</option>
-              )}
-              {graph?.nodes.some((n) => n.type === 'points') && (
-                <>
-                  <option value="points-timeout">积分首次超时</option>
-                  <option value="points-down">积分持续超时</option>
-                </>
-              )}
-            </select>
-          </label>
+          {!published && (
+            <label>
+              模拟故障
+              <select value={fault} onChange={(e) => setFault(e.target.value)}>
+                <option value="">无故障</option>
+                {graph?.nodes.some((n) => n.type === 'coupon') && (
+                  <option value="coupon-response-lost">发券入账后响应丢失</option>
+                )}
+                {graph?.nodes.some((n) => n.type === 'points') && (
+                  <>
+                    <option value="points-timeout">积分首次超时</option>
+                    <option value="points-down">积分持续超时</option>
+                  </>
+                )}
+              </select>
+            </label>
+          )}
           {(list.error || demo.error || draft.error || start.error) && (
             <p role="alert">
               {message(start.error ?? draft.error ?? list.error ?? demo.error)}
@@ -350,12 +482,12 @@ function Start({
               disabled={!selected || !valid || start.isPending}
             >
               <Play size={15} />
-              启动执行
+              {published ? '发送事件' : '启动执行'}
             </button>
           </div>
         </form>
         <section className="runPanel">
-          <h2>测试快照</h2>
+          <h2>{published ? '发布快照' : '测试快照'}</h2>
           <p>{flow?.brief || '暂无活动规则'}</p>
           <dl>
             <dt>触发节点</dt>
@@ -372,19 +504,29 @@ function Start({
               <div className="runPair" key={template}>
                 <dt>{template}</dt>
                 <dd>
-                  {flow && demo.data && (
-                    <Stock
-                      key={flow.id + template}
-                      workflowId={flow.id}
-                      template={template}
-                      remaining={
-                        demo.data.inventory.find(
+                  {flow &&
+                    demo.data &&
+                    (published ? (
+                      <span>
+                        库存{' '}
+                        {demo.data.inventory.find(
                           (i) => i.workflowId === id && i.template === template,
-                        )?.remaining ?? 10
-                      }
-                      refresh={() => void demo.refetch()}
-                    />
-                  )}
+                        )?.remaining ?? 10}{' '}
+                        张
+                      </span>
+                    ) : (
+                      <Stock
+                        key={flow.id + template}
+                        workflowId={flow.id}
+                        template={template}
+                        remaining={
+                          demo.data.inventory.find(
+                            (i) => i.workflowId === id && i.template === template,
+                          )?.remaining ?? 10
+                        }
+                        refresh={() => void demo.refetch()}
+                      />
+                    ))}
                 </dd>
               </div>
             ))}
@@ -542,7 +684,8 @@ function Details({ id, user }: { id: string; user: string }) {
             {run.title} <Badge state={run.status} />
           </h1>
           <p>
-            修订 {run.revision} · 用户 {run.userId} · {stamp(run.createdAt)}（上海）
+            {run.source === 'published' ? '发布演示' : '测试执行'} · 修订 {run.revision} · 用户{' '}
+            {run.userId} · {stamp(run.createdAt)}（上海）
           </p>
         </div>
         <div className="runButtons">
@@ -661,6 +804,12 @@ function Details({ id, user }: { id: string; user: string }) {
               <dd>{run.id}</dd>
               <dt>事件编号</dt>
               <dd>{run.eventId}</dd>
+              {run.orderId && (
+                <>
+                  <dt>订单编号</dt>
+                  <dd>{run.orderId}</dd>
+                </>
+              )}
               <dt>接收次数</dt>
               <dd>{run.received} 次</dd>
               <dt>{run.status === 'FAILED' ? '失败原因' : '执行结果'}</dt>

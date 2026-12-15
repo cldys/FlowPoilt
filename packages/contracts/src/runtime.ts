@@ -50,6 +50,16 @@ export const executionStatus = z.enum([
   'CANCELLED',
   'SUCCEEDED',
 ])
+export const executionFilter = z.strictObject({
+  workflowId: z.uuid().optional(),
+  revision: z
+    .string()
+    .regex(/^[1-9][0-9]{0,9}$/)
+    .transform(Number)
+    .pipe(base.revision)
+    .optional(),
+  source: z.enum(['published', 'test']).optional(),
+})
 export const executionSummary = z.object({
   id: z.uuid(),
   workflowId: z.uuid(),
@@ -57,6 +67,9 @@ export const executionSummary = z.object({
   revision: z.int(),
   eventId: key,
   userId: key,
+  source: z.enum(['test', 'published']),
+  orderId: key.nullable(),
+  issued: z.int().nonnegative(),
   status: executionStatus,
   nodeId: z.string().nullable(),
   reason: z.string().nullable(),

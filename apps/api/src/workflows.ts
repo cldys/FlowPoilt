@@ -74,7 +74,9 @@ export class WorkflowController {
   async list(@Actor() user: Session) {
     const db = await this.services.connect()
     return db.query(
-      `SELECT ${columns} FROM workflows WHERE owner_id=$1 ORDER BY updated_at DESC,id DESC`,
+      `SELECT ${columns},published_revision AS "publishedRevision",
+         (SELECT v.title FROM workflow_versions v WHERE v.workflow_id=workflows.id AND v.revision=workflows.published_revision) AS "publishedTitle"
+       FROM workflows WHERE owner_id=$1 ORDER BY updated_at DESC,id DESC`,
       [user.profile.id],
     )
   }

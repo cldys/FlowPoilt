@@ -28,6 +28,7 @@ import {
   recordOrder,
   controlExecution,
 } from '@flowpilot/database'
+import { fiveOrders } from './examples'
 import { Services } from './services'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 
@@ -84,6 +85,10 @@ export class RuntimeController {
         throw new BadRequestException({ message: '流程校验失败', issues: e.problems })
       throw e
     }
+  }
+  @Get('demo/payment-examples')
+  examples() {
+    return fiveOrders().events
   }
   @Get('demo')
   async demo(@Actor() user: Session) {

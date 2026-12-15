@@ -1,6 +1,6 @@
 # FlowPilot 智能营销流程编排与仿真平台
 
-**本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行、虚拟时钟仿真、逐单预检、只读回放、Copilot 编排提案、知识库与规则预审。[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)　[仿真预检指南](docs/simulation.md)　[Copilot 操作与评测指南](docs/copilot.md)
+**本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行、虚拟时钟仿真、逐单预检、只读回放、Copilot 编排提案、知识库、规则预审、审批与演示发布。[审批与回放指南](docs/approval-release.md)　[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)　[仿真预检指南](docs/simulation.md)　[Copilot 操作与评测指南](docs/copilot.md)
 
 使用 Node.js 24+、pnpm 11.4.0 和 Docker Compose，在仓库根目录运行以下命令。
 
@@ -20,6 +20,8 @@ pnpm dev
 **体验五笔订单预检**　在「会员满额礼」画布中，将金额条件改成严格大于 100 元，限领改成每天一次。点「仿真预检」和「确认并运行」。即使总计发出两张券，报告仍会指出 O03 漏发、O05 多发。点错单定位节点，将条件恢复为「≥」和「活动期间每人一次」，点「按当前画布重跑」。应有 5 笔符合预期，U03、U04 各得一张券，库存剩余 8 张。
 
 仿真可直接使用未保存的有效画布，每轮独立，支持单步、推进时间和查看历史报告。点击「AI 预审本轮」，核对原文后选择「开始预审」。预览 O03 的比较符与 O05 的限领周期，确认应用后按当前画布重跑。旧报告保留原判定。
+
+**体验发布与回放**　用没有测试发券记录的新活动完成预检，保存后回工作台点「审批」。由另一个审批账号通过，原运营发布指定修订，再从执行中心逐笔发送五个演示订单。按活动和修订筛选，确认只给 O03、O04 发券，回放 O05 查看次日限领。详见[审批与演示发布](docs/approval-release.md)。
 
 **体验编排助手**　打开空白流程，点击「Copilot」和「生成会员满额礼」。发送后预览差异，确认应用。再输入「只把金额门槛调到 150 元」，可以拒绝，也可确认后一次撤销。预置演示无需模型。知识库使用本地全文和向量检索。实际模型评测单独记录。
 
@@ -174,7 +176,7 @@ flowchart TB
 | 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/add-scenario-center/proposal.md) | [8 项](openspec/changes/add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
 | 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
 
-**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 的五项功能已有本地实现，真实模型三轮评测 A07 与供应方用量对账 X03 待验证，[变更保持活动](openspec/changes/add-ai-copilot/tasks.md)。阶段 06 负责审批发布。阶段 07 把操作路径包装成六个可直接体验的入口。阶段 08 完成候选版本验收。
+**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 的五项功能已有本地实现，真实模型三轮评测 A07 与供应方用量对账 X03 待验证，[变更保持活动](openspec/changes/add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 把操作路径包装成六个可直接体验的入口。阶段 08 完成候选版本验收。
 
 可以借鉴既有 workflow-system 的登录、条件更新和审批事务实践。角色授权、对象归属与流程版本绑定需要单独实现。本仓库没有直接修改既有系统。
 

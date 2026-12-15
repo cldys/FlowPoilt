@@ -13,9 +13,13 @@ import {
 import type { Response } from 'express'
 import { setTimeout as pause } from 'node:timers/promises'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
+import { executionFilter } from '@flowpilot/contracts'
 import { Services } from './services'
 
 const summary = `e.id,e.workflow_id AS "workflowId",v.title,e.revision,e.event_id AS "eventId",e.user_id AS "userId",
+ CASE WHEN e.published_revision IS NULL THEN 'test' ELSE 'published' END AS source,
+ e.event->>'orderId' AS "orderId",
+ (SELECT count(*)::int FROM demo_actions a WHERE a.execution_id=e.id AND a.kind='coupon' AND a.outcome='已发放') AS issued,
  e.status,e.node_id AS "nodeId",e.reason,e.received,e.version,e.created_at AS "createdAt",e.updated_at AS "updatedAt",e.available_at AS "availableAt"`
 const owned = `FROM executions e JOIN workflow_versions v ON v.workflow_id=e.workflow_id AND v.revision=e.revision WHERE e.owner_id=$1`
 
@@ -25,11 +29,18 @@ const owned = `FROM executions e JOIN workflow_versions v ON v.workflow_id=e.wor
 export class RecordsController {
   constructor(private readonly services: Services) {}
   @Get()
-  async list(@Actor() user: Session) {
+  async list(@Actor() user: Session, @Query() query: unknown) {
+    const filters = executionFilter.safeParse(query)
+    if (!filters.success) throw new BadRequestException('请检查活动、修订和事件来源')
+    const { workflowId, revision, source } = filters.data
     const db = await this.services.connect()
     return db.query(
-      `SELECT ${summary} ${owned} ORDER BY e.created_at DESC,e.id DESC LIMIT 100`,
-      [user.profile.id],
+      `SELECT ${summary} ${owned}
+       AND ($2::uuid IS NULL OR e.workflow_id=$2)
+       AND ($3::int IS NULL OR e.revision=$3)
+       AND ($4::boolean IS NULL OR (e.published_revision IS NOT NULL)=$4)
+       ORDER BY e.created_at DESC,e.id DESC LIMIT 100`,
+      [user.profile.id, workflowId, revision, source ? source === 'published' : null],
     )
   }
   @Get(':id')

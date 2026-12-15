@@ -46,6 +46,9 @@ export async function lab(t, { clock } = {}) {
     await db.query(
       'CREATE FUNCTION public.now() RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT instant FROM public.lab_clock $$',
     )
+    await db.query(
+      'CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$ SELECT instant FROM public.lab_clock $$',
+    )
     assert.equal((await db.query('SELECT now() AS ts'))[0].ts.getTime(), Date.parse(clock))
   }
   await db.runMigrations()

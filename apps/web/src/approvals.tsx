@@ -8,14 +8,42 @@ import {
   approverSchema,
   detailSchema,
   registry,
+  upstream,
+  type Variables,
+  type Condition,
   type Approval,
   type Profile,
 } from '@flowpilot/contracts'
 import { api, ApiError, queryClient } from './api'
 import { Difference } from './editor/comparison'
-import { fieldLabel, portLabel } from './editor/model'
+import { describe, opLabel, portLabel } from './editor/model'
 import './approvals.css'
 
+function conditions(group: Condition, variables: Variables): string {
+  return group.rules
+    .map((rule) => {
+      if ('logic' in rule) return '（' + conditions(rule, variables) + '）'
+      const output = variables.get(rule.field)
+      const value =
+        output?.kind === 'money'
+          ? '¥' + Number(rule.value) / 100
+          : typeof rule.value === 'boolean'
+            ? rule.value
+              ? '是'
+              : '否'
+            : JSON.stringify(rule.value)
+      return (
+        (output?.label ?? rule.field) +
+        '（' +
+        rule.field.split('.')[0] +
+        '） ' +
+        opLabel[rule.operator] +
+        ' ' +
+        value
+      )
+    })
+    .join(group.logic === 'and' ? ' 且 ' : ' 或 ')
+}
 const labels = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }
 const stamp = (date: string) =>
   new Date(date).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
@@ -108,6 +136,14 @@ function Releases({
         )}
       </div>
       <p>仅供演示。发布只切换新事件入口，已有任务继续使用原版本。</p>
+      {active && (
+        <button
+          className="reviewLink"
+          onClick={() => (location.hash = '/executions/published/' + a.workflowId)}
+        >
+          发送演示事件
+        </button>
+      )}
       {history.data.length > 0 && (
         <details>
           <summary>发布历史 · {history.data.length}</summary>
@@ -236,16 +272,14 @@ function Snapshot({
               <small>{node.id}</small>
             </b>
             <div>
-              {Object.entries(node.config).map(([k, v]) => (
-                <p key={k}>
-                  {fieldLabel[k] ?? k}　
-                  {k === 'amountFen'
-                    ? '¥' + Number(v) / 100
-                    : typeof v === 'object'
-                      ? JSON.stringify(v)
-                      : String(v)}
-                </p>
-              ))}
+              <p>
+                {node.type === 'condition'
+                  ? conditions(node.config.when, upstream(graph, node.id))
+                  : describe(node)}
+              </p>
+              {node.type === 'coupon' && <p>券模板 · {node.config.template}</p>}
+              {node.type === 'copy' && <p>最多 {node.config.maxLength} 字</p>}
+              {node.type === 'classify' && <p>{node.config.prompt}</p>}
               <small>
                 {graph.edges
                   .filter((e) => e.source === node.id)

@@ -39,6 +39,21 @@
 .runFilters {
   margin-bottom: 16px;
 }
+.versionFilter {
+  width: 90px;
+  background: white;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.runFilters select {
+  max-width: 185px;
+}
+.runCount {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 16px 0;
+}
 .runFilters .field {
   width: clamp(212px, 35%, 340px);
   height: 39px;
@@ -286,8 +301,13 @@
   .runFilters {
     gap: 8px;
   }
+  .runs .info p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+  }
   .runFilters .field {
-    min-width: 0;
+    min-width: 170px;
     flex: 1;
   }
   .runFilters select {
