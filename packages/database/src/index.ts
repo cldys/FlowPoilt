@@ -1,4 +1,6 @@
 import 'reflect-metadata'
+import { Knowledge1797292809000 } from './migrations/1797292809000-knowledge'
+export * from './knowledge'
 import { Proposals1797292808000 } from './migrations/1797292808000-proposals'
 import { Copilot1797292807000 } from './migrations/1797292807000-copilot'
 export * from './model'
@@ -32,6 +34,7 @@ export function createDatabase(config: Config) {
       SimulationChecks1797292806000,
       Copilot1797292807000,
       Proposals1797292808000,
+      Knowledge1797292809000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

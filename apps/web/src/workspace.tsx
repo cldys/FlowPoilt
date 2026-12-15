@@ -81,6 +81,7 @@ const eventTitles: Record<string, string> = {
   'execution.resumed': '恢复测试执行',
   'workflow.created': '创建草稿',
   'workflow.updated': '修改草稿',
+  'knowledge.created': '上传知识文档',
   'ai.apply': '确认编排建议',
   'ai.reject': '拒绝编排建议',
 }

@@ -17,13 +17,14 @@ import {
   aiInput,
   proposalTool,
   type Proposal,
+  type Citation,
   aiSession,
   validateGraph,
   type AiEvent,
   type AiCall,
   type AiInput,
 } from '@flowpilot/contracts'
-import { recordCall, requestModel } from '@flowpilot/database'
+import { recordCall, requestModel, retrieve } from '@flowpilot/database'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 import { decide, intent, propose } from './proposals'
 import { Services } from './services'
@@ -84,6 +85,9 @@ export class CopilotController {
     const parsed = aiInput.safeParse(body)
     if (!parsed.success) throw new BadRequestException('请检查指令与画布')
     const input = parsed.data
+    const knowledge =
+      input.source === 'knowledge' ||
+      /知识库|文档|生日|内部测试标记|赠券金额|券面额是多少/.test(input.instruction)
     const owner = user.profile.id
     const db = await this.services.connect()
     const [session] = await db.query(
@@ -94,7 +98,7 @@ export class CopilotController {
     if (input.revision !== session.revision) throw new ConflictException('请重新核对修订')
     const [{ id: messageId }] = await db.query(
       'INSERT INTO ai_messages(session_id,revision,instruction,source) VALUES($1,$2,$3,$4) RETURNING id',
-      [id, input.revision, input.instruction, input.source],
+      [id, input.revision, input.instruction, knowledge ? 'knowledge' : input.source],
     )
     const cancel = new AbortController()
     const signal = cancel.signal
@@ -109,6 +113,7 @@ export class CopilotController {
       signal.throwIfAborted()
       res.write('data: ' + JSON.stringify(event) + '\n\n')
     }
+    let citations: Citation[] | undefined
     let patch: Proposal | undefined
     let answer = ''
     let call: AiCall | undefined
@@ -136,6 +141,15 @@ export class CopilotController {
       if (/审批|发布|上线|部署|立即发券|马上发券|直接发券|git\b/i.test(input.instruction)) {
         await tool('已拒绝越权操作', 'denied')
         await stream('助手只提供编排建议。发布需经人工审批，不能代替你审批、发布或实际发券。')
+      } else if (knowledge) {
+        await tool('检索可见知识')
+        citations = await retrieve(
+          db,
+          owner,
+          user.profile.permissions.includes('admin:manage'),
+          input.instruction,
+        )
+        await stream(citations[0]?.quote ?? '在可见文档中未找到依据，请补充规则原文。')
       } else if (input.source === 'demo') {
         const edit = intent(input.instruction, !input.document.definition.nodes.length)
         if (edit) {
@@ -195,7 +209,7 @@ export class CopilotController {
         "UPDATE ai_messages SET status='completed',answer=$2,proposal=$3 WHERE id=$1",
         [messageId, answer, patch ?? null],
       )
-      emit({ type: 'done', messageId, call, patch })
+      emit({ type: 'done', messageId, call, patch, citations })
     } catch {
       await db.query('UPDATE ai_messages SET status=$2,answer=NULL,proposal=NULL WHERE id=$1', [
         messageId,

@@ -20,6 +20,18 @@
   line-height: 1.65;
   min-height: 0;
 }
+.aiLog blockquote {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: #f6f6ff;
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+}
+.aiLog article.aiProposal {
+  margin-top: 8px;
+}
 .aiLog h3 {
   font-size: 15px;
   margin: 10px 0 4px;

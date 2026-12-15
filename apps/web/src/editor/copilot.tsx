@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, X, ArrowUp, Square } from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
+import { Knowledge, Reference } from './knowledge'
 import { fitOptions } from './canvas'
 import {
   rewardBrief,
   workflowDocument,
   type Proposal,
+  type Citation,
   type AiEvent,
   type AiCall,
   type AiInput,
@@ -22,6 +24,7 @@ type Turn = {
   call?: AiCall
   messageId?: string
   patch?: Proposal
+  citations?: Citation[]
   state: 'active' | 'done' | 'error'
 }
 async function messages(
@@ -63,6 +66,7 @@ export function Copilot({
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
+  const [library, setLibrary] = useState(false)
   const [error, setError] = useState('')
   const [source, setSource] = useState<AiInput['source']>('demo')
   const [input, setInput] = useState('')
@@ -128,6 +132,7 @@ export function Copilot({
                   state: 'done',
                   call: event.call,
                   patch: event.patch,
+                  citations: event.citations,
                   messageId: event.messageId,
                 }
             }
@@ -157,11 +162,25 @@ export function Copilot({
       <div className="panelTitle">
         <Sparkles size={17} />
         <h2>Copilot</h2>
+        <button onClick={() => setLibrary(!library)}>{library ? '返回对话' : '知识库'}</button>
         <button aria-label="关闭助手" onClick={close}>
           <X size={16} />
         </button>
       </div>
-      <div className="aiLog" ref={log} role="log">
+      {open && library && (
+        <Knowledge
+          ask={() => {
+            setLibrary(false)
+            setSource('knowledge')
+          }}
+        />
+      )}
+      <div
+        className="aiLog"
+        style={library ? { display: 'none' } : undefined}
+        ref={log}
+        role="log"
+      >
         <h3>一起检查营销流程</h3>
         <p>
           {error ||
@@ -195,9 +214,17 @@ export function Copilot({
           <article key={i}>
             <p className="aiQuestion">{t.instruction}</p>
             <small>
-              {t.source === 'demo' ? '预置演示' : '本地模型'} · {t.tool ?? '准备中'}
+              {t.citations || t.source === 'knowledge'
+                ? '知识库原文'
+                : t.source === 'demo'
+                  ? '预置演示'
+                  : '本地模型'}{' '}
+              · {t.tool ?? '准备中'}
             </small>
             <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer || '正在处理…'}</p>
+            {t.citations?.map((item) => (
+              <Reference item={item} key={item.id + '-' + item.ordinal} />
+            ))}
             {t.patch && t.messageId && (
               <Preview patch={t.patch} id={t.messageId} store={store} />
             )}
@@ -216,6 +243,7 @@ export function Copilot({
         ))}
       </div>
       <form
+        hidden={library}
         onSubmit={(e) => {
           e.preventDefault()
           void send()
@@ -237,6 +265,7 @@ export function Copilot({
             onChange={(e) => setSource(e.target.value as AiInput['source'])}
           >
             <option value="demo">预置演示</option>
+            <option value="knowledge">知识库问答</option>
             <option value="model" disabled={!session?.available}>
               本地模型
             </option>

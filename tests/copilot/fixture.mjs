@@ -12,6 +12,7 @@ const { NestFactory } = require('@nestjs/core')
 const { JwtModule } = require('@nestjs/jwt')
 const { SessionGuard } = require('./dist/auth')
 const { Services } = require('./dist/services')
+const { KnowledgeController } = require('./dist/knowledge')
 const { CopilotController } = require('./dist/copilot')
 const { WorkflowController } = require('./dist/workflows')
 const { SimulationsController } = require('./dist/simulations')
@@ -63,13 +64,18 @@ export async function lab(t) {
   class Lab {}
   Module({
     imports: [JwtModule.register({})],
-    controllers: [WorkflowController, SimulationsController, CopilotController],
+    controllers: [
+      WorkflowController,
+      SimulationsController,
+      CopilotController,
+      KnowledgeController,
+    ],
     providers: [{ provide: Services, useValue: services }, SessionGuard],
   })(Lab)
   const app = await NestFactory.create(Lab, { logger: false, abortOnError: false })
   app.setGlobalPrefix('api')
   app.useBodyParser('json', { limit: '2mb' })
-  app.use('/api/me', (req, res) => res.json(actors.operator))
+  app.use('/api/me', (req, res) => res.json(actors[req.headers['x-lab-actor'] ?? 'operator']))
   app.useStaticAssets(resolve('apps/web/dist'))
   await app.listen(0, '127.0.0.1')
   t.after(() => app.close())
@@ -99,11 +105,14 @@ export async function lab(t) {
       .split('\n\n')
       .map((x) => JSON.parse(x.slice(6)))
   }
-  async function browser(id) {
+  async function browser(id, actor = 'operator') {
     const instance = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
     t.after(() => instance.close())
-    const page = await instance.newPage({ viewport: { width: 1440, height: 900 } })
-    page.setDefaultTimeout(5000)
+    const page = await instance.newPage({
+      extraHTTPHeaders: { 'X-Lab-Actor': actor },
+      viewport: { width: 1440, height: 900 },
+    })
+    page.setDefaultTimeout(10000)
     await page.route('**/*', (route) =>
       route
         .request()

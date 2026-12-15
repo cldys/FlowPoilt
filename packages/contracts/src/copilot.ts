@@ -10,7 +10,7 @@ export const aiInput = z.strictObject({
     .regex(/^[^\0]+$/),
   revision: z.int().positive(),
   document: workflowDocument,
-  source: z.enum(['demo', 'model']),
+  source: z.enum(['demo', 'model', 'knowledge']),
 })
 export type AiInput = z.infer<typeof aiInput>
 export type AiCall = {
@@ -26,8 +26,34 @@ export type AiCall = {
 }
 export type AiEvent =
   | { type: 'tool' | 'text' | 'error'; text: string }
-  | { type: 'done'; messageId: string; call?: AiCall; patch?: Proposal }
+  | { type: 'done'; messageId: string; call?: AiCall; patch?: Proposal; citations?: Citation[] }
 
+const plain = (size: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(size)
+    .regex(/^[^\0]+$/)
+export const knowledgeUpload = z.strictObject({
+  title: plain(120),
+  body: plain(50000),
+  visibility: z.enum(['public', 'private']),
+})
+export const knowledgeQuestion = z.strictObject({ question: plain(500) })
+export type Citation = {
+  id: string
+  title: string
+  ordinal: number
+  passage: string
+  quote: string
+}
+export type KnowledgeDoc = {
+  id: string
+  title: string
+  visibility: 'public' | 'private'
+  status: 'pending' | 'ready' | 'failed'
+}
 const money = z.int().positive().max(999999999)
 export const proposalCommand = z.strictObject({
   edit: z.discriminatedUnion('kind', [

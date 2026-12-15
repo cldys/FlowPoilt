@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core'
 import Redis from 'ioredis'
 import { Worker } from 'bullmq'
 import { heartbeatKey, readConfig, redisOptions } from '@flowpilot/config'
-import { createDatabase } from '@flowpilot/database'
+import { createDatabase, indexNextDocument } from '@flowpilot/database'
 import { runtimeQueue } from './runtime'
 
 @Injectable()
@@ -46,8 +46,9 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
     try {
       if (!this.db.isInitialized) await this.db.initialize()
       const [schema] = await this.db.query(
-        "SELECT to_regclass('public.execution_outbox') AS outbox",
+        "SELECT to_regclass('public.execution_outbox') AS outbox,to_regclass('public.knowledge_docs') AS knowledge",
       )
+      if (schema.knowledge && !this.stopped) await indexNextDocument(this.db)
       if (!this.runtime && schema.outbox && !this.stopped) {
         this.runtime = runtimeQueue(this.db, this.config, (error) => {
           if (Date.now() - this.lastError > 10000)
