@@ -51,8 +51,10 @@ export class RecordsController {
         [id],
       )
       const actions = await tx.query(
-        `SELECT node_id AS "nodeId",kind,amount,message,template,outcome,action_key AS "actionKey",created_at AS "createdAt"
-       FROM demo_actions WHERE execution_id=$1 ORDER BY created_at,node_id`,
+        `SELECT node_id AS "nodeId",kind,amount,message,template,outcome,action_key AS "actionKey",created_at AS "createdAt",
+       (SELECT min(n.version) FROM node_executions n WHERE n.execution_id=a.execution_id
+         AND n.action_key=a.action_key AND n.finished_at>=a.created_at) AS seq
+       FROM demo_actions a WHERE execution_id=$1 ORDER BY created_at,node_id`,
         [id],
       )
       return { ...row, events, steps, actions }

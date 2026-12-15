@@ -11,6 +11,7 @@ import {
   Undo2,
   Redo2,
   Network,
+  Play,
 } from 'lucide-react'
 import { arrange } from './layout'
 import { Transfer, Dialog } from './transfer'
@@ -254,6 +255,26 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           >
             <ListChecks size={17} />
             校验{issues.length > 0 && <i>{issues.length}</i>}
+          </button>
+          <button
+            aria-label="测试运行"
+            title="测试运行"
+            disabled={save.isPending}
+            onClick={() => {
+              if (issues.length) {
+                setReport({ source: doc, issues })
+                setSide('inspector')
+                return
+              }
+              if (dirty) {
+                setNotice('请先保存当前画布，再测试该修订')
+                return
+              }
+              location.hash = '/executions/new/' + saved.id + '/' + saved.revision
+            }}
+          >
+            <Play size={16} />
+            <span>测试运行</span>
           </button>
           <button className="primary" disabled={save.isPending} onClick={submit}>
             <Save size={16} />

@@ -33,7 +33,7 @@ import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
 const Editor = lazy(() => import('./editor'))
-const editorId = () => /^#\/workflows\/([0-9a-f-]{36})$/.exec(location.hash)?.[1]
+const Runs = lazy(() => import('./runs'))
 
 const starters = [
   {
@@ -67,6 +67,9 @@ const starters = [
 const eventTitles: Record<string, string> = {
   'auth.login': '登录工作台',
   'auth.logout': '退出登录',
+  'execution.started': '启动测试执行',
+  'execution.cancelled': '取消测试执行',
+  'execution.resumed': '恢复测试执行',
   'workflow.created': '创建草稿',
   'workflow.updated': '修改草稿',
 }
@@ -409,12 +412,17 @@ export function Workspace({
   exitFailed: boolean
 }) {
   const canEdit = who.permissions.includes('workflow:manage-own')
-  const [tab, setTab] = useState<'drafts' | 'history'>('drafts')
-  const [id, setId] = useState(editorId)
+  const [route, setRoute] = useState(location.hash)
+  const id = /^#\/workflows\/([0-9a-f-]{36})$/.exec(route)?.[1]
+  const tab = route.startsWith('#/executions')
+    ? 'runs'
+    : route === '#/activity'
+      ? 'history'
+      : 'drafts'
   useEffect(() => {
     function navigate() {
-      const next = editorId()
-      if (next === id) return
+      const next = location.hash
+      if (next === route) return
       if (
         id &&
         document.querySelector('[data-dirty="true"]') &&
@@ -423,11 +431,11 @@ export function Workspace({
         history.replaceState(null, '', '#/workflows/' + id)
         return
       }
-      setId(next)
+      setRoute(next)
     }
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
-  }, [id])
+  }, [route, id])
   if (canEdit && id)
     return (
       <Suspense fallback={<main className="loading">正在打开编辑器…</main>}>
@@ -440,13 +448,21 @@ export function Workspace({
         <Brand />
         <nav>
           {canEdit && (
-            <button aria-pressed={tab === 'drafts'} onClick={() => setTab('drafts')}>
+            <button aria-pressed={tab === 'drafts'} onClick={() => (location.hash = '')}>
               工作台
+            </button>
+          )}
+          {canEdit && (
+            <button
+              aria-pressed={tab === 'runs'}
+              onClick={() => (location.hash = '/executions')}
+            >
+              执行中心
             </button>
           )}
           <button
             aria-pressed={!canEdit || tab === 'history'}
-            onClick={() => setTab('history')}
+            onClick={() => (location.hash = '/activity')}
           >
             操作记录
           </button>
@@ -458,7 +474,10 @@ export function Workspace({
         </div>
         <button
           className="exit"
-          onClick={onExit}
+          onClick={() => {
+            location.hash = ''
+            onExit()
+          }}
           disabled={exiting}
           aria-label="退出登录"
           title="退出登录"
@@ -469,7 +488,15 @@ export function Workspace({
       </header>
       <div className="content">
         {exitFailed && <div role="alert">退出失败，请重试。</div>}
-        {canEdit && tab === 'drafts' ? <Drafts id={who.id} /> : <Activity id={who.id} />}
+        {canEdit && tab === 'runs' ? (
+          <Suspense fallback={<div className="empty">读取执行记录…</div>}>
+            <Runs user={who.id} route={route} key={route} />
+          </Suspense>
+        ) : canEdit && tab === 'drafts' ? (
+          <Drafts id={who.id} />
+        ) : (
+          <Activity id={who.id} />
+        )}
       </div>
     </main>
   )

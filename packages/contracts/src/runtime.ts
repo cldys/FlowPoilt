@@ -83,6 +83,7 @@ export const executionDetail = executionSummary.extend({
   ),
   actions: z.array(
     z.object({
+      seq: z.int(),
       nodeId: z.string(),
       kind: z.enum(['points', 'coupon', 'sms']),
       amount: z.int().nullable(),

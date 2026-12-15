@@ -49,6 +49,22 @@ test('R04、R05、R08 首次超时、落账后响应丢失、重试耗尽再恢�
       assert.equal((await request(path, token, {})).status, 409)
       for (const job of jobs) {
         await until(job.id, 'SUCCEEDED')
+        const url = '/executions/' + job.id
+        const history = c.executionDetail.parse(await api(url))
+        assert.deepEqual(await api(url), history)
+        assert.deepEqual(
+          history.actions.map((a) => a.kind),
+          ['coupon', 'points', 'sms'],
+        )
+        assert.equal(history.actions[1].amount, 100)
+        for (const receipt of history.actions) {
+          const request = history.steps.find((s) => s.seq === receipt.seq)
+          assert.equal(request.actionKey, receipt.actionKey)
+          assert.equal(
+            request.status,
+            job.id === jobs[1].id && receipt.kind === 'coupon' ? 'RETRYING' : 'SUCCEEDED',
+          )
+        }
         const ledger = await db.query(
           'SELECT kind FROM demo_actions WHERE execution_id=$1 ORDER BY kind',
           [job.id],

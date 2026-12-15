@@ -534,6 +534,11 @@
     padding: 0 6px;
   }
 }
+@media (max-width: 1060px) {
+  .studioTools > button > span {
+    display: none;
+  }
+}
 @media (max-width: 600px) {
   .studioTools button > span {
     display: none;
@@ -546,8 +551,12 @@
   }
   .studioTools {
     width: 100%;
-    justify-content: flex-end;
-    gap: 4px;
+    justify-content: space-between;
+    gap: 1px;
+  }
+  .studioHeader .studioTools button:not(.primary) {
+    min-width: 23px;
+    padding-inline: 2px;
   }
   .studioTitle h1 {
     font-size: 14px;

@@ -37,7 +37,7 @@ pnpm dev
 - `POST /api/workflows` 接受 title、brief 和可选的 document，服务端从会话确定归属。
 - `PUT /api/workflows/{id}/draft` 额外要求 baseRevision。过期修订返回 409。业务更新与审计写入同一事务。
 
-画布协议、修订与回退见[流程编辑器指南](editor.md)。运行能力由后续 OpenSpec 变更交付。
+画布协议、修订与回退见[流程编辑器指南](editor.md)。从已保存的画布启动测试，或直接打开[执行中心](http://127.0.0.1:5187/#/executions)，详见[运行时开发与验收](runtime.md)。
 
 ## 浏览器回归
 
