@@ -1,6 +1,6 @@
 # FlowPilot 智能营销流程编排与仿真平台
 
-**本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理和操作记录。[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)
+**本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行和只读回放。[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)
 
 使用 Node.js 24+、pnpm 11.4.0 和 Docker Compose，在仓库根目录运行以下命令。
 
@@ -13,9 +13,11 @@ pnpm db:seed
 pnpm dev
 ```
 
-打开 [本地工作台](http://127.0.0.1:5187/)，使用 `operator-a@flowpilot.test`，另开终端运行 `pnpm demo:password` 读取本机初始密码。选择「会员满额礼」并点「保存并编排」，即可检查会员条件、100 元门槛和两条出口。旧草稿可以从「编排流程」进入空画布后选择模板。登录页的分支切换是交互示意。执行、仿真、AI 调用、审批和测试场景中心属于后续阶段。
+打开 [本地工作台](http://127.0.0.1:5187/)，使用 `operator-a@flowpilot.test`，另开终端运行 `pnpm demo:password` 读取本机初始密码。选择「会员满额礼」并点「保存并编排」。旧草稿可以从「编排流程」进入空画布后选择模板。登录页的分支切换是交互示意。
 
-运营人员输入一段营销规则，得到可编辑的流程。发布前，系统用模拟用户和订单实际运行流程，按人、按单核对奖励，指出偏差发生在哪个节点。运营人员修正并复测后，由另一人审批指定版本。访客可以直接从**测试场景中心**体验整个过程中的关键环节。
+在新建的画布点击「测试运行」，选择会员 U03，先填 99.99 元启动执行，再点「再次测试」改为 100 元。打开[执行中心](http://127.0.0.1:5187/#/executions)对比两次判断的出口和发券流水。测试固定已保存的修订，使用个人模拟账本，AI 节点使用标明来源的预置输出。虚拟时钟仿真、模型调用、审批发布和测试场景中心属于后续阶段。
+
+**完整产品目标**　运营人员输入一段营销规则，得到可编辑的流程。发布前，系统用模拟用户和订单实际运行流程，按人、按单核对奖励，指出偏差发生在哪个节点。运营人员修正并复测后，由另一人审批指定版本。访客可以直接从**测试场景中心**体验整个过程中的关键环节。
 
 [测试场景中心设计](openspec/changes/add-scenario-center/design.md)　[76 条验收用例](docs/acceptance.md)　[五笔订单数据](fixtures/five-orders.json)　[AI 开发与提交规范](AGENTS.md)
 
@@ -153,13 +155,13 @@ flowchart TB
 
 ## 5. OpenSpec 交付路线
 
-采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 和 02 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)和[流程编辑器](openspec/specs/workflow-editor/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
+采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 至 03 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)和[持久化运行时](openspec/specs/workflow-runtime/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
 
 | 阶段 | 交付结果 | 依赖 | OpenSpec 提案 | 实现清单 | 通过条件 |
 |---|---|---|---|---|---|
 | 01 | 工程与资源权限 | 无 | [establish-project-foundation](openspec/changes/archive/2026-12-15-establish-project-foundation/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-establish-project-foundation/tasks.md) | 空库启动，角色撤销立即生效 |
 | 02 | 流程编辑器 | 01 | [add-workflow-editor](openspec/changes/archive/2026-12-15-add-workflow-editor/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-add-workflow-editor/tasks.md) | 从空白画布搭建新人流程，保存后重开 |
-| 03 | 持久化执行与模拟服务 | 02 | [add-workflow-runtime](openspec/changes/add-workflow-runtime/proposal.md) | [5 项](openspec/changes/add-workflow-runtime/tasks.md) | 重复投递、并发发券、超时重试与重启恢复 |
+| 03 | 持久化执行与模拟服务 | 02 | [add-workflow-runtime](openspec/changes/archive/2026-12-15-add-workflow-runtime/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-add-workflow-runtime/tasks.md) | 重复投递、并发发券、超时重试与重启恢复 |
 | 04 | 仿真与逐单预检 | 03 | [add-simulation-lab](openspec/changes/add-simulation-lab/proposal.md) | [4 项](openspec/changes/add-simulation-lab/tasks.md) | 五笔订单先检出两处偏差，改对后全部符合预期 |
 | 05 | AI 助手、运行节点与知识库 | 02、04 | [add-ai-copilot](openspec/changes/add-ai-copilot/proposal.md) | [5 项](openspec/changes/add-ai-copilot/tasks.md) | 生成、预览、撤销、引用溯源和无效输出保护 |
 | 06 | 审批发布与版本管理 | 01、03 | [add-approval-release](openspec/changes/add-approval-release/proposal.md) | [4 项](openspec/changes/add-approval-release/tasks.md) | 禁止自审，老实例不切换版本，审批只对快照生效 |
@@ -199,4 +201,4 @@ git log --oneline
 - **产品验收**。走完 T01 至 T08。用第二个账号审批并发布。核对逐单权益流水、节点回放、重复事件、并发、重启恢复及访客隔离。
 - **AI 评测**。固定输入和真实模型测试分开记录。可解析不等于业务正确，单列生成正确率、局部修改准确率、误报、漏报、模型版本、耗时与用量。
 - **交付物**。后续实现完成时提供可访问的演示环境、可复现的安装方式、三分钟视频、架构与技术决策说明、测试结果和已知限制。只把实测数据放进简历。
-- **当前边界**。工程基础、资源权限和编排测试见本地开发指南和编辑器操作指南。后续能力以各变更清单和实际测试记录为准。
+- **当前边界**。工程基础、资源权限、编排和执行测试见本地开发、编辑器和运行时指南。后续能力以各变更清单和实际测试记录为准。
