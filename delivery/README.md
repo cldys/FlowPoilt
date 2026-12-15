@@ -27,3 +27,9 @@ node delivery/verify.mjs
 ## 迁移与回退
 
 启动按数据库健康、迁移、知识表迁移到独立表空间、Worker 心跳、API 与网页探针的顺序执行。就绪失败先查 `docker compose --env-file /dev/null -p flowpilot-portfolio -f delivery/compose.yaml ps -a`。数据库和知识卷必须成套保留。Redis 使用 AOF。已有环境升级前停止写入和消费，保留原镜像及整组卷的冷备份。在独立项目先恢复并验证，再切换入口。遇到不兼容时停止新项目并恢复原镜像与配套卷。空库逻辑恢复验证不覆盖跨版本回滚或生产灾备。
+
+## 持续集成
+
+[质量工作流](../.github/workflows/quality.yml)按顺序校验提交、OpenSpec、冻结安装、构建、类型、单元、隔离集成和浏览器行为。CI 使用临时服务和合成账号，不加载本地环境文件。真实模型评测入口没有加入通配测试集，需另行授权和限制预算，见[模型评测记录](../docs/model-evaluation.md)。
+
+本地可执行 `node scripts/check-commits.mjs` 检查所有非合并提交，或在命令后传入起止提交 ID 检查增量。脚本按提交时的变更目录检查 Refs 的存在性，并要求触及变更目录的提交引用该变更。是否真正关联、是否使用明确动词等语义仍需评审。`node --test tests/commits.test.mjs` 覆盖标题长度、类型、范围、尾注遗漏、错引和重复引用负例。

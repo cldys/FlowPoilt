@@ -1,0 +1,60 @@
+name: FlowPilot quality
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: flowpilot
+        ports: ['127.0.0.1:57665:5432']
+        options: --health-cmd "pg_isready -U postgres -d flowpilot" --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ['127.0.0.1:46189:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '57665'
+      FLOWPILOT_LAB_PORT: '57665'
+      DB_NAME: flowpilot
+      DB_USER: postgres
+      DB_PASSWORD: ephemeral-trust
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '46189'
+      FLOWPILOT_LAB_REDIS_PORT: '46189'
+      FLOWPILOT_AI_PROVIDER: 'off'
+      FLOWPILOT_RETRIEVAL_PROVIDER: 'off'
+      OPENSPEC_TELEMETRY: '0'
+      TURBO_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/check-commits.mjs "$BASE" "$HEAD_SHA"
+      - run: npm install -g pnpm@11.4.0 @fission-ai/openspec@1.2.0
+      - run: openspec validate --all --strict --no-interactive
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build && pnpm typecheck
+      - run: node --test tests/*.test.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Isolated integration and browser tests
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          node --test --test-concurrency=2 tests/*.integration.mjs tests/approval/*.test.mjs tests/copilot/*.test.mjs tests/copilot/queue.mjs tests/scenarios/*.test.mjs
+          node --test --test-concurrency=1 tests/*.browser.mjs
