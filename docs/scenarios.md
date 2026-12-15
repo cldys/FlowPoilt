@@ -72,3 +72,9 @@ node --test --test-concurrency=2 tests/scenarios/*.test.mjs
 node --test --test-concurrency=2 tests/*.test.mjs tests/*.integration.mjs tests/*.browser.mjs tests/approval/*.test.mjs tests/copilot/*.test.mjs tests/copilot/queue.mjs tests/scenarios/*.test.mjs
 openspec validate --all --strict --no-interactive
 ```
+
+## 体验容量
+
+匿名访客按来源地址共享 60 秒窗口，首次创建新副本开始计时，最多 12 个。Redis 仅保存短时地址摘要和计数。重复进入已有副本、读报告和登录账号创建不消耗访客额度。Redis 不可用时拒绝访客新建。多位访客共用出口地址时会共享额度。
+
+同一数据库最多并行推进 4 个场景事务。同一身份的写入按顺序执行，已处理的请求键可直接读回原结果。达到上限时返回 429，拒绝的事务回滚，释放后可重试。限制只针对场景中心，工作台持久化执行由独立队列处理。

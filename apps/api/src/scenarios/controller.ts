@@ -35,6 +35,7 @@ import { Services } from '../services'
 import { catalogue, seedFor } from './catalog'
 import { identity, locked, own, view, mutate, readRun, restore } from './store'
 import { execute } from './run'
+import { countCreation, reserveRun } from './limits'
 const policy = { issuer: 'flowpilot-api', audience: 'scenario-guest' } as const
 const Owner = createParamDecorator(
   (_, ctx: ExecutionContext) => ctx.switchToHttp().getRequest().sceneOwner,
@@ -105,7 +106,12 @@ export class ScenariosController {
     )
   }
   @Post('scenarios/:code/sessions')
-  async start(@Owner() owner: string, @Param('code') name: string, @Body() input: unknown) {
+  async start(
+    @Req() req: Request,
+    @Owner() owner: string,
+    @Param('code') name: string,
+    @Body() input: unknown,
+  ) {
     const code = scenarioCode.safeParse(name),
       body = beginScene.safeParse(input)
     if (!code.success || !body.success) throw new BadRequestException()
@@ -116,10 +122,11 @@ export class ScenariosController {
         `DELETE FROM scenario_sessions WHERE owner=$1 AND code=$2 AND NOT (${sceneActive})`,
         [owner, code.data],
       )
-      await tx.query(
-        'INSERT INTO scenario_sessions(owner,code,seed,draft) VALUES ($1,$2,$3,$4) ON CONFLICT(owner,code) DO NOTHING',
+      const inserted = await tx.query(
+        'INSERT INTO scenario_sessions(owner,code,seed,draft) VALUES ($1,$2,$3,$4) ON CONFLICT(owner,code) DO NOTHING RETURNING id',
         [owner, code.data, seed, seed.original],
       )
+      if (inserted.length && owner.startsWith('guest/')) await countCreation(this.services, req)
       const [row] = await tx.query(
         'SELECT id FROM scenario_sessions WHERE owner=$1 AND code=$2',
         [owner, code.data],
@@ -229,8 +236,9 @@ export class ScenariosController {
   ) {
     const data = runScene.safeParse(input)
     if (!data.success) throw new BadRequestException()
-    return mutate(await this.services.connect(), owner, id, data.data, 'run', (tx, s) =>
-      execute(tx, s, data.data.command),
-    )
+    return mutate(await this.services.connect(), owner, id, data.data, 'run', async (tx, s) => {
+      await reserveRun(tx)
+      await execute(tx, s, data.data.command)
+    })
   }
 }

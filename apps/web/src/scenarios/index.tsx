@@ -200,7 +200,7 @@ function Home({ user }: Who) {
           已重置 {reset.data.reset} 个场景，其他数据保持不变。
         </p>
       )}
-      {start.isError && <Failure reload={() => start.reset()} />}
+      {start.isError && <Failure error={start.error} reload={() => start.reset()} />}
       <div className="scCards">
         {cards.map((c) => {
           const saved = mine.find((s) => s.code === c.code)
@@ -241,7 +241,9 @@ function Failure({ error, reload }: { error?: unknown; reload: () => void }) {
         ? '体验已过期或不可访问，请从场景目录重新开始。'
         : status === 409
           ? '进度已变化，请重新载入当前场景。'
-          : '操作未完成，请检查连接或重新载入。'}
+          : status === 429
+            ? '体验请求较多，请稍后重试。新建访客副本每分钟最多 12 次，场景同时运行上限为 4。'
+            : '操作未完成，请检查连接或重新载入。'}
       <button className="scBtn" onClick={expired ? () => go() : () => reload()}>
         {expired ? '返回全部场景' : '重新载入'}
       </button>
