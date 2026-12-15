@@ -33,7 +33,17 @@ test('A07 协议模拟 · 三轮分类和文案记录来源、次数和用量，
   assert.equal(calls.length, 6)
   assert.equal(calls[0].promptVersion, 'copy-v1')
   assert.equal(calls[1].promptVersion, 'classify-v1')
-  await f.api('executions/' + calls[0].executionId)
+  const route = 'executions/' + calls[0].executionId
+  assert.deepEqual((await f.api(route)).usage, { calls: 2, inputTokens: 140, outputTokens: 20 })
+  await f.db.query(
+    'UPDATE ai_calls SET input_tokens=NULL WHERE execution_id=$1 AND node_id=$2',
+    [calls[0].executionId, 'copy'],
+  )
+  assert.deepEqual((await f.api(route)).usage, {
+    calls: 2,
+    inputTokens: null,
+    outputTokens: 20,
+  })
   assert.equal(inputs.length, 6)
 })
 test('A08 · 未知分类、残缺结构、无依据文案均重试两次，失败后没有后续触达', async (t) => {
@@ -67,6 +77,7 @@ test('A08 · 未知分类、残缺结构、无依据文案均重试两次，失�
     )
     assert.equal(new Set(steps.map((s) => s.input.modelCall.id)).size, 3)
     assert.ok(steps.every((s) => !s.nextNode && !s.output && s.error))
+    assert.equal(result.usage.calls, bad.text ? 4 : 3)
     assert.deepEqual(result.actions, [])
   }
   assert.equal((await f.db.query('SELECT * FROM demo_actions')).length, 0)
@@ -75,6 +86,7 @@ test('无网关时使用预置结果；文案校验使用 Unicode 字数和已�
   const f = await lab(t)
   const run = await activityD(f)
   const demo = await run('demo')
+  assert.deepEqual(demo.usage, { calls: 0, inputTokens: 0, outputTokens: 0 })
   assert.equal(demo.steps.find((s) => s.nodeType === 'classify').output.outcome, '预置分类')
   assert.equal(demo.steps.find((s) => s.nodeType === 'copy').output.outcome, '预置文案')
   assert.deepEqual(await f.api('ai/calls'), [])

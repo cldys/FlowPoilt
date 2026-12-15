@@ -68,7 +68,14 @@ export class RecordsController {
        FROM demo_actions a WHERE execution_id=$1 ORDER BY created_at,node_id`,
         [id],
       )
-      return { ...row, events, steps, actions }
+      const [usage] = await tx.query(
+        `SELECT count(*)::int AS calls,
+         CASE WHEN count(input_tokens)=count(*) THEN coalesce(sum(input_tokens),0)::float8 END AS "inputTokens",
+         CASE WHEN count(output_tokens)=count(*) THEN coalesce(sum(output_tokens),0)::float8 END AS "outputTokens"
+         FROM ai_calls WHERE execution_id=$1 AND owner_id=$2`,
+        [id, user.profile.id],
+      )
+      return { ...row, events, steps, actions, usage }
     })
   }
   @Get(':id/events')

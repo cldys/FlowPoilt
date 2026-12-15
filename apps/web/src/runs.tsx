@@ -690,6 +690,12 @@ function Details({ id, user }: { id: string; user: string }) {
             {run.source === 'published' ? '发布演示' : '测试执行'} · 修订 {run.revision} · 用户{' '}
             {run.userId} · {stamp(run.createdAt)}（上海）
           </p>
+          <p style={{ overflowWrap: 'anywhere' }}>运行 ID · {run.id}</p>
+          <p>
+            整轮统计 · 节点重试 {run.steps.filter((s) => s.attempt > 1).length} 次 · 模型{' '}
+            {run.usage.calls} 次 · 输入 {run.usage.inputTokens ?? '未知'} / 输出{' '}
+            {run.usage.outputTokens ?? '未知'} Token
+          </p>
         </div>
         <div className="runButtons">
           {active && (

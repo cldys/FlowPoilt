@@ -48,6 +48,8 @@ test('X01 真实浏览器等待中断网，恢复后补齐不重复的轨迹，�
         await status('已完成')
         await p.reload()
         await status('已完成')
+        await p.getByText('运行 ID · ' + id).waitFor()
+        await p.getByText(/节点重试 0 次 · 模型 0 次 · 输入 0 \/ 输出 0 Token/).waitFor()
         assert.equal(await p.locator('.trace').count(), done.version + 1)
         assert.equal(await p.locator('.receipt').count(), 2)
         const before = await db.query(

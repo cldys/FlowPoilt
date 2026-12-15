@@ -80,6 +80,11 @@ export const executionSummary = z.object({
   availableAt: z.iso.datetime().nullable(),
 })
 export const executionDetail = executionSummary.extend({
+  usage: z.object({
+    calls: z.int().nonnegative(),
+    inputTokens: z.int().nonnegative().nullable(),
+    outputTokens: z.int().nonnegative().nullable(),
+  }),
   event: z.union([eventInput, manualInput]),
   events: z.array(
     z.object({
