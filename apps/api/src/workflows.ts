@@ -57,6 +57,21 @@ async function appendVersion(
   if (!previous) throw new ConflictException('无法读取上个修订')
   return { ...row, document: previous.document }
 }
+export async function createDraft(
+  tx: EntityManager,
+  owner: string,
+  data: { title: string; brief: string; document?: WorkflowDocument },
+) {
+  const [created] = await tx.query(
+    `INSERT INTO workflows(owner_id,title,brief) VALUES($1,$2,$3) RETURNING ${columns}`,
+    [owner, data.title, data.brief],
+  )
+  await tx.query(
+    "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'workflow.created','workflow',$2)",
+    [owner, created.id],
+  )
+  return appendVersion(tx, created, data.document ?? emptyDocument())
+}
 function invalid(issues: readonly { path: PropertyKey[]; message: string }[]) {
   return new BadRequestException({
     message: '请检查草稿字段',
@@ -217,17 +232,7 @@ export class WorkflowController {
     const result = draftCreate.safeParse(body)
     if (!result.success) throw invalid(result.error.issues)
     const db = await this.services.connect()
-    return db.transaction(async (tx) => {
-      const [created] = await tx.query(
-        `INSERT INTO workflows(owner_id,title,brief) VALUES($1,$2,$3) RETURNING ${columns}`,
-        [user.profile.id, result.data.title, result.data.brief],
-      )
-      await tx.query(
-        "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'workflow.created','workflow',$2)",
-        [user.profile.id, created.id],
-      )
-      return appendVersion(tx, created, result.data.document ?? emptyDocument())
-    })
+    return db.transaction((tx) => createDraft(tx, user.profile.id, result.data))
   }
 
   @Put(':id/draft')

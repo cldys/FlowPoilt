@@ -3,6 +3,8 @@ import {
   BadRequestException,
   CanActivate,
   ConflictException,
+  Req,
+  NotFoundException,
   Controller,
   createParamDecorator,
   ExecutionContext,
@@ -24,9 +26,11 @@ import {
   rewardEdit,
   resetScene,
   resetMine,
+  copyScene,
 } from '@flowpilot/contracts'
 import { sceneActive } from '@flowpilot/database'
-import { SessionGuard } from '../auth'
+import { saveDraft } from './copy'
+import { SessionGuard, Actor, Needs, type Session } from '../auth'
 import { Services } from '../services'
 import { catalogue, seedFor } from './catalog'
 import { identity, locked, own, view, mutate, readRun, restore } from './store'
@@ -43,12 +47,10 @@ export class ScenarioGuard implements CanActivate {
     private sessions: SessionGuard,
   ) {}
   async canActivate(ctx: ExecutionContext) {
-    const req = ctx.switchToHttp().getRequest<Request & { sceneOwner: string }>()
+    const req = ctx
+      .switchToHttp()
+      .getRequest<Request & { sceneOwner: string; guestOwner?: string }>()
     const user = await this.sessions.optional(req)
-    if (user) {
-      req.sceneOwner = 'user/' + user.profile.id
-      return true
-    }
     const cookie = req.headers.cookie
       ?.split(';')
       .map((s) => s.trim())
@@ -60,6 +62,11 @@ export class ScenarioGuard implements CanActivate {
           .verifyAsync<{ sub: string }>(cookie, { ...policy, secret, algorithms: ['HS256'] })
           .catch(() => null)
       : null
+    if (claims) req.guestOwner = 'guest/' + claims.sub
+    if (user) {
+      req.sceneOwner = 'user/' + user.profile.id
+      return true
+    }
     const sub = claims?.sub || randomUUID()
     if (!claims) {
       const token = await this.jwt.signAsync(
@@ -158,6 +165,23 @@ export class ScenariosController {
       ])
       return { reset: sessions.length }
     })
+  }
+  @Post('scenario-sessions/:id/copy-draft')
+  @UseGuards(SessionGuard)
+  @Needs('workflow:manage-own')
+  async copy(
+    @Actor() actor: Session,
+    @Req() req: Request & { guestOwner?: string },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: unknown,
+  ) {
+    const parsed = copyScene.safeParse(input)
+    if (!parsed.success) throw new BadRequestException()
+    const owner = parsed.data.guest ? req.guestOwner : 'user/' + actor.profile.id
+    if (!owner) throw new NotFoundException()
+    return locked(await this.services.connect(), owner, async (tx) =>
+      saveDraft(tx, await own(tx, owner, id), actor.profile.id, parsed.data),
+    )
   }
   @Post('scenario-sessions/:id/reset')
   async reset(

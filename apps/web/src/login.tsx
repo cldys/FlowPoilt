@@ -103,6 +103,7 @@ export function Login() {
     mutationFn: login,
     onSuccess: (user) => {
       if (location.hash === '#/login') location.hash = ''
+      else if (location.hash === '#/login/copy') location.hash = '/scenarios/import'
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'profile' })
       queryClient.setQueryData(['profile'], user)
     },

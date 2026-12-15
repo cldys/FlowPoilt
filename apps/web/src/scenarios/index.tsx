@@ -25,6 +25,7 @@ import type {
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Brand } from '../brand'
+import { CopyDraft } from './copy'
 import { Reset } from './reset'
 import { Reward } from './reward'
 import { Levels } from './levels'
@@ -76,7 +77,13 @@ export default function Scenarios({ route, user }: Who & { route: string }) {
         </button>
       </header>
       <div className="scBody">
-        {id ? <Lab key={id} id={id} user={user} /> : <Home user={user} />}
+        {id === 'import' && user ? (
+          <CopyDraft user={user} />
+        ) : id ? (
+          <Lab key={id} id={id} user={user} />
+        ) : (
+          <Home user={user} />
+        )}
       </div>
     </main>
   )
@@ -388,6 +395,7 @@ function Lab({ id, user }: { id: string } & Who) {
                 : card.result}
             </p>
           </section>
+          <CopyDraft scene={s} user={user} busy={busy} />
         </aside>
         <div className="scResults">
           <section className="scStats scBox">
