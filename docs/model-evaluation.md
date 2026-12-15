@@ -4,7 +4,11 @@
 
 ## DeepSeek
 
-在相同的 deepseek-flash 模型、关闭思考、温度 0 下评测。使用[官方对话接口](https://api-docs.deepseek.com/zh-cn/)的流式响应，校验结束原因和完成帧。总计 11 次有效请求，输入 3,362，输出 196 个 Token。仅统计服务返回的用量，不推算账单金额。
+在相同的 deepseek-flash 模型、关闭思考、温度 0 下评测。使用[官方对话接口](https://api-docs.deepseek.com/zh-cn/)的流式响应，校验结束原因和完成帧。本节含工具调用在内共 12 次有效请求，输入 4,034，输出 256 个 Token。仅统计服务返回的用量，不推算账单金额。
+
+### T01 结构化编排
+
+空画布以会员满额礼的固定业务原文调用一次 copilot-v2。DeepSeek 返回完整工具调用，提案内的触发、门槛、面额、限领与分支和目标定义一致。原稿不变、审批列表及执行列表为空。输入 672、输出 60 个 Token，耗时 455 毫秒。
 
 ### A07 分类和文案
 
@@ -34,6 +38,7 @@ review-v1 的正确配置、仅比较符错误、仅周期错误、两项都错�
 env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate-usage.mjs --deepseek
 env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate.mjs --deepseek
 env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate-review.mjs --deepseek
+env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate-proposal.mjs --deepseek
 ```
 
 验收使用临时库，完成后停止该实例。无需迁移开发库即可复现。对话模型回退时关闭云端模式并重启 API 和 Worker，保留历史审计。
