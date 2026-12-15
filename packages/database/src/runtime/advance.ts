@@ -2,6 +2,9 @@ import type { DataSource, EntityManager } from 'typeorm'
 import type { WorkflowDefinition, WorkflowNode } from '@flowpilot/contracts'
 import {
   compileWorkflow,
+  performRequest,
+  endReason,
+  type ServiceReply,
   EngineError,
   type Outputs,
   type Values,
@@ -17,65 +20,25 @@ type Run = Identity & {
   resumed: boolean
   now: Date
 }
-type Response = { output: Values; outcome?: string; wake?: Date }
 class RetryableFailure extends Error {}
-async function perform(tx: EntityManager, run: Run, node: WorkflowNode): Promise<Response> {
-  const { event } = run
-  const base = { eventId: event.eventId, userId: event.userId }
-  switch (node.type) {
-    case 'manual':
-    case 'register':
-      return { output: base }
-    case 'paid':
-      if (event.type !== 'order.paid') throw new Error('支付触发缺少订单')
-      return { output: { ...base, orderId: event.orderId, paidAmountFen: event.paidAmountFen } }
-    case 'user':
-    case 'orders':
-      return { output: await queryCustomer(tx, run, node) }
-    case 'coupon':
-    case 'points':
-    case 'sms': {
-      const fault = run.resumed ? undefined : event.fault
+function perform(tx: EntityManager, run: Run, node: WorkflowNode) {
+  return performRequest(node, run.event, {
+    now: () => run.now.getTime(),
+    query: (n) => queryCustomer(tx, run, n),
+    action: async (n) => {
+      const fault = run.resumed ? undefined : run.event.fault
       if (
-        node.type === 'points' &&
+        n.type === 'points' &&
         (fault === 'points-down' || (fault === 'points-timeout' && run.attempt === 0))
       )
         throw new RetryableFailure('模拟积分服务超时，尚未入账')
-      const receipt = await applyAction(tx, run, node)
+      const receipt = await applyAction(tx, run, n)
       // A lost response still commits the receipt alongside the retry schedule.
-      if (node.type === 'coupon' && fault === 'coupon-response-lost' && run.attempt === 0)
+      if (n.type === 'coupon' && fault === 'coupon-response-lost' && run.attempt === 0)
         throw new RetryableFailure('模拟券服务响应丢失')
-      return {
-        output: node.type === 'coupon' ? { issued: receipt.outcome === '已发放' } : {},
-        outcome: receipt.outcome,
-      }
-    }
-    case 'delay':
-    case 'until': {
-      const ms =
-        node.type === 'delay'
-          ? run.now.getTime() +
-            node.config.duration *
-              { seconds: 1000, minutes: 60000, hours: 3600000, days: 86400000 }[
-                node.config.unit
-              ]
-          : Date.parse(node.config.at)
-      if (!Number.isFinite(new Date(ms).getTime()))
-        throw new EngineError([
-          { nodeId: node.id, field: 'duration', message: '等待时间超出范围' },
-        ])
-      return { output: {}, wake: ms > run.now.getTime() ? new Date(ms) : undefined }
-    }
-    case 'copy':
-      return {
-        output: { text: '您有一张优惠券待使用。'.slice(0, node.config.maxLength) },
-        outcome: '预置文案',
-      }
-    case 'classify':
-      return { output: { category: node.config.categories[0]! }, outcome: '预置分类' }
-    default:
-      throw new Error('内部节点不能调用服务')
-  }
+      return receipt.outcome
+    },
+  })
 }
 
 type RecordStep = {
@@ -169,18 +132,16 @@ export async function advanceExecution(db: DataSource, id: string, version: numb
     try {
       let result = graph.step(nodeId, run.outputs)
       input = { node: result.node, variables: result.variables }
-      let response: Response | undefined
+      let response: ServiceReply | undefined
       if (result.status === 'request') {
         response = await perform(tx, run, result.node)
         result = graph.step(nodeId, run.outputs, { nodeId, output: response.output })
       }
       if (result.status === 'request') throw new Error('节点未完成')
-      let reason: string | undefined
-      if (result.status === 'end') {
-        const parent = run.definition.edges.find((e) => e.target === nodeId)
-        const previous = parent && run.outputs[parent.source]
-        reason = previous?.issued === false ? String(previous.outcome) : result.reason
-      }
+      const reason =
+        result.status === 'end'
+          ? endReason(run.definition, run.outputs, nodeId, result.reason)
+          : undefined
       await record(tx, run, {
         status: reason ? 'SUCCEEDED' : response?.wake ? 'WAITING' : 'READY',
         node: result.node,

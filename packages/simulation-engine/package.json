@@ -1,0 +1,15 @@
+{
+  "name": "@flowpilot/simulation-engine",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@flowpilot/contracts": "workspace:*",
+    "@flowpilot/workflow-engine": "workspace:*"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts"
+}

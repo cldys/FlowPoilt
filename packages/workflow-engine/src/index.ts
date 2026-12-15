@@ -8,8 +8,9 @@ import {
   type Condition,
   type Port,
   type WorkflowNode,
-  type Problem,
 } from '@flowpilot/contracts'
+import { EngineError } from './error'
+export { EngineError } from './error'
 
 export type Values = Record<string, string | number | boolean>
 export type Outputs = Record<string, Values>
@@ -19,15 +20,6 @@ export type Transition = Input & { output: Values } & (
     | { status: 'advance'; port: Port; nextNodeId: string }
     | { status: 'end'; reason: string; port: null; nextNodeId: null }
   )
-export class EngineError extends Error {
-  constructor(readonly problems: Problem[]) {
-    super(
-      problems
-        .map((p) => [p.nodeId, p.field, p.message].filter(Boolean).join(' · '))
-        .join('；'),
-    )
-  }
-}
 function fail(nodeId: string, field: string, message: string): never {
   throw new EngineError([{ nodeId, field, message }])
 }
@@ -133,3 +125,5 @@ export function compileWorkflow(raw: unknown) {
   }
   return { entry: start.id, trigger: start.type, step }
 }
+
+export * from './services'

@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import type { RuntimeEvent, WorkflowNode } from '@flowpilot/contracts'
-import type { Values } from '@flowpilot/workflow-engine'
+import { couponLimitKey, type Values } from '@flowpilot/workflow-engine'
 
 export type Identity = { id: string; owner_id: string; event: RuntimeEvent; created_at: Date }
 export const actionKey = (run: Identity, node: WorkflowNode) => run.id + '/' + node.id
@@ -29,15 +29,7 @@ export async function applyAction(
     template = node.config.template
     amount = node.config.amountFen
     const { limit } = node.config
-    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(
-      new Date(event.occurredAt ?? run.created_at),
-    )
-    limitKey =
-      limit === 'campaign'
-        ? 'campaign'
-        : limit === 'day'
-          ? 'day/' + day
-          : 'order/' + (event.type === 'order.paid' ? event.orderId : event.eventId)
+    limitKey = couponLimitKey(limit, event, new Date(event.occurredAt ?? run.created_at))
     await tx.query(
       'INSERT INTO demo_inventory(workflow_id,template,remaining) VALUES($1,$2,10) ON CONFLICT DO NOTHING',
       [workflowId, template],
