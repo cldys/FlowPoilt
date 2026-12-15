@@ -79,3 +79,4 @@ export const rewardEdit = sceneWrite.extend({
   ]),
 })
 export type RewardDecision = z.infer<typeof rewardEdit>['decision']
+export const resetScene = sceneWrite.extend({ confirm: z.literal(true) })

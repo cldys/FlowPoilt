@@ -90,3 +90,22 @@ export function mutate(
     return view(tx, updated)
   })
 }
+
+// Runs reference the exact session generation. Remove that generation before advancing it.
+export async function restore(tx: EntityManager, s: SessionRow) {
+  await tx.query('DELETE FROM simulation_runs WHERE scene_id=$1 AND generation=$2', [
+    s.id,
+    s.generation,
+  ])
+  await tx.query('DELETE FROM scenario_receipts WHERE scene_id=$1', [s.id])
+  const [updated] = await tx.query(
+    `UPDATE scenario_sessions SET generation=generation+1,run_id=NULL,draft=seed->'original',touched=clock_timestamp()
+ WHERE id=$1 AND generation=$2 RETURNING generation`,
+    [s.id, s.generation],
+  )
+  const next = updated[0]
+  if (!next) throw new ConflictException()
+  s.generation = next.generation
+  s.draft = s.seed.original
+  s.runId = null
+}

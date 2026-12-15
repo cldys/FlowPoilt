@@ -25,6 +25,7 @@ import type {
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Brand } from '../brand'
+import { Reset } from './reset'
 import { Reward } from './reward'
 import { Levels } from './levels'
 import { Report } from './report'
@@ -256,6 +257,13 @@ function Lab({ id, user }: { id: string } & Who) {
         <small>
           {s.code} · V{card.version}
         </small>
+        <Reset
+          names={[s.code + ' · ' + card.title]}
+          busy={busy}
+          confirm={() =>
+            change.mutate({ route: '/reset', body: { ...stamp(s), confirm: true } })
+          }
+        />
       </div>
       <p className="scGoal">{card.goal}</p>
       {change.isError && <Failure error={change.error} reload={reload} />}

@@ -452,3 +452,33 @@
 .scFix button:disabled {
   cursor: default;
 }
+.scReset {
+  margin-left: auto;
+}
+.scDialog {
+  max-width: min(430px, 92vw);
+  padding: 24px;
+  border: 0;
+  border-radius: 18px;
+  color: inherit;
+  box-shadow: 0 25px 75px #13102633;
+}
+.scDialog::backdrop {
+  background: #11132a59;
+}
+.scDialog p {
+  margin: 12px 0;
+  color: #5a647b;
+}
+.scDialog ul {
+  padding: 12px 12px 12px 32px;
+  background: #f4f5fa;
+  border-radius: 10px;
+}
+.scDialog .scActions {
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.scDialog .primary {
+  background: #ba4147;
+}
