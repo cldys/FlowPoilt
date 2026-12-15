@@ -167,7 +167,7 @@ flowchart TB
 
 ## 5. OpenSpec 交付路线
 
-采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 至 07 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)、[持久化运行时](openspec/specs/workflow-runtime/spec.md)、[仿真与逐单预检](openspec/specs/simulation-lab/spec.md)、[编排助手与知识库](openspec/specs/marketing-copilot/spec.md)、[审批与发布](openspec/specs/campaign-release/spec.md)和[测试场景中心](openspec/specs/scenario-center/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
+采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。八个阶段的本地交付变更已归档。生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)、[持久化运行时](openspec/specs/workflow-runtime/spec.md)、[仿真与逐单预检](openspec/specs/simulation-lab/spec.md)、[编排助手与知识库](openspec/specs/marketing-copilot/spec.md)、[审批与发布](openspec/specs/campaign-release/spec.md)、[测试场景中心](openspec/specs/scenario-center/spec.md)和[部署与作品验收](openspec/specs/portfolio-delivery/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
 
 | 阶段 | 交付结果 | 依赖 | OpenSpec 提案 | 实现清单 | 通过条件 |
 |---|---|---|---|---|---|
@@ -178,7 +178,7 @@ flowchart TB
 | 05 | AI 助手、运行节点与知识库 | 02、04 | [add-ai-copilot](openspec/changes/archive/2026-12-15-add-ai-copilot/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md) | 生成、预览、撤销、引用溯源和无效输出保护 |
 | 06 | 审批发布与版本管理 | 01、03 | [add-approval-release](openspec/changes/archive/2026-12-15-add-approval-release/proposal.md) | [4 项](openspec/changes/archive/2026-12-15-add-approval-release/tasks.md) | 禁止自审，老实例不切换版本，审批只对快照生效 |
 | 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/archive/2026-12-15-add-scenario-center/proposal.md) | [8 项](openspec/changes/archive/2026-12-15-add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
-| 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
+| 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/archive/2026-12-15-prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
 
 **当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 已通过[真实模型三轮评测与用量对账](docs/model-evaluation.md)，[五项任务已归档](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 已开放[六个独立测试场景](docs/scenarios.md)，支持访客体验、逐项核对、重置与历史回放。阶段 08 已完成本地交付和[逐项验证记录](docs/portfolio-acceptance.md)。真实模型局部修改准确率与人工产品签收仍待补充。
 
