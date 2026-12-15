@@ -22,6 +22,7 @@ import {
   Ticket,
   UserRoundPlus,
   Layers3,
+  BellRing,
   LogOut,
   FileText,
   ChevronRight,
@@ -62,6 +63,14 @@ const starters = [
     icon: Layers3,
     brief:
       '按会员等级发券。LV5 及以上发 100 元券，LV3 至 LV4 发 50 元券，其他会员发 10 元券。每人只发一张。',
+  },
+  {
+    title: templateNames.recall,
+    key: 'recall',
+    label: '用户召回',
+    tone: 'blue',
+    icon: BellRing,
+    brief: '超过 30 天未登录才发送模拟提醒。7 天后重查登录状态，判断是否召回成功。',
   },
 ] as const
 const eventTitles: Record<string, string> = {

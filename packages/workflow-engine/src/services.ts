@@ -76,7 +76,12 @@ export async function performRequest(
     }
     case 'copy':
       return {
-        output: { text: '您有一张优惠券待使用。'.slice(0, node.config.maxLength) },
+        output: {
+          text: (node.config.prompt.includes('回访')
+            ? '好久不见，欢迎回来看看最近的新动态。'
+            : '您有一张优惠券待使用。'
+          ).slice(0, node.config.maxLength),
+        },
         outcome: '预置文案',
       }
     case 'classify':

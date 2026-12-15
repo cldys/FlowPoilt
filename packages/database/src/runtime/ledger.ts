@@ -104,7 +104,8 @@ export async function queryCustomer(
   const [{ count }] = await tx.query(
     `SELECT count(*)::int AS count FROM demo_orders o JOIN demo_customers c USING(owner_id,user_id)
  WHERE owner_id=$1 AND user_id=$2 AND paid_at<=now() AND paid_at>=CASE $3 WHEN 'sinceRegistration' THEN c.registered_at
- WHEN 'last30days' THEN now()-interval '30 days' ELSE '-infinity'::timestamptz END`,
+ WHEN 'last30days' THEN now()-interval '30 days'
+ WHEN 'last90days' THEN now()-interval '90 days' ELSE '-infinity'::timestamptz END`,
     [owner, userId, node.config.period],
   )
   return { hasPaid: count > 0, count }

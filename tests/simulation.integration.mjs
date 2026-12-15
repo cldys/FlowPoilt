@@ -184,3 +184,47 @@ test('T03–T05 两张券也能定位两笔偏差，修正重跑保留旧报告�
       assert.equal((await ctx.request(path, token, { ...input, expected })).status, 400)
   })
 })
+
+test('W05–W07 分层独立发券，召回等待期间只有一人重新登录，旧查询保持原值', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const { api, draft } = await fixture(ctx)
+    const [, , levels, recall] = await api(path + '/examples')
+    const levelFlow = await draft(c.template('levels'))
+    const run = await api(path, {
+      ...levels,
+      workflowId: levelFlow.id,
+      definitionSnapshot: levelFlow.document.definition,
+      command: { mode: 'all' },
+    })
+    assert.deepEqual(
+      run.state.actions.map((a) => a.amountFen),
+      [1000, 5000, 5000, 10000],
+    )
+    assert(run.assertions.every((a) => !a.differences.length))
+    const flow = await draft(c.template('recall'))
+    const first = await api(path, {
+      ...recall,
+      workflowId: flow.id,
+      definitionSnapshot: flow.document.definition,
+      command: { mode: 'next' },
+    })
+    assert.equal(first.state.actions.length, 2)
+    assert.equal(first.state.steps.filter((s) => s.type === 'user').length, 3)
+    const done = await api(path + '/' + first.id + '/advance', {
+      version: 0,
+      command: { mode: 'all' },
+    })
+    assert.deepEqual(
+      done.state.jobs.map((j) => j.reason),
+      ['无需召回', '召回成功', '未召回'],
+    )
+    assert.deepEqual(
+      done.state.steps.filter((s) => s.type === 'classify').map((s) => s.output.category),
+      ['高频', '低频'],
+    )
+    const queries = done.state.steps.filter((s) => s.type === 'user' && s.eventId === 'M-U03')
+    assert(queries[0].output.inactiveDays > 30)
+    assert.equal(queries[1].output.inactiveDays, 5)
+    assert(done.assertions.every((a) => !a.differences.length))
+  })
+})

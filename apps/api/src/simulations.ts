@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common'
 import { simulationStart, simulationAdvance, type SimulationRun } from '@flowpilot/contracts'
 import { EngineError } from '@flowpilot/database'
-import { fiveOrders } from './examples'
+import { simulationExamples } from './examples'
 import {
   assess,
   trigger,
@@ -54,7 +54,7 @@ export class SimulationsController {
   }
   @Get('examples')
   examples() {
-    return [fiveOrders()]
+    return simulationExamples()
   }
   @Get(':id')
   async read(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {

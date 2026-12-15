@@ -91,6 +91,11 @@ function sandbox(
   const orders = () => state.orders.filter((o) => o.userId === userId && o.at <= state.now)
   return {
     now: () => state.now,
+    category(categories) {
+      const count = orders().filter((o) => o.at >= state.now - 90 * day).length
+      const label = count >= 5 ? '高频' : count ? '一般' : '低频'
+      return categories.includes(label) ? label : categories[0]!
+    },
     query(node): Values {
       if (node.type === 'user') {
         return {
@@ -106,7 +111,9 @@ function sandbox(
           ? user.registeredAt
           : node.config.period === 'last30days'
             ? state.now - 30 * day
-            : -Infinity
+            : node.config.period === 'last90days'
+              ? state.now - 90 * day
+              : -Infinity
       const count = orders().filter((o) => o.at >= from).length
       return { count, hasPaid: count > 0 }
     },

@@ -41,7 +41,9 @@ const configs = {
     at: z.iso.datetime({ offset: true }).refine((v) => Number.isFinite(Date.parse(v))),
   }),
   user: z.strictObject({}),
-  orders: z.strictObject({ period: z.enum(['sinceRegistration', 'last30days', 'all']) }),
+  orders: z.strictObject({
+    period: z.enum(['sinceRegistration', 'last30days', 'last90days', 'all']),
+  }),
   coupon: z.strictObject({
     template: text(),
     amountFen: positive,

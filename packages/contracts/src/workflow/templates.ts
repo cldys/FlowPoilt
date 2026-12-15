@@ -12,6 +12,7 @@ export const templateNames = {
   welcome: '新用户注册转化',
   reward: '会员满额礼',
   levels: '会员分层营销',
+  recall: '沉睡用户召回',
 }
 export type TemplateName = keyof typeof templateNames
 export function template(name: TemplateName) {
@@ -77,6 +78,61 @@ export function template(name: TemplateName) {
       add(coupon('coupon', 2000), -136, 3, 'condition', 'yes')
       add(end('issued', '发券完成'), -136, 4, 'coupon')
       add(end('excluded', '未达标'), 136, 3, 'condition', 'no')
+      break
+    case 'recall':
+      start('manual')
+      add(createNode('user'), 0, 1, 'manual')
+      add(
+        condition('dormant', { field: 'user.inactiveDays', operator: 'gt', value: 30 }),
+        0,
+        2,
+        'user',
+      )
+      add(end('recent', '无需召回'), 160, 3, 'dormant', 'no')
+      add(
+        { type: 'orders', id: 'orders', config: { period: 'last90days' } },
+        -115,
+        3,
+        'dormant',
+        'yes',
+      )
+      add(
+        {
+          type: 'classify',
+          id: 'classify',
+          config: {
+            prompt: '根据最近 90 天的 {{orders.count}} 笔订单划分消费频率。',
+            categories: ['高频', '一般', '低频'],
+          },
+        },
+        -115,
+        4,
+        'orders',
+      )
+      add(
+        {
+          type: 'copy',
+          id: 'copy',
+          config: {
+            prompt: '为{{classify.category}}消费用户撰写一条回访提醒。',
+            maxLength: 70,
+          },
+        },
+        -115,
+        5,
+        'classify',
+      )
+      add({ type: 'sms', id: 'sms', config: { message: '{{copy.text}}' } }, -115, 6, 'copy')
+      add({ type: 'delay', id: 'delay', config: { duration: 7, unit: 'days' } }, -115, 7, 'sms')
+      add(createNode('user', 'after'), -115, 8, 'delay')
+      add(
+        condition('returned', { field: 'after.inactiveDays', operator: 'lte', value: 7 }),
+        -115,
+        9,
+        'after',
+      )
+      add(end('back', '召回成功'), -255, 10, 'returned', 'yes')
+      add(end('absent', '未召回'), 25, 10, 'returned', 'no')
       break
     case 'levels':
       start('manual')

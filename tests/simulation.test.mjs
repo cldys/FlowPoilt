@@ -96,3 +96,30 @@ test('W04 上海次日 10 点只唤醒一次，单步可序列化续跑', async 
   await sim.advanceSimulation(run, { mode: 'all' })
   assert.deepEqual(run.state, state)
 })
+
+test('W06 沉睡恰好 30 天不触达，多一秒才触达，最近 90 天频率由沙箱计算', async () => {
+  const { simulationExamples } = await import('../apps/api/dist/examples.js')
+  const { initialState, events } = simulationExamples()[3]
+  initialState.orders.push({
+    userId: 'U04',
+    orderId: 'recent',
+    paidAmountFen: 100,
+    occurredAt: at(-90 * 86400),
+  })
+  const run = sim.newSimulation(c.template('recall').definition, { initialState, events })
+  const state = await until(run, 0)
+  assert.equal(state.jobs[0].reason, '无需召回')
+  assert.deepEqual(
+    state.actions.map((a) => a.userId),
+    ['U03', 'U04'],
+  )
+  assert.deepEqual(
+    state.steps.filter((s) => s.type === 'orders').map((s) => s.output.count),
+    [5, 1],
+  )
+  assert.deepEqual(
+    state.steps.filter((s) => s.type === 'classify').map((s) => s.output.category),
+    ['高频', '一般'],
+  )
+  assert(state.actions.every((a) => a.kind === 'sms' && a.message.length <= 70))
+})

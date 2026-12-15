@@ -33,3 +33,91 @@ export function fiveOrders() {
     }),
   })
 }
+
+export function simulationExamples() {
+  const startAt = '2026-12-16T10:00:00+08:00'
+  const time = (days: number, seconds = 0) =>
+    new Date(Date.parse(startAt) + (days * 86400 + seconds) * 1000).toISOString()
+  const users = [2, 3, 4, 5].map((level) => ({ userId: 'U0' + level, isMember: true, level }))
+  const base = { users, openingStock: 10, startAt }
+  const manual = users.map(({ userId }) => ({
+    userId,
+    eventId: 'M-' + userId,
+    type: 'manual',
+    occurredAt: startAt,
+  }))
+  const registration = users
+    .slice(0, 2)
+    .map(({ userId }) => ({
+      userId,
+      eventId: 'R-' + userId,
+      type: 'user.registered',
+      occurredAt: startAt,
+    }))
+  const expected = (
+    e: { userId: string; eventId: string },
+    couponsFen: number[],
+    points = 0,
+    sms = 0,
+  ) => ({
+    userId: e.userId,
+    eventId: e.eventId,
+    couponsFen,
+    points,
+    pointEntries: points ? 1 : 0,
+    sms,
+  })
+  return [
+    fiveOrders(),
+    simulationExample.parse({
+      name: '新人转化 · 72 小时',
+      initialState: base,
+      events: [
+        ...registration,
+        {
+          type: 'order.paid',
+          eventId: 'P',
+          orderId: 'P01',
+          userId: 'U02',
+          paidAmountFen: 8000,
+          occurredAt: time(2),
+        },
+      ],
+      expected: [
+        expected(registration[0]!, [2000], 100),
+        expected(registration[1]!, [2000], 0, 1),
+      ],
+    }),
+    simulationExample.parse({
+      name: '会员分层 · LV2 至 LV5',
+      initialState: base,
+      events: manual,
+      expected: manual.map((e, i) => expected(e, [[1000, 5000, 5000, 10000][i]!])),
+    }),
+    simulationExample.parse({
+      name: '沉睡召回 · 30 天边界',
+      initialState: {
+        ...base,
+        users: users
+          .slice(0, 3)
+          .map((u, i) => ({ ...u, lastLogin: time(-30, i === 0 ? 0 : -1) })),
+        orders: Array.from({ length: 6 }, (_, i) => ({
+          userId: 'U03',
+          orderId: 'S' + i,
+          paidAmountFen: 1000,
+          occurredAt: time(i === 5 ? -91 : -7),
+        })),
+      },
+      events: [
+        ...manual.slice(0, 3),
+        { type: 'user.login', eventId: 'L', userId: 'U03', occurredAt: time(2) },
+      ],
+      expected: manual
+        .slice(0, 3)
+        .map((e, i) => ({
+          ...expected(e, [], 0, i === 0 ? 0 : 1),
+          reason: ['无需召回', '召回成功', '未召回'][i],
+        })),
+    }),
+  ]
+}

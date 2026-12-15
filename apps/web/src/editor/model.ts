@@ -92,6 +92,7 @@ export const limits = {
 export const periods = {
   sinceRegistration: '自注册以来',
   last30days: '最近 30 天',
+  last90days: '最近 90 天',
   all: '全部订单',
 }
 export const opLabel = { eq: '等于', ne: '不等于', gt: '>', gte: '≥', lt: '<', lte: '≤' }

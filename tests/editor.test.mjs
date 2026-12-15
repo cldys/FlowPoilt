@@ -145,12 +145,14 @@ test('E07 配置类型、协议版本、布局、嵌套上限及连线引用均�
   }
 })
 
-test('A、B、C 模板分别校验通过，多次复制互不影响且分层边界正确', () => {
+test('A 至 D 模板分别校验通过，多次复制互不影响且分层边界正确', () => {
   for (const key of Object.keys(c.templateNames)) {
     const first = c.template(key),
       second = c.template(key)
     assert.deepEqual(validateGraph(first.definition), [])
-    first.definition.nodes.find((n) => n.type === 'coupon').config.amountFen = 1
+    if (key === 'recall')
+      first.definition.nodes.find((n) => n.type === 'classify').config.categories[0] = '变更'
+    else first.definition.nodes.find((n) => n.type === 'coupon').config.amountFen = 1
     assert.deepEqual(second, c.template(key))
     assert.notDeepEqual(second, first)
   }
