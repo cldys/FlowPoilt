@@ -6,6 +6,7 @@ const base = {
   eventId: key,
   userId: key,
   occurredAt: z.iso.datetime({ offset: true }).optional(),
+  fault: z.enum(['points-timeout', 'points-down', 'coupon-response-lost']).optional(),
 }
 const order = { orderId: key, paidAmountFen: z.int().min(0).max(2147483647) }
 export const demoOrder = z.strictObject({ userId: key, ...order })

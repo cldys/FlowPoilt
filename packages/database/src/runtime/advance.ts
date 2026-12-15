@@ -14,9 +14,11 @@ type Run = Identity & {
   definition: WorkflowDefinition
   outputs: Outputs
   attempt: number
+  resumed: boolean
   now: Date
 }
 type Response = { output: Values; outcome?: string; wake?: Date }
+class RetryableFailure extends Error {}
 async function perform(tx: EntityManager, run: Run, node: WorkflowNode): Promise<Response> {
   const { event } = run
   const base = { eventId: event.eventId, userId: event.userId }
@@ -33,7 +35,16 @@ async function perform(tx: EntityManager, run: Run, node: WorkflowNode): Promise
     case 'coupon':
     case 'points':
     case 'sms': {
+      const fault = run.resumed ? undefined : event.fault
+      if (
+        node.type === 'points' &&
+        (fault === 'points-down' || (fault === 'points-timeout' && run.attempt === 0))
+      )
+        throw new RetryableFailure('模拟积分服务超时，尚未入账')
       const receipt = await applyAction(tx, run, node)
+      // A lost response still commits the receipt alongside the retry schedule.
+      if (node.type === 'coupon' && fault === 'coupon-response-lost' && run.attempt === 0)
+        throw new RetryableFailure('模拟券服务响应丢失')
       return {
         output: node.type === 'coupon' ? { issued: receipt.outcome === '已发放' } : {},
         outcome: receipt.outcome,
@@ -142,7 +153,8 @@ async function record(tx: EntityManager, run: Run, x: RecordStep) {
 export async function advanceExecution(db: DataSource, id: string, version: number) {
   return db.transaction(async (tx) => {
     const [run]: Run[] = await tx.query(
-      `SELECT e.*,v.definition,now() AS now FROM executions e JOIN workflow_versions v
+      `SELECT e.*,v.definition,now() AS now,EXISTS(SELECT 1 FROM execution_events evt WHERE evt.execution_id=e.id AND evt.kind='RESUMED') AS resumed
+      FROM executions e JOIN workflow_versions v
     ON v.workflow_id=e.workflow_id AND v.revision=e.revision
     WHERE e.id=$1 AND e.version=$2 AND e.status IN ('READY','WAITING','RETRYING') AND e.available_at<=now() FOR UPDATE OF e`,
       [id, version],
@@ -150,8 +162,13 @@ export async function advanceExecution(db: DataSource, id: string, version: numb
     if (!run) return false
     const graph = compileWorkflow(run.definition)
     const nodeId = run.node_id
+    let input: Pick<RecordStep, 'node' | 'variables'> = {
+      node: run.definition.nodes.find((n) => n.id === nodeId)!,
+      variables: {},
+    }
     try {
       let result = graph.step(nodeId, run.outputs)
+      input = { node: result.node, variables: result.variables }
       let response: Response | undefined
       if (result.status === 'request') {
         response = await perform(tx, run, result.node)
@@ -176,11 +193,12 @@ export async function advanceExecution(db: DataSource, id: string, version: numb
         outcome: response?.outcome,
       })
     } catch (error) {
-      if (!(error instanceof EngineError)) throw error
+      if (!(error instanceof EngineError) && !(error instanceof RetryableFailure)) throw error
+      const retry = error instanceof RetryableFailure && run.attempt < 2
       await record(tx, run, {
-        status: 'FAILED',
-        node: run.definition.nodes.find((n) => n.id === nodeId)!,
-        variables: {},
+        ...input,
+        status: retry ? 'RETRYING' : 'FAILED',
+        wake: retry ? new Date(run.now.getTime() + 1000 * 2 ** run.attempt) : undefined,
         reason: error.message,
       })
     }

@@ -2,6 +2,9 @@ import {
   Body,
   BadRequestException,
   Controller,
+  ConflictException,
+  Param,
+  ParseUUIDPipe,
   Get,
   NotFoundException,
   Post,
@@ -21,6 +24,7 @@ import {
   startExecution,
   RuntimeInputError,
   recordOrder,
+  controlExecution,
 } from '@flowpilot/database'
 import { Services } from './services'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
@@ -30,6 +34,25 @@ import { Actor, Needs, SessionGuard, type Session } from './auth'
 @Needs('workflow:manage-own')
 export class RuntimeController {
   constructor(private readonly services: Services) {}
+  @Post('executions/:id/cancel')
+  cancel(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
+    return this.control(user, id, 'cancel')
+  }
+  @Post('executions/:id/resume')
+  resume(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
+    return this.control(user, id, 'resume')
+  }
+  private async control(user: Session, id: string, action: 'cancel' | 'resume') {
+    const result = await controlExecution(
+      await this.services.connect(),
+      user.profile.id,
+      id,
+      action,
+    )
+    if (result === null) throw new NotFoundException()
+    if (!result) throw new ConflictException('执行状态已变化')
+    return result
+  }
   @Post('events')
   events(@Actor() user: Session, @Body() body: unknown) {
     const parsed = eventInput.safeParse(body)
