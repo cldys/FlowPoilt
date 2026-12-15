@@ -67,9 +67,56 @@
   border-radius: 12px;
   background: #fafaff;
 }
-.aiProposal > div {
-  margin-top: 8px;
+.copilot section.aiProposal {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  line-height: 1.45;
 }
+.aiProposal > div {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+.aiProposal > div button {
+  padding: 0;
+  color: var(--accent);
+  font-weight: 550;
+  font-size: 12px;
+}
+.aiProposal > div button:not(:disabled):hover {
+  text-decoration: underline;
+}
+.aiProposal > div p {
+  width: 100%;
+  font-size: 12px;
+  color: #4c5574;
+  margin: 0;
+}
+.aiChange {
+  margin-left: auto;
+  font-size: 12px;
+}
+.aiChange s {
+  text-decoration: none;
+  background: #f4e7e4;
+  color: #9c432c;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.copilot:has(article:last-child .aiProposal footer)
+  > form
+  textarea:not(:focus):placeholder-shown {
+  height: 42px;
+}
+.copilot > form textarea {
+  max-height: 12dvh;
+}
+.copilot > form {
+  flex: none;
+}
+
 .aiProposal b {
   color: var(--accent);
 }
@@ -110,6 +157,14 @@
   color: var(--accent);
 }
 @media (max-width: 960px) {
+  .editor[data-side='inspector'] .inspector.copilot {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100%, 420px);
+    z-index: 12;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
   .editor:not([data-side='inspector']) .copilot {
     display: none;
   }

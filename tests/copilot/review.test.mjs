@@ -23,6 +23,14 @@ test('T05 · 错单定位、拒绝后确认两项修复，独立重跑才改变�
     await button(decision).waitFor()
     const patch = page.locator('.aiProposal').last()
     assert.equal(await patch.locator('div').count(), 2)
+    if (decision === '拒绝') {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const panel = page.locator('.copilot [role="log"]')
+      assert.ok(
+        await panel.evaluate((el) => el.clientHeight > 360 && el.scrollWidth <= el.clientWidth),
+      )
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
     assert.match(await patch.innerText(), /O03 · 原文要求满额/)
     assert.match(await patch.innerText(), /O05 · 原文限制整个活动/)
     assert.equal(await score.innerText(), '3 / 5 笔符合预期')

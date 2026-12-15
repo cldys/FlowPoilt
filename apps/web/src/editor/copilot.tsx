@@ -270,7 +270,7 @@ export function Copilot({
               <Reference item={item} key={item.id + '-' + item.ordinal} />
             ))}
             {t.patch && t.messageId && (
-              <Preview patch={t.patch} id={t.messageId} store={store} />
+              <Preview patch={t.patch} id={t.messageId} store={store} close={close} />
             )}
             {t.call && (
               <details>
@@ -352,7 +352,17 @@ export function Copilot({
     </aside>
   )
 }
-function Preview({ patch, id, store }: { patch: Proposal; id: string; store: EditorStore }) {
+function Preview({
+  patch,
+  id,
+  store,
+  close,
+}: {
+  patch: Proposal
+  id: string
+  store: EditorStore
+  close: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState('')
   const flow = useReactFlow()
@@ -398,20 +408,27 @@ function Preview({ patch, id, store }: { patch: Proposal; id: string; store: Edi
       {patch.changes.map((item, i) => (
         <div key={i}>
           <button
-            title="定位节点"
+            title={'定位节点 · ' + item.nodeId}
             disabled={!patch.before.layout[item.nodeId]}
             onClick={() => {
               const pos = store.getState().doc.layout[item.nodeId]
               if (pos) {
+                if (window.matchMedia('(max-width:960px)').matches) close()
                 store.getState().select(item.nodeId)
                 void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
               }
             }}
           >
-            {item.nodeId} · {item.label}
+            {item.label} {patch.before.layout[item.nodeId] ? '↗' : ''}
           </button>
-          <br />
-          {item.from} → <b>{item.to}</b>
+          <span className="aiChange">
+            {item.from !== '—' && (
+              <>
+                <s>{item.from}</s> →{' '}
+              </>
+            )}
+            <b>{item.to}</b>
+          </span>
           {item.reason && <p>{item.reason}</p>}
         </div>
       ))}
