@@ -111,21 +111,39 @@ function launch(cfg) {
 test('R06、R07 等待 20 秒跨进程恢复并隔离原定唤醒，查单读取等待期间的新订单', async (t) => {
   await withHttp(t, async (ctx) => {
     const { cfg, db, request } = ctx
-    const { draft, start, until, api, run, token } = await fixture(ctx)
+    const { draft, until, api, run, token } = await fixture(ctx)
     const doc = c.template('welcome')
     doc.definition.nodes.find((n) => n.type === 'delay').config = {
       duration: 20,
       unit: 'seconds',
     }
     const flow = await draft(doc)
+    const approval = await api('/workflows/' + flow.id + '/submissions', { revision: 1 })
+    const reviewer = await ctx.login('approver-b')
+    assert.ok(
+      (
+        await request('/approvals/' + approval.id + '/decision', reviewer, {
+          decision: 'APPROVED',
+        })
+      ).ok,
+    )
+    await api('/workflows/' + flow.id + '/releases', { approvalId: approval.id, revision: 1 })
     let stop = launch(cfg)
     try {
       const [empty, cancelled, paid] = await Promise.all(
-        ['U01', 'U02', 'U03'].map((userId) => start(flow, { type: 'user.registered', userId })),
+        ['U01', 'U02', 'U03'].map((userId) =>
+          api('/published-events', {
+            workflowId: flow.id,
+            type: 'user.registered',
+            userId,
+            eventId: 'register-' + userId,
+          }),
+        ),
       )
       const waiting = await Promise.all(
         [empty, cancelled, paid].map((r) => until(r.id, 'WAITING')),
       )
+      assert.ok(waiting.every((job) => job.published_revision === 1))
       const path = '/executions/' + cancelled.id + '/cancel'
       await api(path, {})
       assert.equal((await request(path, token, {})).status, 409)
