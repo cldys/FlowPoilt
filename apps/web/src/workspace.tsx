@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import {
   draftSchema,
+  detailSchema,
+  type WorkflowDocument,
   activitySchema,
   type Draft,
   type DraftInput,
@@ -27,6 +29,8 @@ import { api, ApiError, queryClient } from './api'
 import { Brand } from './brand'
 import { ServiceStatus } from './health'
 import './workspace.css'
+const Editor = lazy(() => import('./editor'))
+const editorId = () => /^#\/workflows\/([0-9a-f-]{36})$/.exec(location.hash)?.[1]
 
 const starters = [
   {
@@ -69,7 +73,8 @@ const timestamp = (v: string) =>
     second: '2-digit',
     hour12: false,
   })
-type DraftEdit = DraftInput & Partial<Pick<Draft, 'id' | 'revision'>>
+type DraftEdit = DraftInput &
+  Partial<Pick<Draft, 'id' | 'revision'>> & { document?: WorkflowDocument }
 
 function DraftDialog({
   original,
@@ -93,8 +98,8 @@ function DraftDialog({
               { ...body, baseRevision: original.revision },
               'PUT',
             )
-          : await api('/workflows', body)
-      return draftSchema.parse(response)
+          : await api('/workflows', { ...body, document: original.document })
+      return detailSchema.parse(response)
     },
     onSuccess: onSave,
   })
@@ -235,7 +240,7 @@ function Drafts({ id }: { id: string }) {
     queryFn: async () => draftSchema.array().parse(await api('/workflows')),
   })
   const open = useMutation({
-    mutationFn: async (key: string) => draftSchema.parse(await api('/workflows/' + key)),
+    mutationFn: async (key: string) => detailSchema.parse(await api('/workflows/' + key)),
     onSuccess: setEdit,
   })
   const matches = (drafts.data ?? []).filter((d) =>
@@ -315,23 +320,31 @@ function Drafts({ id }: { id: string }) {
           </div>
         ) : (
           matches.map((d) => (
-            <button
-              className="row"
-              key={d.id}
-              onClick={() => open.mutate(d.id)}
-              disabled={open.isPending}
-            >
-              <span className="itemIcon">
-                <FileText size={19} />
-              </span>
-              <div className="info">
-                <b>{d.title}</b>
-                <p>{d.brief || '暂无活动规则'}</p>
-              </div>
-              <span className="rev">修订 {d.revision}</span>
-              <time>{timestamp(d.updatedAt)}</time>
-              <ChevronRight size={16} />
-            </button>
+            <div key={d.id} className="draftRow">
+              <button
+                className="row"
+                onClick={() => open.mutate(d.id)}
+                disabled={open.isPending}
+              >
+                <span className="itemIcon">
+                  <FileText size={19} />
+                </span>
+                <div className="info">
+                  <b>{d.title}</b>
+                  <p>{d.brief || '暂无活动规则'}</p>
+                </div>
+                <span className="rev">修订 {d.revision}</span>
+                <time>{timestamp(d.updatedAt)}</time>
+                <ChevronRight size={16} />
+              </button>
+              <button
+                className="editGraph"
+                onClick={() => (location.hash = '/workflows/' + d.id)}
+              >
+                <Workflow size={15} />
+                编排流程
+              </button>
+            </div>
           ))
         )}
       </section>
@@ -369,6 +382,30 @@ export function Workspace({
 }) {
   const canEdit = who.permissions.includes('workflow:manage-own')
   const [tab, setTab] = useState<'drafts' | 'history'>('drafts')
+  const [id, setId] = useState(editorId)
+  useEffect(() => {
+    function navigate() {
+      const next = editorId()
+      if (next === id) return
+      if (
+        id &&
+        document.querySelector('[data-dirty="true"]') &&
+        !window.confirm('有尚未保存的修改，确定离开吗？')
+      ) {
+        history.replaceState(null, '', '#/workflows/' + id)
+        return
+      }
+      setId(next)
+    }
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [id])
+  if (canEdit && id)
+    return (
+      <Suspense fallback={<main className="loading">正在打开编辑器…</main>}>
+        <Editor key={id} id={id} user={who.id} />
+      </Suspense>
+    )
   return (
     <main className="workspace">
       <header className="top">

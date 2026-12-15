@@ -179,6 +179,38 @@
 button.row:hover {
   background: #fafaff;
 }
+.draftRow {
+  display: flex;
+  align-items: center;
+  padding-right: clamp(8px, 2vw, 24px);
+}
+.draftRow + .draftRow {
+  border-top: 1px solid #eeeff5;
+}
+.draftRow .row {
+  flex: 1;
+  min-width: 0;
+}
+.editGraph {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #efedff;
+  color: var(--accent);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+.editGraph:hover {
+  background: #e3dfff;
+}
+@media (max-width: 540px) {
+  .draftRow .rev,
+  .editGraph svg {
+    display: none;
+  }
+}
 .row .itemIcon {
   background: #f2f1ff;
   color: #776bdc;

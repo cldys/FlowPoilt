@@ -1,0 +1,210 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useStore } from 'zustand'
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowLeft, ListChecks, Save, PanelLeft, PanelRight } from 'lucide-react'
+import {
+  detailSchema,
+  type DraftDetail,
+  type NodeType,
+  type Problem,
+  type WorkflowDocument,
+} from '@flowpilot/contracts'
+import { api, ApiError, queryClient } from '../api'
+import { Canvas, fitOptions } from './canvas'
+import { Palette, Inspector } from './panels'
+import { append, remove, problems, storeFor, type Point } from './model'
+import '@xyflow/react/dist/style.css'
+import './editor.css'
+
+export default function Editor({ id, user }: { id: string; user: string }) {
+  const detail = useQuery({
+    queryKey: ['editor', user, id],
+    queryFn: async () => detailSchema.parse(await api('/workflows/' + id)),
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+  })
+  if (detail.isPending) return <main className="loading">正在打开画布…</main>
+  if (detail.isError)
+    return (
+      <main className="loading">
+        <p>无法读取当前流程或协议版本不受支持，原草稿未改动。</p>
+        <button className="primary" onClick={() => (location.hash = '')}>
+          返回工作台
+        </button>
+      </main>
+    )
+  return (
+    <ReactFlowProvider>
+      <Studio original={detail.data} user={user} />
+    </ReactFlowProvider>
+  )
+}
+function Studio({ original, user }: { original: DraftDetail; user: string }) {
+  const [store] = useState(() => storeFor(original))
+  const { doc, saved, selected, select, edit } = useStore(store)
+  const flow = useReactFlow()
+  const [side, setSide] = useState<'palette' | 'inspector' | 'none'>('none')
+  const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
+  const [notice, setNotice] = useState('')
+  const { issues, invalid } = useMemo(() => problems(doc), [doc])
+  const node = doc.definition.nodes.find((n) => n.id === selected)
+  const dirty = doc !== saved.document
+  const path = '/workflows/' + saved.id
+  const openNode = (id?: string) => {
+    select(id)
+    setReport(undefined)
+    setSide(id ? 'inspector' : 'none')
+  }
+  const removeSelected = () => {
+    if (node) {
+      edit(remove(node.id))
+      openNode()
+    }
+  }
+  const add = (type: NodeType, at?: Point) => {
+    append(store, type, at)
+    setReport(undefined)
+    setSide('none')
+    if (!at) requestAnimationFrame(() => void flow.fitView(fitOptions))
+  }
+  const focus = (id: string) => {
+    openNode(id)
+    const p = doc.layout[id]
+    if (p) void flow.setCenter(p.x + 105, p.y + 35, { zoom: 1, duration: 200 })
+  }
+  const validate = useMutation({
+    mutationFn: async (source: WorkflowDocument) => {
+      const result = (await api(path + '/validate', source)) as { issues: Problem[] }
+      return { source, issues: result.issues }
+    },
+    onSuccess: (result) => {
+      setReport(result)
+      setSide('inspector')
+    },
+    onError: () => setNotice('暂时无法连接校验服务，请稍后重试'),
+  })
+  const save = useMutation({
+    mutationFn: async (source: WorkflowDocument) => {
+      const document = { ...source, viewport: flow.getViewport() }
+      const result = await api(
+        path + '/draft',
+        { title: saved.title, brief: saved.brief, baseRevision: saved.revision, document },
+        'PUT',
+      )
+      return detailSchema.parse(result)
+    },
+    onSuccess: (result, source) => {
+      store.getState().savedAs(result, source)
+      void queryClient.invalidateQueries({ queryKey: ['drafts', user] })
+      setNotice('已保存修订 ' + result.revision)
+    },
+    onError: (e) =>
+      setNotice(
+        e instanceof ApiError && e.status === 409
+          ? '此草稿已有新修订，未覆盖远端内容'
+          : '保存失败，请检查连接后重试',
+      ),
+  })
+  function submit() {
+    if (invalid.length) {
+      setReport({ source: doc, issues })
+      setSide('inspector')
+      return
+    }
+    if (!save.isPending) save.mutate(doc)
+  }
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3500)
+    return () => clearTimeout(timer)
+  }, [notice])
+  useEffect(() => {
+    if (!dirty) return
+    function guard(e: BeforeUnloadEvent) {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [dirty])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        submit()
+        return
+      }
+      if ((e.target as HTMLElement).closest('input,textarea,select,button,dialog')) return
+      if (node && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault()
+        removeSelected()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  return (
+    <main className="editor" data-side={side} data-dirty={dirty}>
+      <header className="studioHeader">
+        <button aria-label="返回工作台" title="返回工作台" onClick={() => (location.hash = '')}>
+          <ArrowLeft size={18} />
+        </button>
+        <div className="studioTitle">
+          <h1>{saved.title}</h1>
+          <span>
+            修订 {saved.revision} · {dirty ? '未保存' : '已保存'}
+          </span>
+        </div>
+        <div className="studioTools">
+          <button
+            disabled={validate.isPending}
+            onClick={() => {
+              if (invalid.length) {
+                setReport({ source: doc, issues })
+                setSide('inspector')
+              } else validate.mutate(doc)
+            }}
+          >
+            <ListChecks size={17} />
+            校验{issues.length > 0 && <i>{issues.length}</i>}
+          </button>
+          <button className="primary" disabled={save.isPending} onClick={submit}>
+            <Save size={16} />
+            {save.isPending ? '保存中' : '保存'}
+          </button>
+        </div>
+      </header>
+      <div className="studioBody">
+        <div className="smallScreen sideToggles">
+          <button onClick={() => setSide('palette')}>
+            <PanelLeft size={15} />
+            节点库
+          </button>
+          <button onClick={() => setSide('inspector')}>
+            <PanelRight size={15} />
+            属性
+          </button>
+        </div>
+        <Palette add={add} count={doc.definition.nodes.length} close={() => setSide('none')} />
+        <Canvas store={store} issues={issues} select={openNode} add={add} />
+        <Inspector
+          store={store}
+          doc={doc}
+          node={node}
+          issues={report?.source === doc ? report.issues : issues}
+          showIssues={report?.source === doc}
+          focus={focus}
+          onDelete={removeSelected}
+          close={() => setSide('none')}
+          brief={saved.brief}
+        />
+      </div>
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
+      )}
+    </main>
+  )
+}
