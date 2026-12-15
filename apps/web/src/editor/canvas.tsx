@@ -72,6 +72,8 @@ export function Canvas({
       doc.definition.nodes.map((node) => ({
         id: node.id,
         type: 'card',
+        width: 210,
+        height: 70,
         position: drag?.id === node.id ? drag.position : doc.layout[node.id]!,
         data: { node, issue: issues.find((i) => i.nodeId === node.id)?.message },
         selected: node.id === selected,

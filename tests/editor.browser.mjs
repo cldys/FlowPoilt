@@ -223,6 +223,8 @@ test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销',
     assert.equal(await (await amount()).inputValue(), '35')
     await back()
     await reopen('会员满额礼')
+    await p.locator('.react-flow__minimap-node').first().waitFor()
+    assert.equal(await p.locator('.react-flow__minimap-node').count(), 6)
     assert.equal(await p.getByLabel('条件变量').first().inputValue(), 'user.isMember')
     assert.equal(await p.getByLabel('条件变量').last().inputValue(), 'paid.paidAmountFen')
     assert.equal(await p.getByLabel('判断值').last().inputValue(), '100')
