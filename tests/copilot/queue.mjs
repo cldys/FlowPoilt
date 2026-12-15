@@ -18,6 +18,7 @@ test('A08 · 队列真实投递、指数退避和无效结果隔离', { timeout:
       choices: [{ delta: { content: '{"category":"无效类别"}' }, finish_reason: 'stop' }],
     })
   })
+  process.env.FLOWPILOT_AI_PROVIDER = 'local'
   process.env.FLOWPILOT_MODEL_PORT = String(gateway.port)
   process.env.FLOWPILOT_MODEL_NAME = gateway.model
   const errors = []

@@ -133,6 +133,7 @@ test(
       ],
     )
     assert.deepEqual(await ledger(db), initial)
+    process.env.FLOWPILOT_AI_PROVIDER = 'off'
     const worker = runtimeQueue(
       db,
       { DB_NAME: db.options.database, REDIS_HOST: '127.0.0.1', REDIS_PORT: port },
