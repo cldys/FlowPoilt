@@ -26,6 +26,7 @@ import {
 } from '@flowpilot/contracts'
 import { recordCall, requestModel, retrieve } from '@flowpilot/database'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
+import { evidence, review } from './review'
 import { decide, intent, propose } from './proposals'
 import { Services } from './services'
 
@@ -96,9 +97,15 @@ export class CopilotController {
     )
     if (!session) throw new NotFoundException()
     if (input.revision !== session.revision) throw new ConflictException('请重新核对修订')
+    const failures = await evidence(db, session.id, input)
     const [{ id: messageId }] = await db.query(
       'INSERT INTO ai_messages(session_id,revision,instruction,source) VALUES($1,$2,$3,$4) RETURNING id',
-      [id, input.revision, input.instruction, knowledge ? 'knowledge' : input.source],
+      [
+        id,
+        input.revision,
+        input.instruction,
+        input.review ? 'review' : knowledge ? 'knowledge' : input.source,
+      ],
     )
     const cancel = new AbortController()
     const signal = cancel.signal
@@ -141,6 +148,18 @@ export class CopilotController {
       if (/审批|发布|上线|部署|立即发券|马上发券|直接发券|git\b/i.test(input.instruction)) {
         await tool('已拒绝越权操作', 'denied')
         await stream('助手只提供编排建议。发布需经人工审批，不能代替你审批、发布或实际发券。')
+      } else if (input.review) {
+        await tool(input.review.runId ? '核对规则与逐单报告' : '核对规则与画布')
+        const result = await review(input, failures, {
+          db,
+          owner,
+          messageId,
+          signal,
+          gateway: this.services.gateway,
+        })
+        patch = result.patch
+        call = result.call
+        await stream(result.text)
       } else if (knowledge) {
         await tool('检索可见知识')
         citations = await retrieve(

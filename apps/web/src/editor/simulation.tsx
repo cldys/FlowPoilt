@@ -73,6 +73,7 @@ type Props = {
   definition: WorkflowDefinition
   invalid: boolean
   focus: (id: string) => void
+  review: (runId: string) => void
   highlight: (steps: SimulationStep[]) => void
   close: () => void
 }
@@ -85,6 +86,7 @@ export function SimulationLab({
   invalid,
   focus,
   highlight,
+  review,
   close,
 }: Props) {
   const examples = useQuery({
@@ -252,6 +254,15 @@ export function SimulationLab({
             }}
           >
             新一轮
+          </button>
+        )}
+        {run?.done && run.assertions && (
+          <button
+            disabled={locked || !!different}
+            title={different ? '画布已变化，请先重跑' : '结合本轮报告与活动原文分析'}
+            onClick={() => review(run.id)}
+          >
+            AI 预审本轮
           </button>
         )}
         {!run?.done ? (

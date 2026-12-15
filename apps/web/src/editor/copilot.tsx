@@ -59,10 +59,12 @@ async function messages(
 export function Copilot({
   store,
   open,
+  reviewTarget,
   close,
 }: {
   store: EditorStore
   open: boolean
+  reviewTarget?: { runId: string }
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
@@ -70,6 +72,16 @@ export function Copilot({
   const [error, setError] = useState('')
   const [source, setSource] = useState<AiInput['source']>('demo')
   const [input, setInput] = useState('')
+  const [review, setReview] = useState<AiInput['review']>()
+  function startReview(target: AiInput['review']) {
+    setLibrary(false)
+    setReview(target)
+    setSource((s) => (s === 'knowledge' ? 'demo' : s))
+    setInput(store.getState().saved.brief)
+  }
+  useEffect(() => {
+    if (reviewTarget) startReview(reviewTarget)
+  }, [reviewTarget])
   const [turns, setTurns] = useState<Turn[]>([])
   const active = useRef<AbortController | null>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -110,12 +122,13 @@ export function Copilot({
     active.current = controller
     const { doc, saved } = store.getState()
     const instruction = input.trim()
+    setReview(undefined)
     setInput('')
     setTurns((list) => [...list, { instruction, source, answer: '', state: 'active' }])
     try {
       await messages(
         session.id,
-        { instruction, document: doc, revision: saved.revision, source },
+        { instruction, document: doc, revision: saved.revision, source, review },
         controller.signal,
         (event) => {
           update((t) => {
@@ -162,6 +175,9 @@ export function Copilot({
       <div className="panelTitle">
         <Sparkles size={17} />
         <h2>Copilot</h2>
+        <button disabled={busy} onClick={() => startReview({})}>
+          规则预审
+        </button>
         <button onClick={() => setLibrary(!library)}>{library ? '返回对话' : '知识库'}</button>
         <button aria-label="关闭助手" onClick={close}>
           <X size={16} />
@@ -171,6 +187,7 @@ export function Copilot({
         <Knowledge
           ask={() => {
             setLibrary(false)
+            setReview(undefined)
             setSource('knowledge')
           }}
         />
@@ -249,10 +266,27 @@ export function Copilot({
           void send()
         }}
       >
+        {review && (
+          <div>
+            <small>
+              {review.runId ? '结合报告 ' + review.runId.slice(0, 6) : '核对当前画布'} ·
+              请确认原文
+            </small>
+            <button
+              type="button"
+              onClick={() => {
+                setReview(undefined)
+                setInput('')
+              }}
+            >
+              取消预审
+            </button>
+          </div>
+        )}
         <textarea
           aria-label="给助手的指令"
           rows={3}
-          placeholder="描述活动规则或想调整的条件…"
+          placeholder={review ? '请粘贴独立的活动规则原文…' : '描述活动规则或想调整的条件…'}
           maxLength={2000}
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -265,7 +299,7 @@ export function Copilot({
             onChange={(e) => setSource(e.target.value as AiInput['source'])}
           >
             <option value="demo">预置演示</option>
-            <option value="knowledge">知识库问答</option>
+            {!review && <option value="knowledge">知识库问答</option>}
             <option value="model" disabled={!session?.available}>
               本地模型
             </option>
@@ -278,7 +312,7 @@ export function Copilot({
           ) : (
             <button key="send" className="primary" disabled={!session || !input.trim()}>
               <ArrowUp size={14} />
-              发送
+              {review ? '开始预审' : '发送'}
             </button>
           )}
         </div>
@@ -331,9 +365,19 @@ function Preview({ patch, id, store }: { patch: Proposal; id: string; store: Edi
       <strong>变更预览 · 修订 {patch.revision}</strong>
       {patch.changes.map((item, i) => (
         <div key={i}>
-          <small>
+          <button
+            title="定位节点"
+            disabled={!patch.before.layout[item.nodeId]}
+            onClick={() => {
+              const pos = store.getState().doc.layout[item.nodeId]
+              if (pos) {
+                store.getState().select(item.nodeId)
+                void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
+              }
+            }}
+          >
             {item.nodeId} · {item.label}
-          </small>
+          </button>
           <br />
           {item.from} → <b>{item.to}</b>
           {item.reason && <p>{item.reason}</p>}

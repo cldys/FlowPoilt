@@ -9,6 +9,7 @@ export const aiInput = z.strictObject({
     .max(2000)
     .regex(/^[^\0]+$/),
   revision: z.int().positive(),
+  review: z.strictObject({ runId: z.uuid().optional() }).optional(),
   document: workflowDocument,
   source: z.enum(['demo', 'model', 'knowledge']),
 })
@@ -54,6 +55,16 @@ export type KnowledgeDoc = {
   visibility: 'public' | 'private'
   status: 'pending' | 'ready' | 'failed'
 }
+export const reviewResult = z.strictObject({
+  findings: z
+    .array(
+      z.strictObject({
+        nodeId: z.string().min(1).max(64),
+        field: z.enum(['operator', 'limit', 'thresholdFen', 'amountFen']),
+      }),
+    )
+    .max(4),
+})
 const money = z.int().positive().max(999999999)
 export const proposalCommand = z.strictObject({
   edit: z.discriminatedUnion('kind', [

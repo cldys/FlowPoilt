@@ -66,6 +66,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
   const [notice, setNotice] = useState('')
   const [assistant, setAssistant] = useState(false)
+  const [reviewTarget, setReviewTarget] = useState<{ runId: string }>()
   const [lab, setLab] = useState(false)
   const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
@@ -345,6 +346,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
         <Copilot
           store={store}
           open={assistant}
+          reviewTarget={reviewTarget}
           close={() => {
             setAssistant(false)
             setSide('none')
@@ -371,6 +373,11 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           invalid={issues.length > 0}
           focus={focus}
           highlight={setTrail}
+          review={(runId) => {
+            setReviewTarget({ runId })
+            setAssistant(true)
+            setSide('inspector')
+          }}
           close={() => {
             setLab(false)
             requestAnimationFrame(() => void flow.fitView(fitOptions))
