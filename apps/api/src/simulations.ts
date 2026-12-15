@@ -13,12 +13,19 @@ import {
 } from '@nestjs/common'
 import { simulationStart, simulationAdvance, type SimulationRun } from '@flowpilot/contracts'
 import { EngineError } from '@flowpilot/database'
-import { newSimulation, advanceSimulation, SimulationError } from '@flowpilot/simulation-engine'
+import { fiveOrders } from './examples'
+import {
+  assess,
+  trigger,
+  newSimulation,
+  advanceSimulation,
+  SimulationError,
+} from '@flowpilot/simulation-engine'
 import { Services } from './services'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 
 const summary = `id,workflow_id AS "workflowId",version,name,created_at AS "createdAt",(state->>'done')::boolean AS done`
-const detail = `${summary},definition_snapshot AS "definitionSnapshot",initial_state AS "initialState",events,state`
+const detail = `${summary},definition_snapshot AS "definitionSnapshot",initial_state AS "initialState",events,state,expected,assertions`
 const owned = `FROM simulation_runs WHERE workflow_id IN (SELECT id FROM workflows WHERE owner_id=$1)`
 
 async function checked<T>(work: () => Promise<T>) {
@@ -45,6 +52,10 @@ export class SimulationsController {
       [user.profile.id, workflowId],
     )
   }
+  @Get('examples')
+  examples() {
+    return [fiveOrders()]
+  }
   @Get(':id')
   async read(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
     const db = await this.services.connect()
@@ -56,7 +67,8 @@ export class SimulationsController {
   async create(@Actor() user: Session, @Body() body: unknown) {
     const parsed = simulationStart.safeParse(body)
     if (!parsed.success) throw new BadRequestException('请检查仿真起点、事件和画布内容')
-    const { workflowId, name, initialState, events, definitionSnapshot, command } = parsed.data
+    const { workflowId, name, initialState, events, definitionSnapshot, command, expected } =
+      parsed.data
     const db = await this.services.connect()
     const [workflow] = await db.query('SELECT id FROM workflows WHERE owner_id=$1 AND id=$2', [
       user.profile.id,
@@ -65,10 +77,24 @@ export class SimulationsController {
     if (!workflow) throw new NotFoundException()
     return checked(async () => {
       const run = newSimulation(definitionSnapshot, { initialState, events })
+      if (expected) {
+        const types = new Set(definitionSnapshot.nodes.map((n) => n.type))
+        const triggers = events.filter((e) => {
+          const key = trigger(e.type)
+          return key && types.has(key)
+        })
+        const ids = new Set(expected.map((e) => e.eventId))
+        if (
+          ids.size !== expected.length ||
+          ids.size !== triggers.length ||
+          triggers.some((e) => !ids.has(e.eventId))
+        )
+          throw new BadRequestException('请为每笔触发事件提供一条独立预期')
+      }
       if (command) await advanceSimulation(run, command)
       const [record] = await db.query(
-        `INSERT INTO simulation_runs(workflow_id,name,definition_snapshot,initial_state,events,state)
-        VALUES($1,$2,$3,$4,$5,$6) RETURNING ${detail}`,
+        `INSERT INTO simulation_runs(workflow_id,name,definition_snapshot,initial_state,events,state,expected,assertions)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${detail}`,
         [
           workflowId,
           name,
@@ -76,6 +102,8 @@ export class SimulationsController {
           run.initialState,
           JSON.stringify(run.events),
           run.state,
+          JSON.stringify(expected ?? null),
+          JSON.stringify(assess(run.state, run.events, expected)),
         ],
       )
       return record
@@ -111,9 +139,9 @@ export class SimulationsController {
         )
         const [updated] = await tx.query(
           `WITH updated AS (
-             UPDATE simulation_runs SET state=$2,version=version+1 WHERE id=$1 RETURNING *
+             UPDATE simulation_runs SET state=$2,assertions=$3,version=version+1 WHERE id=$1 RETURNING *
            ) SELECT ${detail} FROM updated`,
-          [id, row.state],
+          [id, row.state, JSON.stringify(assess(row.state, row.events, row.expected))],
         )
         return updated
       }),

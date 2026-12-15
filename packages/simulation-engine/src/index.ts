@@ -26,13 +26,16 @@ export type Simulation = SimulationCase & {
   state: SimulationState
 }
 export class SimulationError extends Error {}
-function trigger(type: SimulationEvent['type']) {
-  return {
-    'user.registered': 'register',
-    'user.login': null,
-    'order.paid': 'paid',
-    manual: 'manual',
-  }[type]
+export { assess } from './assertions'
+export function trigger(type: SimulationEvent['type']): 'register' | 'manual' | 'paid' | null {
+  return (
+    {
+      'user.registered': 'register',
+      'user.login': null,
+      'order.paid': 'paid',
+      manual: 'manual',
+    } as const
+  )[type]
 }
 export function newSimulation(definition: unknown, input: unknown): Simulation {
   const definitionSnapshot = workflowDefinition.parse(definition)

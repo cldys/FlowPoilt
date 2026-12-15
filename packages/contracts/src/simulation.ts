@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   workflowDefinition,
+  nodeTypes,
   type NodeType,
   type Port,
   type WorkflowDefinition,
@@ -72,10 +73,31 @@ export const simulationCommand = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('all') }),
 ])
 export type SimulationCommand = z.infer<typeof simulationCommand>
-export const simulationStart = simulationCase.safeExtend({
+export const expectation = z.strictObject({
+  eventId: id,
+  userId: id,
+  orderId: id.optional(),
+  couponsFen: z.array(amount).max(100),
+  points: z.int().nonnegative(),
+  sms: z.int().min(0).max(100),
+  pointEntries: z.int().min(0).max(100).optional(),
+  path: z.array(z.enum(nodeTypes)).min(1).max(100).optional(),
+  reason: text.optional(),
+})
+export const simulationExample = simulationCase.safeExtend({
+  name: text,
+  expected: z.array(expectation).min(1).max(100).optional(),
+})
+export type SimulationExample = z.infer<typeof simulationExample>
+export type Expectation = z.infer<typeof expectation>
+export type AssertionResult = {
+  eventId: string
+  actual: Expectation
+  differences: { field: string; message: string; nodeId: string }[]
+}
+export const simulationStart = simulationExample.safeExtend({
   workflowId: z.uuid(),
   definitionSnapshot: workflowDefinition,
-  name: text,
   command: simulationCommand.optional(),
 })
 export const simulationAdvance = z.strictObject({
@@ -91,7 +113,12 @@ export type SimulationSummary = {
   done: boolean
 }
 export type SimulationRun = SimulationSummary &
-  SimulationCase & { definitionSnapshot: WorkflowDefinition; state: SimulationState }
+  SimulationCase & {
+    definitionSnapshot: WorkflowDefinition
+    state: SimulationState
+    expected: Expectation[] | null
+    assertions: AssertionResult[] | null
+  }
 export type SimulationCase = z.infer<typeof simulationCase>
 export type SimulationEvent = SimulationCase['events'][number]
 type Fields = Record<string, string | number | boolean>

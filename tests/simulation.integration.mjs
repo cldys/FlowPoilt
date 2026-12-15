@@ -112,3 +112,75 @@ test('P07 归属、并发推进、时钟回退及非法用例隔离', async (t) 
     assert.equal((await api(path + '?workflowId=' + flow.id)).length, 1)
   })
 })
+
+test('T03–T05 两张券也能定位两笔偏差，修正重跑保留旧报告与独立预期', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const { api, draft, token } = await fixture(ctx)
+    const flow = await draft()
+    const [example] = await api(path + '/examples')
+    const faulty = c.template('reward').definition
+    faulty.nodes.find((n) => n.type === 'condition').config.when.rules[1].operator = 'gt'
+    faulty.nodes.find((n) => n.type === 'coupon').config.limit = 'day'
+    const input = {
+      ...example,
+      definitionSnapshot: faulty,
+      workflowId: flow.id,
+      command: { mode: 'all' },
+    }
+    const first = await api(path, input)
+    const recipients = (r) =>
+      r.assertions.flatMap((a) => a.actual.couponsFen.map(() => a.actual.userId))
+    assert.deepEqual(recipients(first), vector.expected.deliberatelyFaulty.recipientIds)
+    assert.equal(first.state.inventory[0].remaining, 8)
+    assert.deepEqual(
+      first.assertions
+        .filter((a) => a.differences.length)
+        .map((a) => [a.actual.orderId, a.differences[0].nodeId, a.differences[0].message]),
+      [
+        ['O03', 'condition', '漏发 · 检查实付金额判断'],
+        ['O05', 'coupon', '多发 · 检查限领周期'],
+      ],
+    )
+    const second = await api(path, {
+      ...input,
+      definitionSnapshot: c.template('reward').definition,
+      command: { mode: 'step' },
+    })
+    assert.equal(second.assertions, null)
+    const fixed = await api(path + '/' + second.id + '/advance', {
+      version: 0,
+      command: { mode: 'all' },
+    })
+    assert.deepEqual(fixed.expected, first.expected)
+    assert.deepEqual(fixed.initialState, first.initialState)
+    assert.deepEqual(fixed.events, first.events)
+    assert.deepEqual(recipients(fixed), vector.expected.correct.recipientIds)
+    assert.equal(fixed.assertions.length, 5)
+    assert(fixed.assertions.every((a) => !a.differences.length))
+    assert.equal(fixed.state.inventory[0].remaining, 8)
+    assert.deepEqual(await api(path + '/' + first.id), first)
+    assert.deepEqual(await ctx.db.query('SELECT * FROM demo_actions'), [])
+    const tampered = structuredClone(example.expected)
+    Object.assign(tampered[3], {
+      userId: 'U02',
+      orderId: 'O09',
+      couponsFen: [1000],
+      points: 50,
+      sms: 1,
+      reason: '错误',
+      path: ['manual'],
+    })
+    const diff = await api(path, {
+      ...input,
+      definitionSnapshot: fixed.definitionSnapshot,
+      expected: tampered,
+    })
+    assert.deepEqual(diff.state, fixed.state)
+    assert.deepEqual(
+      diff.assertions[3].differences.map((d) => d.field),
+      ['userId', 'orderId', 'couponsFen', 'points', 'sms', 'path', 'reason'],
+    )
+    for (const expected of [tampered.slice(1), [tampered[0], ...tampered.slice(0, 4)]])
+      assert.equal((await ctx.request(path, token, { ...input, expected })).status, 400)
+  })
+})
