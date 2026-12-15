@@ -379,3 +379,36 @@
     gap: 8px;
   }
 }
+
+.scPeople {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.scPeople label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  background: #f5f6fb;
+  border-radius: 7px;
+  padding: 6px 3px;
+}
+.scPeople input {
+  accent-color: var(--accent);
+}
+.sc select {
+  display: block;
+  width: 100%;
+  border: 1px solid #d8ddec;
+  border-radius: 8px;
+  font: inherit;
+  background: white;
+  padding: 8px;
+  margin-top: 6px;
+  color: inherit;
+}
+.scBox p + .primary {
+  margin-top: 12px;
+}

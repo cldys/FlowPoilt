@@ -25,6 +25,7 @@ import type {
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Brand } from '../brand'
+import { Levels } from './levels'
 import { Report } from './report'
 import './scenes.css'
 const styles = {
@@ -233,7 +234,12 @@ function Lab({ id, user }: { id: string } & Who) {
   const act = (command: SceneAction) =>
     change.mutate({ route: '/runs', body: { ...stamp(s), command } })
   const step = r?.meta.step ?? 0
-  const steps = r?.meta.mode === 'lastTwo' ? card.steps.slice(-2) : card.steps
+  const steps =
+    r?.meta.mode === 'scheduled'
+      ? ['到达次日 09:59:59', '推进到 10:00:00']
+      : r?.meta.mode === 'lastTwo'
+        ? card.steps.slice(-2)
+        : card.steps
   const start = Date.parse(s.seed.sample.initialState.startAt)
   const now = r?.state.now ?? start
   const passed = r?.assertions?.filter((x) => !x.differences.length).length ?? 0
@@ -270,16 +276,43 @@ function Lab({ id, user }: { id: string } & Who) {
                 </li>
               ))}
             </ol>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() =>
-                act(!r || r.done ? { action: 'start', mode: 'normal' } : { action: 'next' })
-              }
-            >
-              <Play size={15} />
-              {r?.done ? '从头分步运行' : (steps[step] ?? '继续运行')}
-            </button>
+            {s.code === 'S02' ? (
+              <Levels scene={s} act={act} busy={busy} />
+            ) : (
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() =>
+                  act(!r || r.done ? { action: 'start', mode: 'normal' } : { action: 'next' })
+                }
+              >
+                <Play size={15} />
+                {r?.done ? '从头分步运行' : (steps[step] ?? '继续运行')}
+              </button>
+            )}
+            {s.code === 'S01' && (
+              <>
+                {r?.done && r.meta.mode === 'normal' && (
+                  <button
+                    className="scBtn"
+                    disabled={busy}
+                    onClick={() => act({ action: 'tomorrow' })}
+                  >
+                    再推进 24 小时
+                  </button>
+                )}
+                <button
+                  className="scBtn"
+                  disabled={busy}
+                  onClick={() => act({ action: 'start', mode: 'scheduled' })}
+                >
+                  加练 · 次日定时提醒
+                </button>
+                {r?.meta.mode === 'scheduled' && (
+                  <p>独立加练，不更改新人流程。次日 10 点整发送一条模拟短信。</p>
+                )}
+              </>
+            )}
             {steps.length > 1 && (
               <button className="scBtn" disabled={busy} onClick={() => act({ action: 'all' })}>
                 {r ? '重新运行全部' : '一键运行全部'}
@@ -295,7 +328,11 @@ function Lab({ id, user }: { id: string } & Who) {
               </button>
             )}
             <h3>完成条件</h3>
-            <p>{card.result}</p>
+            <p>
+              {r?.meta.mode === 'scheduled'
+                ? '09:59:59 无提醒，10:00:00 恰好一条。'
+                : card.result}
+            </p>
           </section>
         </aside>
         <div className="scResults">

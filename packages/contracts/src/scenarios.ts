@@ -43,8 +43,17 @@ export const sceneWrite = z.strictObject({
 export const sceneAction = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('start'),
-    mode: z.enum(['normal', 'lastTwo']).default('normal'),
+    mode: z.enum(['normal', 'lastTwo', 'scheduled']).default('normal'),
   }),
+  z.strictObject({
+    action: z.literal('levels'),
+    users: z
+      .array(z.enum(['U02', 'U03', 'U04', 'U05']))
+      .min(1)
+      .max(4),
+    cutoff: z.union([z.literal(3), z.literal(4)]),
+  }),
+  z.strictObject({ action: z.literal('tomorrow') }),
   z.strictObject({ action: z.literal('next') }),
   z.strictObject({ action: z.literal('all') }),
 ])
