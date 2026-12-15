@@ -4,7 +4,7 @@ import database from '../packages/database/dist/index.js'
 import bootstrap from '../apps/api/dist/bootstrap.js'
 import assert from 'node:assert/strict'
 
-export async function withHttp(t, run) {
+export async function withHttp(t, run, assets) {
   const { db, cfg } = await isolatedDb(t)
   const before = { ...process.env }
   Object.assign(process.env, cfg)
@@ -12,6 +12,7 @@ export async function withHttp(t, run) {
   await database.seedDemo(db, cfg)
   const app = await bootstrap.createApp()
   try {
+    if (assets) app.useStaticAssets(assets)
     await app.listen(0, '127.0.0.1')
     const base = (await app.getUrl()) + '/api'
     async function request(path, cookie = '', data, method = data ? 'POST' : 'GET') {

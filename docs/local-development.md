@@ -27,3 +27,20 @@ pnpm dev
 集成测试在本机 15437 端口的项目容器创建随机命名的临时测试库，测试结束仅移除该临时库。它不会清空正在使用的开发库。迁移回退会删除对应表及其数据。仅对已做备份的本地库使用 `CONFIRM_REVERT=flowpilot pnpm db:revert` 撤回最后一步。需要恢复数据时再导入对应备份。
 
 在项目根目录运行 `pnpm demo:password` 可在本机终端读取初始演示密码。不要把终端输出发到聊天、日志或代码库。登录会话采用 30 分钟 HttpOnly Cookie，退出时服务器同步撤销会话。访问写接口需要 X-FlowPilot 请求头，值为 web。所有 API 由同源页面调用。
+
+## 私有草稿与操作记录
+
+以运营甲登录，选择一个营销示例或新建空白草稿，保存后刷新。可按名称或规则搜索，再次修改会增加修订号。两个页面修改同一版本时，后保存者可以另存副本。运营丁无法看到甲的私有资源。审批人当前仅能访问本人的操作记录，审批工作台在发布阶段接入。
+
+- `GET /api/me/activity` 返回本人最近 50 条审计事件。
+- `GET /api/workflows` 和 `GET /api/workflows/{id}` 返回本人可访问的草稿。
+- `POST /api/workflows` 只接受 title 和 brief，服务端从会话确定归属。
+- `PUT /api/workflows/{id}/draft` 额外要求 baseRevision。过期修订返回 409。业务更新与审计写入同一事务。
+
+当前草稿保存名称和业务规则。画布定义与运行能力由后续 OpenSpec 变更交付。
+
+## 浏览器回归
+
+本机有可用 Chromium 时可用 `CHROMIUM_PATH` 指定可执行文件。否则在首次运行前执行 `pnpm exec playwright install chromium`。确保 Compose 依赖已就绪，执行 `pnpm test:browser`。测试在随机本地端口启动接口并加载构建后的工作台。独立的临时数据库和随机口令会与开发账号隔离。
+
+开发时如果修改了服务端 TypeScript 或共享包，重新运行 `pnpm build` 生成新版本，正在监听编译输出的进程会自动重启。Web 页面由 Vite 热更新。

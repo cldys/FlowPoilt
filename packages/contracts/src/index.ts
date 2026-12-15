@@ -21,3 +21,21 @@ export const profileSchema = z.object({
   permissions: z.array(z.string()),
 })
 export type Profile = z.infer<typeof profileSchema>
+
+export const draftInput = z
+  .object({ title: z.string().trim().min(1).max(80), brief: z.string().trim().max(2000) })
+  .strict()
+export const draftUpdate = draftInput.extend({ baseRevision: z.number().int().positive() })
+export const draftSchema = draftInput.extend({
+  id: z.uuid(),
+  revision: z.number().int().positive(),
+  updatedAt: z.iso.datetime(),
+})
+export type Draft = z.infer<typeof draftSchema>
+export type DraftInput = z.infer<typeof draftInput>
+export const activitySchema = z.object({
+  action: z.string(),
+  resourceId: z.uuid().nullable(),
+  title: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+})

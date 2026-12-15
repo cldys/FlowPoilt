@@ -28,7 +28,7 @@ import { Services } from './services'
 const ttl = 30 * 60
 const cookieName = 'fp_session'
 const jwtPolicy = { issuer: 'flowpilot-api', audience: 'flowpilot-web' } as const
-type Session = { profile: Profile; sessionId: string }
+export type Session = { profile: Profile; sessionId: string }
 type AuthorizedRequest = Request & { auth: Session }
 export const Actor = createParamDecorator(
   (_: unknown, ctx: ExecutionContext) =>

@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
 import { logout, me, queryClient } from './api'
-import { Brand } from './brand'
+import { Workspace } from './workspace'
 import { Login } from './login'
 import './style.css'
 
@@ -20,16 +20,13 @@ function App() {
     )
   if (!user.data) return <Login />
   return (
-    <main className="account">
-      <Brand />
-      <h1>你好，{user.data.displayName}</h1>
-      <p>{user.data.email}</p>
-      <p>{user.data.roles.join('、') || '暂无角色'}</p>
-      <button className="primary" onClick={() => exit.mutate()}>
-        退出登录
-      </button>
-      {exit.isError && <p role="alert">退出失败，请重试。</p>}
-    </main>
+    <Workspace
+      key={user.data.id}
+      who={user.data}
+      onExit={() => exit.mutate()}
+      exiting={exit.isPending}
+      exitFailed={exit.isError}
+    />
   )
 }
 

@@ -1,0 +1,411 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import {
+  draftSchema,
+  activitySchema,
+  type Draft,
+  type DraftInput,
+  type Profile,
+} from '@flowpilot/contracts'
+import {
+  ArrowUpRight,
+  Plus,
+  Search,
+  X,
+  BookOpen,
+  Workflow,
+  Clock3,
+  Ticket,
+  UserRoundPlus,
+  Layers3,
+  LogOut,
+  FileText,
+  ChevronRight,
+  ShieldCheck,
+} from 'lucide-react'
+import { api, ApiError, queryClient } from './api'
+import { Brand } from './brand'
+import { ServiceStatus } from './health'
+import './workspace.css'
+
+const starters = [
+  {
+    title: '新用户注册转化',
+    label: '新客运营',
+    tone: 'violet',
+    icon: UserRoundPlus,
+    brief:
+      '注册即发一张 20 元优惠券。72 小时后查询新订单，已支付则赠送 100 积分，否则发送一条优惠券提醒。',
+  },
+  {
+    title: '会员满额礼',
+    label: '消费激励',
+    tone: 'orange',
+    icon: Ticket,
+    brief:
+      '订单支付成功后，会员单笔实付满 100 元可获一张 20 元优惠券。每人整个活动期间限领一次。',
+  },
+  {
+    title: '会员分层营销',
+    label: '分层运营',
+    tone: 'green',
+    icon: Layers3,
+    brief:
+      '按会员等级发券。LV5 及以上发 100 元券，LV3 至 LV4 发 50 元券，其他会员发 10 元券。每人只发一张。',
+  },
+]
+const eventTitles: Record<string, string> = {
+  'auth.login': '登录工作台',
+  'auth.logout': '退出登录',
+  'workflow.created': '创建草稿',
+  'workflow.updated': '修改草稿',
+}
+const timestamp = (v: string) =>
+  new Date(v).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+type DraftEdit = DraftInput & Partial<Pick<Draft, 'id' | 'revision'>>
+
+function DraftDialog({
+  original,
+  close,
+  onSave,
+}: {
+  original: DraftEdit
+  close: () => void
+  onSave: (result: Draft) => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [title, setTitle] = useState(original.title)
+  const [brief, setBrief] = useState(original.brief)
+  const save = useMutation({
+    mutationFn: async (copy: boolean) => {
+      const body = { title: title.trim(), brief: brief.trim() }
+      const response =
+        original.id && !copy
+          ? await api(
+              '/workflows/' + original.id + '/draft',
+              { ...body, baseRevision: original.revision },
+              'PUT',
+            )
+          : await api('/workflows', body)
+      return draftSchema.parse(response)
+    },
+    onSuccess: onSave,
+  })
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (title.trim() && !save.isPending) save.mutate(false)
+  }
+  const conflict = save.error instanceof ApiError && save.error.status === 409
+  return (
+    <dialog
+      className="draftDialog"
+      ref={dialog}
+      aria-labelledby="panelTitle"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!save.isPending) close()
+      }}
+    >
+      <form onSubmit={submit}>
+        <header>
+          <h2 id="panelTitle">{original.id ? '编辑草稿' : '新建草稿'}</h2>
+          <button type="button" aria-label="关闭" disabled={save.isPending} onClick={close}>
+            <X size={20} />
+          </button>
+        </header>
+        <label htmlFor="title">活动名称</label>
+        <div className="field">
+          <input
+            id="title"
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+            maxLength={80}
+            placeholder="例如，会员满额礼"
+          />
+        </div>
+        <label htmlFor="brief">活动规则</label>
+        <textarea
+          id="brief"
+          value={brief}
+          onChange={(e) => setBrief(e.target.value)}
+          rows={6}
+          maxLength={2000}
+          placeholder="描述触发条件、参与人群、奖励和领取限制"
+        />
+        <div className="meta">
+          <span>仅自己可见</span>
+          <span>{brief.length} / 2000</span>
+        </div>
+        {save.isError && (
+          <div role="alert">
+            {conflict
+              ? '原草稿已被修改。请保留为副本，或关闭后打开最新版本。'
+              : save.error instanceof ApiError
+                ? save.error.message
+                : '保存失败，请重试'}
+          </div>
+        )}
+        <div className="actions">
+          <button type="button" className="secondary" disabled={save.isPending} onClick={close}>
+            取消
+          </button>
+          {conflict ? (
+            <button
+              className="primary"
+              type="button"
+              onClick={() => save.mutate(true)}
+              disabled={!title.trim()}
+            >
+              另存为副本
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="primary"
+              disabled={!title.trim() || save.isPending}
+            >
+              {save.isPending ? '正在保存…' : '保存草稿'}
+            </button>
+          )}
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function Activity({ id }: { id: string }) {
+  const history = useQuery({
+    queryKey: ['activity', id],
+    queryFn: async () => activitySchema.array().parse(await api('/me/activity')),
+  })
+  return (
+    <>
+      <div className="pageTitle">
+        <div>
+          <h1>操作记录</h1>
+          <p>当前账号最近的 50 次操作</p>
+        </div>
+      </div>
+      <section className="list">
+        {history.isPending ? (
+          <div className="empty">正在加载…</div>
+        ) : history.isError ? (
+          <button className="empty" onClick={() => void history.refetch()}>
+            加载失败，点击重试
+          </button>
+        ) : (
+          history.data.map((event, index) => (
+            <div className="row" key={index}>
+              <span className="itemIcon">
+                <Clock3 size={18} />
+              </span>
+              <div className="info">
+                <b>{eventTitles[event.action] ?? event.action}</b>
+                {event.title && <p>{event.title}</p>}
+              </div>
+              <time>{timestamp(event.createdAt)}</time>
+            </div>
+          ))
+        )}
+      </section>
+    </>
+  )
+}
+
+function Drafts({ id }: { id: string }) {
+  const [edit, setEdit] = useState<DraftEdit | null>(null)
+  const [search, setSearch] = useState('')
+  const [notice, setNotice] = useState('')
+  const drafts = useQuery({
+    queryKey: ['drafts', id],
+    queryFn: async () => draftSchema.array().parse(await api('/workflows')),
+  })
+  const open = useMutation({
+    mutationFn: async (key: string) => draftSchema.parse(await api('/workflows/' + key)),
+    onSuccess: setEdit,
+  })
+  const matches = (drafts.data ?? []).filter((d) =>
+    (d.title + ' ' + d.brief).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  )
+  const close = () => {
+    setEdit(null)
+    void drafts.refetch()
+  }
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3500)
+    return () => clearTimeout(timer)
+  }, [notice])
+  return (
+    <>
+      <div className="pageTitle">
+        <div>
+          <h1>营销工作台</h1>
+          <p>从一条活动规则开始，整理你的营销流程。</p>
+        </div>
+        <button className="primary" onClick={() => setEdit({ title: '', brief: '' })}>
+          <Plus size={17} />
+          新建草稿
+        </button>
+      </div>
+      <h2 className="sectionTitle">
+        <BookOpen size={17} />
+        从示例开始
+      </h2>
+      <div className="examples">
+        {starters.map(({ icon: Icon, title, brief, label, tone }) => (
+          <button
+            key={title}
+            className={'example ' + tone}
+            onClick={() => setEdit({ title, brief })}
+          >
+            <span className="sampleTop">
+              <i>
+                <Icon size={21} />
+              </i>
+              <span>{label}</span>
+              <ArrowUpRight size={17} />
+            </span>
+            <strong>{title}</strong>
+            <span className="excerpt">{brief}</span>
+          </button>
+        ))}
+      </div>
+      <div className="toolbar">
+        <h2 className="sectionTitle">
+          <Workflow size={18} />
+          我的草稿<span>{drafts.data?.length ?? 0}</span>
+        </h2>
+        <div className="field">
+          <Search size={16} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="搜索名称或规则"
+            aria-label="搜索草稿"
+          />
+        </div>
+      </div>
+      <section className="list" aria-label="草稿列表">
+        {drafts.isPending ? (
+          <div className="empty">正在加载…</div>
+        ) : drafts.isError ? (
+          <button className="empty" onClick={() => void drafts.refetch()}>
+            加载失败，点击重试
+          </button>
+        ) : !matches.length ? (
+          <div className="empty">
+            <FileText size={26} />
+            <b>{search ? '没有匹配的草稿' : '还没有草稿'}</b>
+            <p>{search ? '试试其他关键词。' : '选择上方示例，或新建一份活动草稿。'}</p>
+          </div>
+        ) : (
+          matches.map((d) => (
+            <button
+              className="row"
+              key={d.id}
+              onClick={() => open.mutate(d.id)}
+              disabled={open.isPending}
+            >
+              <span className="itemIcon">
+                <FileText size={19} />
+              </span>
+              <div className="info">
+                <b>{d.title}</b>
+                <p>{d.brief || '暂无活动规则'}</p>
+              </div>
+              <span className="rev">修订 {d.revision}</span>
+              <time>{timestamp(d.updatedAt)}</time>
+              <ChevronRight size={16} />
+            </button>
+          ))
+        )}
+      </section>
+      {open.isError && <p role="alert">无法读取草稿，请刷新后重试。</p>}
+      {edit && (
+        <DraftDialog
+          original={edit}
+          close={close}
+          onSave={(saved) => {
+            setNotice('已保存「' + saved.title + '」')
+            setSearch('')
+            close()
+          }}
+        />
+      )}
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
+      )}
+    </>
+  )
+}
+
+export function Workspace({
+  who,
+  onExit,
+  exiting,
+  exitFailed,
+}: {
+  who: Profile
+  onExit: () => void
+  exiting: boolean
+  exitFailed: boolean
+}) {
+  const canEdit = who.permissions.includes('workflow:manage-own')
+  const [tab, setTab] = useState<'drafts' | 'history'>('drafts')
+  return (
+    <main className="workspace">
+      <header className="top">
+        <Brand />
+        <nav>
+          {canEdit && (
+            <button aria-pressed={tab === 'drafts'} onClick={() => setTab('drafts')}>
+              工作台
+            </button>
+          )}
+          <button
+            aria-pressed={!canEdit || tab === 'history'}
+            onClick={() => setTab('history')}
+          >
+            操作记录
+          </button>
+        </nav>
+        <ServiceStatus />
+        <div className="who">
+          <ShieldCheck size={17} />
+          {who.displayName}
+        </div>
+        <button
+          className="exit"
+          onClick={onExit}
+          disabled={exiting}
+          aria-label="退出登录"
+          title="退出登录"
+        >
+          <LogOut size={17} />
+          <span>退出登录</span>
+        </button>
+      </header>
+      <div className="content">
+        {exitFailed && <div role="alert">退出失败，请重试。</div>}
+        {canEdit && tab === 'drafts' ? <Drafts id={who.id} /> : <Activity id={who.id} />}
+      </div>
+    </main>
+  )
+}
