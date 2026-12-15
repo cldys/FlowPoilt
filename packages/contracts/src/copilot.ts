@@ -48,6 +48,7 @@ export const knowledgeUpload = z.strictObject({
   title: plain(120),
   body: plain(50000),
   visibility: z.enum(['public', 'private']),
+  cloud: z.boolean().default(false),
 })
 export const knowledgeQuestion = z.strictObject({ question: plain(500) })
 export type Citation = {
@@ -56,8 +57,10 @@ export type Citation = {
   ordinal: number
   passage: string
   quote: string
+  rerankScore?: number
 }
 export type KnowledgeDoc = {
+  cloud: boolean
   id: string
   title: string
   visibility: 'public' | 'private'

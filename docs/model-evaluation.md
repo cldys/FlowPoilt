@@ -30,6 +30,19 @@
 
 review-v1 的正确配置、仅比较符错误、仅周期错误、两项都错分别耗时 248、471、370、321 毫秒。输入 / 输出 Token 依次为 384 / 6、384 / 16、383 / 17、383 / 27。四例结构解析及整例命中均为 4/4，字段误报和漏报均为 0。小样本不能推断通用准确率。
 
+## 百炼混合检索和引用
+
+A05、A06 使用北京地域 [text-embedding-v4](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api) 和 [qwen3-rerank](https://help.aliyun.com/zh/model-studio/text-rerank-api)。K1 公开规则另加一条没有具体数字的干扰段落，K2 仅限上传管理员。两个文档生成三条 512 维向量。公开问题正确引用「仅会员单笔实付满 100 元时赠送一张 20 元券。」询问生日奖励或无权读取的内部标记时，没有引用或编造规则。三次运营重排均只收到两个公开候选，管理员查询收到三个候选并命中原文。逐次检查了发给各模型的合成请求，运营请求没有携带 K2 标记值。
+
+| 能力 | 调用次数 | 服务返回的 Token 合计 | 耗时范围（毫秒） |
+|---|---|---|---|
+| 百炼文档向量化 | 2 | 66 | 130–217 |
+| 百炼问题向量化 | 4 | 19 | 108–140 |
+| 百炼重排 | 4 | 384 | 136–171 |
+| DeepSeek 引用选择 citation-v1 | 1 | 输入 108，输出 5 | 335 |
+
+此次真实评测共 23 次推理。DeepSeek 13 次，输入 4,142，输出 261 个 Token。百炼 10 次，向量化 85、重排 384 个 Token。用量来自响应，实际费用以各平台账单为准。不同检索方法仅在固定样本上验证可见性和原文命中，未测量大规模召回率。
+
 ## 复现
 
 按[模型验证指南](copilot.md)准备可丢弃的 pgvector 实例，设置 FLOWPILOT_LAB_PORT，运行 `pnpm build`。使用项目本地 .env，保留两个平台的密钥在服务端。命令显式解除同名终端变量对项目配置的覆盖，仅影响该子进程。每条命令会发起真实请求，可能计费。X03 需在没有并行调用的时间窗单独运行。
@@ -39,6 +52,16 @@ env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/
 env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate.mjs --deepseek
 env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate-review.mjs --deepseek
 env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate-proposal.mjs --deepseek
+env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY node --env-file=.env tests/copilot/evaluate-retrieval.mjs --dashscope --deepseek
+```
+
+同日重跑本地构建与类型检查，分别为 8/8 和 13/13。离线回归全部通过，包括 13 项编辑器、调度及仿真测试，以及 32 项接口、浏览器、模型协议、迁移及队列测试。离线回归使用隔离 PostgreSQL、Redis 与 Chromium，不读取真实服务密钥。命令如下。
+
+```sh
+pnpm build
+pnpm typecheck
+node --test tests/editor.test.mjs tests/runtime.test.mjs tests/simulation.test.mjs
+node --test --test-concurrency=1 tests/approval/*.test.mjs tests/copilot/*.test.mjs tests/copilot/queue.mjs
 ```
 
 验收使用临时库，完成后停止该实例。无需迁移开发库即可复现。对话模型回退时关闭云端模式并重启 API 和 Worker，保留历史审计。

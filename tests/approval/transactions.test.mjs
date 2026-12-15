@@ -33,7 +33,11 @@ test('在旧版测试执行之上升级，往返迁移后旧记录仍为测试�
     (await api('events', { ...order('old'), workflowId: flow.id, revision: 1 })).id,
   )
   assert.equal(run.source, 'test')
-  for (let i = 0; i < 2; i++) await db.undoLastMigration()
+  const start = db.migrations.findIndex((m) => m.constructor.name === 'Approvals1797292810000')
+  assert.ok(start >= 0)
+  const count = db.migrations.length - start
+  assert.ok(count >= 2)
+  for (let i = 0; i < count; i++) await db.undoLastMigration()
   assert.deepEqual(
     await db.query("SELECT to_regclass('releases') AS r,to_regclass('approvals') AS a"),
     [{ r: null, a: null }],
@@ -42,7 +46,7 @@ test('在旧版测试执行之上升级，往返迁移后旧记录仍为测试�
     (await db.query('SELECT revision FROM executions WHERE id=$1', [run.id]))[0].revision,
     1,
   )
-  assert.equal((await db.runMigrations()).length, 2)
+  assert.equal((await db.runMigrations()).length, count)
   assert.equal((await db.runMigrations()).length, 0)
   assert.deepEqual(await api('executions/' + run.id), run)
   assert.deepEqual(await api('workflows/' + flow.id + '/releases'), [])

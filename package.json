@@ -14,6 +14,7 @@
     "typecheck": "turbo run typecheck",
     "test": "pnpm build && node --test tests/*.test.mjs",
     "dev": "pnpm build && turbo run dev",
+    "dev:models": "pnpm build && env -u DEEPSEEK_API_KEY -u DASHSCOPE_API_KEY FLOWPILOT_AI_PROVIDER=deepseek FLOWPILOT_RETRIEVAL_PROVIDER=dashscope turbo run dev",
     "start": "turbo run start",
     "format": "prettier --write 'apps/*/src/**/*.{ts,tsx,css}' 'packages/*/src/**/*.ts' 'scripts/*.mjs' 'tests/*.mjs'",
     "db:migrate": "pnpm --filter @flowpilot/database... build && node --env-file=.env packages/database/dist/cli.js migrate",

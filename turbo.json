@@ -14,6 +14,7 @@
       ]
     },
     "dev": {
+      "passThroughEnv": ["FLOWPILOT_AI_PROVIDER", "FLOWPILOT_RETRIEVAL_PROVIDER"],
       "cache": false,
       "persistent": true
     },

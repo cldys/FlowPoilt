@@ -23,7 +23,7 @@ pnpm dev
 
 **体验发布与回放**　用没有测试发券记录的新活动完成预检，保存后回工作台点「审批」。由另一个审批账号通过，原运营发布指定修订，再从执行中心逐笔发送五个演示订单。按活动和修订筛选，确认只给 O03、O04 发券，回放 O05 查看次日限领。详见[审批与演示发布](docs/approval-release.md)。
 
-**体验编排助手**　打开空白流程，点击「Copilot」和「生成会员满额礼」。发送后预览差异，确认应用。再输入「只把金额门槛调到 150 元」，可以拒绝，也可确认后一次撤销。预置演示无需模型。知识库使用本地全文和向量检索。实际模型评测单独记录。
+**体验编排助手**　打开空白流程，点击「Copilot」和「生成会员满额礼」。发送后预览差异，确认应用。再输入「只把金额门槛调到 150 元」，可以拒绝，也可确认后一次撤销。预置演示无需模型。知识库默认本地检索。如需真实模型，在开发库迁移后使用 `pnpm dev:models`。Copilot 可选 DeepSeek，管理员上传时可选百炼向量与重排。真实请求可能计费，详见[配置与数据范围](docs/copilot.md)。
 
 **完整产品目标**　运营人员输入一段营销规则，得到可编辑的流程。发布前，系统用模拟用户和订单实际运行流程，按人、按单核对奖励，指出偏差发生在哪个节点。运营人员修正并复测后，由另一人审批指定版本。访客可以直接从**测试场景中心**体验整个过程中的关键环节。
 
@@ -138,7 +138,7 @@ flowchart TB
 | 前端 | React、TypeScript、Vite、React Router、React Flow、ELK.js、Zustand、TanStack Query、React Hook Form、Zod、Tailwind CSS 与 shadcn/ui。 |
 | 应用服务 | NestJS、TypeORM、JWT、RBAC 和资源归属。REST 处理命令，SSE 传输 AI 回复与执行事件。 |
 | 运行与存储 | PostgreSQL 保存事实和历史，pgvector 保存文档向量。Redis 与 BullMQ 负责调度、延时及重试。文件存储使用持久卷。 |
-| AI 服务 | 兼容 OpenAI 接口的模型网关、上下文管理、结构化输出、受控工具调用、全文与向量检索、引用和用量统计。 |
+| AI 服务 | DeepSeek、本地兼容网关、结构化输出、受控工具调用、百炼向量与重排、全文检索、引用和用量统计。 |
 | 工程交付 | pnpm Workspace、Turborepo、Vitest、Jest、Supertest、Playwright、k6、Docker Compose、Nginx、GitHub Actions。 |
 
 目标目录为 `apps/web`、`apps/api` 和 `apps/worker`。共享包按 workflow-schema、workflow-nodes、workflow-commands、workflow-engine、simulation-engine、scenario-catalog、ai-core、database、contracts、ui 和 config 划分。浏览器只能引用安全协议和表现层数据。独立预期、服务端工具、密钥和数据库连接留在服务端。

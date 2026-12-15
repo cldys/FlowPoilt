@@ -14,6 +14,7 @@ export function Reference({ item }: { item: Citation }) {
     <div>
       <button className="aiHint" onClick={() => setOpen(!open)} aria-expanded={open}>
         出处 · {item.title} · 第 {item.ordinal} 段
+        {item.rerankScore !== undefined && ' · 百炼重排'}
       </button>
       {open &&
         (original.isError ? (
@@ -38,7 +39,12 @@ export function Knowledge({ ask }: { ask: () => void }) {
     [body, setBody] = useState(''),
     [visibility, setVisibility] = useState('private')
   const [notice, setNotice] = useState('')
-  const list = useQuery<{ documents: KnowledgeDoc[]; canUpload: boolean }>({
+  const [cloud, setCloud] = useState(false)
+  const list = useQuery<{
+    documents: KnowledgeDoc[]
+    canUpload: boolean
+    cloudEnabled: boolean
+  }>({
     queryKey: ['knowledge'],
     queryFn: () => api('/knowledge'),
     gcTime: 0,
@@ -46,10 +52,11 @@ export function Knowledge({ ask }: { ask: () => void }) {
       q.state.data?.documents.some((d) => d.status === 'pending') ? 1500 : false,
   })
   const upload = useMutation({
-    mutationFn: () => api('/knowledge', { title, body, visibility }),
+    mutationFn: () => api('/knowledge', { title, body, visibility, cloud }),
     onSuccess: () => {
       setTitle('')
       setBody('')
+      setCloud(false)
       setNotice('已提交，索引完成后即可提问。')
       void list.refetch()
     },
@@ -111,6 +118,24 @@ export function Knowledge({ ask }: { ask: () => void }) {
               onChange={(e) => setBody(e.target.value)}
             />
           </label>
+          {list.data.cloudEnabled && (
+            <label>
+              索引方式
+              <select
+                value={cloud ? 'cloud' : 'local'}
+                onChange={(e) => setCloud(e.target.value === 'cloud')}
+              >
+                <option value="local">仅在本机索引</option>
+                <option value="cloud">百炼向量检索与重排</option>
+              </select>
+              {cloud && (
+                <small>
+                  文档片段将发给百炼。启用 DeepSeek
+                  时，可见原句也会用于回答。仅上传允许外发的内容。
+                </small>
+              )}
+            </label>
+          )}
           <div>
             <select
               aria-label="可见范围"
@@ -139,7 +164,8 @@ export function Knowledge({ ask }: { ask: () => void }) {
                 ready: '可检索',
                 failed: '索引失败，请检查内容后重新上传',
               }[d.status]
-            }
+            }{' '}
+            · {d.cloud ? '百炼' : '本地'}
           </small>
         </article>
       ))}

@@ -17,7 +17,7 @@ import {
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
-type Session = { id: string; available: boolean; modelLabel: string }
+type Session = { id: string; available: boolean; modelLabel: string; cloudSearch: boolean }
 type Turn = {
   instruction: string
   source: AiInput['source']
@@ -213,6 +213,7 @@ export function Copilot({
                 ? '可切换至' + session.modelLabel + '。'
                 : '模型不可用，可使用预置演示。')}{' '}
           助手无权审批、发布或发放权益。
+          {session?.cloudSearch && ' 云端问答会将问题与获准原句交给已启用的模型。'}
         </p>
         {!turns.length && !review && (source === 'demo' || source === 'model') && (
           <button className="aiHint" onClick={() => setInput('检查当前画布的流程结构')}>

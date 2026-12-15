@@ -1,4 +1,6 @@
 import 'reflect-metadata'
+import { Retrieval1797292812000 } from './migrations/1797292812000-retrieval'
+export * from './dashscope'
 import { Releases1797292811000 } from './migrations/1797292811000-releases'
 import { Approvals1797292810000 } from './migrations/1797292810000-approvals'
 import { Knowledge1797292809000 } from './migrations/1797292809000-knowledge'
@@ -39,6 +41,7 @@ export function createDatabase(config: Config) {
       Knowledge1797292809000,
       Approvals1797292810000,
       Releases1797292811000,
+      Retrieval1797292812000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },
