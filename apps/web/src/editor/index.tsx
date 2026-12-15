@@ -13,7 +13,8 @@ import {
   Network,
 } from 'lucide-react'
 import { arrange } from './layout'
-import { Transfer } from './transfer'
+import { Transfer, Dialog } from './transfer'
+import { RemoteComparison } from './comparison'
 import {
   detailSchema,
   type DraftDetail,
@@ -125,13 +126,30 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
       void queryClient.invalidateQueries({ queryKey: ['drafts', user] })
       setNotice('已保存修订 ' + result.revision)
     },
-    onError: (e) =>
-      setNotice(
-        e instanceof ApiError && e.status === 409
-          ? '此草稿已有新修订，未覆盖远端内容'
-          : '保存失败，请检查连接后重试',
-      ),
+    onError: (e) => {
+      if (!(e instanceof ApiError && e.status === 409)) setNotice('保存失败，请检查连接后重试')
+    },
   })
+  const copy = useMutation({
+    mutationFn: async () => {
+      const title = saved.title.slice(0, 76).replace(/[\uD800-\uDBFF]$/, '') + '（副本）'
+      const document = { ...doc, viewport: flow.getViewport() }
+      return detailSchema.parse(
+        await api('/workflows', { title, brief: saved.brief, document }),
+      )
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['drafts', user] })
+      store.getState().savedAs(result, doc)
+      location.hash = '/workflows/' + result.id
+    },
+  })
+  const closeConflict = () => {
+    if (!copy.isPending) {
+      save.reset()
+      copy.reset()
+    }
+  }
   function submit() {
     if (invalid.length) {
       setReport({ source: doc, issues })
@@ -272,6 +290,28 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
         <div className="toast" role="status">
           {notice}
         </div>
+      )}
+      {save.error instanceof ApiError && save.error.status === 409 && (
+        <Dialog title="草稿修订冲突" close={closeConflict}>
+          <p>
+            修订 {saved.revision}{' '}
+            已过期，其他页面保存的内容未被覆盖。你可以继续编辑，或将当前画布另存为独立草稿。
+          </p>
+          <RemoteComparison id={saved.id} local={{ ...saved, document: doc }} />
+          {copy.isError && <p role="alert">副本保存失败，请稍后重试。</p>}
+          <div className="actions">
+            <button className="secondary" disabled={copy.isPending} onClick={closeConflict}>
+              继续编辑
+            </button>
+            <button
+              className="primary"
+              disabled={copy.isPending || !!invalid.length}
+              onClick={() => copy.mutate()}
+            >
+              另存为副本
+            </button>
+          </div>
+        </Dialog>
       )}
     </main>
   )

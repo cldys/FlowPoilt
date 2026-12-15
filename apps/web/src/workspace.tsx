@@ -29,6 +29,7 @@ import {
 } from 'lucide-react'
 import { api, ApiError, queryClient } from './api'
 import { Brand } from './brand'
+import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
 const Editor = lazy(() => import('./editor'))
@@ -170,6 +171,12 @@ function DraftDialog({
                 ? save.error.message
                 : '保存失败，请重试'}
           </div>
+        )}
+        {conflict && original.id && original.document && (
+          <RemoteComparison
+            id={original.id}
+            local={{ title, brief, document: original.document }}
+          />
         )}
         <div className="actions">
           <button type="button" className="secondary" disabled={save.isPending} onClick={close}>

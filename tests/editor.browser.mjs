@@ -310,3 +310,43 @@ test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销',
     assert.equal(await p.locator('.react-flow__node').count(), 6)
   })
 })
+
+test('同一草稿旧修订显示两侧差异并另存画布，原修订不变', async (t) => {
+  await editorTest(t, async ({ p, ctx, click, card, detail, base }) => {
+    await p.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
+    await click('保存并编排')
+    await card('coupon').click()
+    const initial = await detail()
+    const second = await ctx.newPage()
+    await second.goto(p.url())
+    await second.locator('.react-flow__node[data-id="coupon"]').click()
+    await second.getByLabel('券面额（元）').fill('50')
+    await second.getByRole('button', { name: '保存', exact: true }).click()
+    await second.getByText('修订 2 · 已保存').waitFor()
+    await p.getByLabel('券面额（元）').fill('15')
+    await click('保存')
+    const dialog = p.getByRole('dialog', { name: '草稿修订冲突' })
+    await dialog.getByText('最新修订 2').waitFor()
+    const row = dialog.locator('tr').filter({ hasText: 'coupon · 券面额' })
+    assert.deepEqual(await row.locator('td').allTextContents(), ['¥50', '¥15'])
+    await click('继续编辑')
+    assert.equal(await p.getByLabel('券面额（元）').inputValue(), '15')
+    await click('保存')
+    await click('另存为副本')
+    await p.getByRole('heading', { name: '会员满额礼（副本）' }).waitFor()
+    const copy = await detail()
+    const latest = await (await ctx.request.get(base + '/workflows/' + initial.id)).json()
+    assert.notEqual(copy.id, latest.id)
+    assert.equal(copy.revision, 1)
+    assert.equal(latest.revision, 2)
+    assert.equal(
+      latest.document.definition.nodes.find((n) => n.id === 'coupon').config.amountFen,
+      5000,
+    )
+    assert.equal(
+      copy.document.definition.nodes.find((n) => n.id === 'coupon').config.amountFen,
+      1500,
+    )
+    await second.close()
+  })
+})

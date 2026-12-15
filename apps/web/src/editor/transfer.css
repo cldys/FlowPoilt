@@ -18,10 +18,11 @@
 .compare header {
   margin-bottom: 12px;
 }
-.compare .differences {
+.compare .differences,
+.draftDialog .differences {
   max-height: 48dvh;
   overflow: auto;
-  border: 1px solid var(--stroke);
+  border: 1px solid var(--line);
   border-radius: 10px;
   margin: 18px auto;
 }
@@ -52,7 +53,7 @@
   color: #4437c4;
 }
 .differences tr + tr > * {
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
 }
 .templateList {
   display: grid;

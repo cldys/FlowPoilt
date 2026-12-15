@@ -45,6 +45,7 @@ test('实际浏览器验证编辑、冲突、个人记录和不同账号的工�
         await other.locator('.draftDialog').waitFor({ state: 'hidden' })
         await click('保存草稿')
         await visible('另存为副本')
+        await page.locator('.differences').getByText('会员单笔满 100 元可领券').waitFor()
         await click('取消')
         await other.close()
         await visible('会员单笔满 100 元可领券')
