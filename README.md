@@ -1,5 +1,9 @@
 # FlowPilot 智能营销流程编排与仿真平台
 
+**先体验 S05**　运行 `bash delivery/local.sh start`，打开[本机演示](http://127.0.0.1:58179/)，点击「体验 AI 纠错」。无需账号或外部模型。用五笔合成订单验证两张券是否真的发给了正确的人。
+
+[操作与架构](docs/portfolio.md)　[安装与恢复](delivery/README.md)　[76 项验收记录](docs/portfolio-acceptance.md)　[运行复测](docs/portfolio-metrics.md)　[模型证据](docs/portfolio-models.md)
+
 **本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行、虚拟时钟仿真、逐单预检、只读回放、Copilot 编排提案、知识库、规则预审、审批与演示发布，以及[六个测试场景](docs/scenarios.md)。[审批与回放指南](docs/approval-release.md)　[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)　[仿真预检指南](docs/simulation.md)　[Copilot 操作与评测指南](docs/copilot.md)
 
 使用 Node.js 24+、pnpm 11.4.0 和 Docker Compose，在仓库根目录运行以下命令。
@@ -135,13 +139,13 @@ flowchart TB
 
 | 层 | 选型与职责 |
 |---|---|
-| 前端 | React、TypeScript、Vite、React Router、React Flow、ELK.js、Zustand、TanStack Query、React Hook Form、Zod、Tailwind CSS 与 shadcn/ui。 |
+| 前端 | React、TypeScript、Vite、React Router、React Flow、ELK.js、Zustand、TanStack Query、Zod 和 CSS。 |
 | 应用服务 | NestJS、TypeORM、JWT、RBAC 和资源归属。REST 处理命令，SSE 传输 AI 回复与执行事件。 |
-| 运行与存储 | PostgreSQL 保存事实和历史，pgvector 保存文档向量。Redis 与 BullMQ 负责调度、延时及重试。文件存储使用持久卷。 |
+| 运行与存储 | PostgreSQL 保存事实和历史，pgvector 保存文档向量。Redis 与 BullMQ 负责队列，PostgreSQL 记录到期时间和投递状态。作品版将知识表放在独立卷。 |
 | AI 服务 | DeepSeek、本地兼容网关、结构化输出、受控工具调用、百炼向量与重排、全文检索、引用和用量统计。 |
-| 工程交付 | pnpm Workspace、Turborepo、Vitest、Jest、Supertest、Playwright、k6、Docker Compose、Nginx、GitHub Actions。 |
+| 工程交付 | pnpm Workspace、Turborepo、Node.js Test Runner、Playwright、Docker Compose、Nginx、GitHub Actions。 |
 
-目标目录为 `apps/web`、`apps/api` 和 `apps/worker`。共享包按 workflow-schema、workflow-nodes、workflow-commands、workflow-engine、simulation-engine、scenario-catalog、ai-core、database、contracts、ui 和 config 划分。浏览器只能引用安全协议和表现层数据。独立预期、服务端工具、密钥和数据库连接留在服务端。
+三个应用位于 `apps/web`、`apps/api` 和 `apps/worker`。共享包包括 contracts、workflow-engine、simulation-engine、database 和 config。浏览器只能引用安全协议和表现层数据。独立预期、服务端工具、密钥和数据库连接留在服务端。
 
 ### 节点与执行
 
@@ -176,7 +180,7 @@ flowchart TB
 | 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/archive/2026-12-15-add-scenario-center/proposal.md) | [8 项](openspec/changes/archive/2026-12-15-add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
 | 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
 
-**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 已通过[真实模型三轮评测与用量对账](docs/model-evaluation.md)，[五项任务已归档](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 已开放[六个独立测试场景](docs/scenarios.md)，支持访客体验、逐项核对、重置与历史回放。阶段 08 的部署与作品验收尚未开始。
+**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 已通过[真实模型三轮评测与用量对账](docs/model-evaluation.md)，[五项任务已归档](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 已开放[六个独立测试场景](docs/scenarios.md)，支持访客体验、逐项核对、重置与历史回放。阶段 08 已完成本地交付和[逐项验证记录](docs/portfolio-acceptance.md)。真实模型局部修改准确率与人工产品签收仍待补充。
 
 可以借鉴既有 workflow-system 的登录、条件更新和审批事务实践。角色授权、对象归属与流程版本绑定需要单独实现。本仓库没有直接修改既有系统。
 
@@ -209,5 +213,5 @@ git log --oneline
 - [完整验收目录](docs/acceptance.md)保留 64 条原始用例并新增 SC01 至 SC12。共 53 条 P0 和 23 条 P1。建议发布演示版前全部 P0 通过，P1 未通过项逐项说明影响。
 - **产品验收**。走完 T01 至 T08。用第二个账号审批并发布。核对逐单权益流水、节点回放、重复事件、并发、重启恢复及访客隔离。
 - **AI 评测**。固定输入和真实模型测试分开记录。可解析不等于业务正确，单列生成正确率、局部修改准确率、误报、漏报、模型版本、耗时与用量。
-- **交付物**。后续实现完成时提供可访问的演示环境、可复现的安装方式、三分钟视频、架构与技术决策说明、测试结果和已知限制。只把实测数据放进简历。
+- **交付物**。[作品指南](docs/portfolio.md)包含本机入口、安装方式、三分钟演示、架构说明、测试结果和已知限制。只把实测数据放进简历。
 - **当前边界**。工程基础、资源权限、编排、执行、仿真测试及 AI 辅助功能见各模块指南。后续能力以各变更清单和实际测试记录为准。
