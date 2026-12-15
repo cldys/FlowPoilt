@@ -1,7 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import type { EntityManager } from 'typeorm'
-export type Gateway = { port: number; model: string }
-export function localGateway(): Gateway | undefined {
+type LocalGateway = { port: number; model: string; provider?: 'local' }
+export type Gateway = LocalGateway | { provider: 'deepseek'; model: string }
+export function deepSeekGateway(): Gateway {
+  const model = process.env.DEEPSEEK_MODEL || 'deepseek-flash'
+  if (!/^deepseek-[a-z0-9.-]{1,64}$/.test(model) || !process.env.DEEPSEEK_API_KEY?.trim())
+    throw new Error('请检查 DeepSeek 服务端配置')
+  return { provider: 'deepseek', model }
+}
+export function modelGateway(): Gateway | undefined {
+  switch (process.env.FLOWPILOT_AI_PROVIDER) {
+    case 'deepseek':
+      return deepSeekGateway()
+    case 'off':
+      return
+    case undefined:
+    case 'local':
+      return localGateway()
+    default:
+      throw new Error('未知的对话模型配置')
+  }
+}
+export function localGateway(): LocalGateway | undefined {
   const port = Number(process.env.FLOWPILOT_MODEL_PORT)
   const model = process.env.FLOWPILOT_MODEL_NAME
   if (
@@ -63,7 +83,7 @@ export function recordCall(
 function tokens(x: unknown) {
   return typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 ? x : undefined
 }
-// Only accept complete OpenAI-compatible streams from the server's loopback gateway.
+// Fixed destinations only. Never attach cloud credentials to the loopback gateway.
 export async function requestModel(gateway: Gateway, request: ModelRequest) {
   const start = performance.now()
   const call: Call = {
@@ -83,15 +103,31 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     finish = '',
     size = 0
   try {
-    const response = await fetch('http://127.0.0.1:' + gateway.port + '/v1/chat/completions', {
+    const cloud = gateway.provider === 'deepseek'
+    const url = cloud
+      ? 'https://api.deepseek.com/chat/completions'
+      : 'http://127.0.0.1:' + gateway.port + '/v1/chat/completions'
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Request-Id': call.id,
+    }
+    if (cloud) {
+      const key = process.env.DEEPSEEK_API_KEY?.trim()
+      if (!key) throw Error()
+      headers.Authorization = 'Bearer ' + key
+    }
+    const response = await fetch(url, {
       method: 'POST',
       redirect: 'error',
       signal,
-      headers: { 'Content-Type': 'application/json', 'X-Request-Id': call.id },
+      headers,
       body: JSON.stringify({
         model: gateway.model,
         messages: request.messages,
         temperature: 0,
+        ...(cloud
+          ? { thinking: { type: 'disabled' }, max_tokens: request.tool ? 2048 : 512 }
+          : {}),
         stream: true,
         stream_options: { include_usage: true },
         ...(request.tool ? { tools: [{ type: 'function', function: request.tool }] } : {}),

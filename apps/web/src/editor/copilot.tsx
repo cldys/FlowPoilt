@@ -17,7 +17,7 @@ import {
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
-type Session = { id: string; available: boolean }
+type Session = { id: string; available: boolean; modelLabel: string }
 type Turn = {
   instruction: string
   source: AiInput['source']
@@ -210,7 +210,7 @@ export function Copilot({
             (!session
               ? '正在建立会话…'
               : session.available
-                ? '可切换本地模型。'
+                ? '可切换至' + session.modelLabel + '。'
                 : '模型不可用，可使用预置演示。')}{' '}
           助手无权审批、发布或发放权益。
         </p>
@@ -254,7 +254,7 @@ export function Copilot({
                   ? '知识库原文'
                   : t.source === 'demo'
                     ? '预置演示'
-                    : '本地模型'}{' '}
+                    : session?.modelLabel}{' '}
               · {t.tool ?? '准备中'}
             </small>
             <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer || '正在处理…'}</p>
@@ -333,7 +333,7 @@ export function Copilot({
             {!review && <option value="knowledge">知识库问答</option>}
             {!review && <option value="cases">生成边界用例</option>}
             <option value="model" disabled={!session?.available}>
-              本地模型
+              {session?.modelLabel ?? '模型服务'}
             </option>
           </select>
           {busy ? (

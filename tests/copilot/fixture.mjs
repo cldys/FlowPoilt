@@ -20,7 +20,7 @@ const { ApprovalController } = require('./dist/approvals')
 const { WorkflowController, ActivityController } = require('./dist/workflows')
 const { SimulationsController } = require('./dist/simulations')
 export { contracts, database }
-export async function lab(t, { clock } = {}) {
+export async function lab(t, { clock, modelGateway } = {}) {
   // Use only a disposable loopback PostgreSQL instance, no application environment file.
   const port = Number(process.env.FLOWPILOT_LAB_PORT)
   assert.ok(
@@ -72,7 +72,7 @@ export async function lab(t, { clock } = {}) {
       permissions: permissions.map((p) => p.permission_code),
     }
   }
-  const services = { connect: async () => db }
+  const services = { connect: async () => db, gateway: modelGateway }
   // Replace identity resolution in this isolated test module only. No login endpoint or user sessions.
   const resolveIdentity = SessionGuard.prototype.resolveSession
   SessionGuard.prototype.resolveSession = async function (req) {

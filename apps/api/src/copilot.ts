@@ -61,7 +61,12 @@ export class CopilotController {
       [user.profile.id, input.data.workflowId],
     )
     if (!session) throw new NotFoundException()
-    return { ...session, available: !!this.services.gateway }
+    const gateway = this.services.gateway
+    return {
+      ...session,
+      available: !!gateway,
+      modelLabel: gateway?.provider === 'deepseek' ? 'DeepSeek · ' + gateway.model : '本地模型',
+    }
   }
   @Post('proposals/:id/decision')
   async decision(

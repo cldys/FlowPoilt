@@ -176,7 +176,7 @@ flowchart TB
 | 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/add-scenario-center/proposal.md) | [8 项](openspec/changes/add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
 | 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
 
-**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 的五项功能已有本地实现，真实模型三轮评测 A07 与供应方用量对账 X03 待验证，[变更保持活动](openspec/changes/add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 把操作路径包装成六个可直接体验的入口。阶段 08 完成候选版本验收。
+**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 已通过[真实模型三轮评测与用量对账](docs/model-evaluation.md)，[变更保持活动](openspec/changes/add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 把操作路径包装成六个可直接体验的入口。阶段 08 完成候选版本验收。
 
 可以借鉴既有 workflow-system 的登录、条件更新和审批事务实践。角色授权、对象归属与流程版本绑定需要单独实现。本仓库没有直接修改既有系统。
 

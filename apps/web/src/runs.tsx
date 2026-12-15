@@ -533,7 +533,10 @@ function Start({
           </dl>
           <p>相同活动和事件编号将关联已有执行。修改事件内容后，请使用新的编号。</p>
           {graph?.nodes.some((n) => n.type === 'copy' || n.type === 'classify') && (
-            <p>AI 节点默认使用预置样例。若 Worker 已启用本地模型，执行记录将展示调用明细。</p>
+            <p>
+              AI 节点默认使用预置样例。启用模型后，Worker
+              将发送节点配置和所需事实，执行记录会展示调用明细。
+            </p>
           )}
         </section>
       </div>

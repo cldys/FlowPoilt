@@ -2,7 +2,7 @@ import { Queue, Worker } from 'bullmq'
 import { redisOptions, type Config } from '@flowpilot/config'
 import {
   advanceExecution,
-  localGateway,
+  modelGateway,
   claimDeliveries,
   type createDatabase,
   type Delivery,
@@ -15,7 +15,7 @@ export function runtimeQueue(
 ) {
   const name = 'flowpilot-exec-' + config.DB_NAME
   const connection = redisOptions(config)
-  const gateway = localGateway()
+  const gateway = modelGateway()
   const queue = new Queue<Delivery>(name, {
     connection: { ...connection, enableOfflineQueue: false, maxRetriesPerRequest: 1 },
   })
