@@ -21,7 +21,12 @@ export function locked<T>(
     return work(tx)
   })
 }
-export async function own(tx: EntityManager, owner: string, id: string): Promise<SessionRow> {
+export async function own(
+  tx: EntityManager,
+  owner: string,
+  id: string,
+  touch = true,
+): Promise<SessionRow> {
   const [row] = await tx.query(
     `SELECT ${fields},(${sceneActive}) AS active FROM scenario_sessions WHERE id=$1 AND owner=$2 FOR UPDATE`,
     [id, owner],
@@ -29,7 +34,8 @@ export async function own(tx: EntityManager, owner: string, id: string): Promise
   if (!row) throw new NotFoundException()
   if (!row.active) throw new GoneException()
   delete row.active
-  await tx.query('UPDATE scenario_sessions SET touched=clock_timestamp() WHERE id=$1', [id])
+  if (touch)
+    await tx.query('UPDATE scenario_sessions SET touched=clock_timestamp() WHERE id=$1', [id])
   return row
 }
 export async function readRun(tx: EntityManager, s: SessionRow, id: string): Promise<SceneRun> {

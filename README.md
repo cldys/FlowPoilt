@@ -1,6 +1,6 @@
 # FlowPilot 智能营销流程编排与仿真平台
 
-**本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行、虚拟时钟仿真、逐单预检、只读回放、Copilot 编排提案、知识库、规则预审、审批与演示发布。[审批与回放指南](docs/approval-release.md)　[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)　[仿真预检指南](docs/simulation.md)　[Copilot 操作与评测指南](docs/copilot.md)
+**本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行、虚拟时钟仿真、逐单预检、只读回放、Copilot 编排提案、知识库、规则预审、审批与演示发布，以及[六个测试场景](docs/scenarios.md)。[审批与回放指南](docs/approval-release.md)　[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)　[仿真预检指南](docs/simulation.md)　[Copilot 操作与评测指南](docs/copilot.md)
 
 使用 Node.js 24+、pnpm 11.4.0 和 Docker Compose，在仓库根目录运行以下命令。
 
@@ -13,7 +13,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-打开 [本地工作台](http://127.0.0.1:5187/)，使用 `operator-a@flowpilot.test`，另开终端运行 `pnpm demo:password` 读取本机初始密码。选择「会员满额礼」并点「保存并编排」。旧草稿可以从「编排流程」进入空画布后选择模板。登录页的分支切换是交互示意。
+打开 [测试场景中心](http://127.0.0.1:5187/)，无需账号即可选择「体验 AI 纠错」。进入业务工作台请点右上角「登录工作台」，使用 `operator-a@flowpilot.test`，另开终端运行 `pnpm demo:password` 读取本机初始密码。选择「会员满额礼」并点「保存并编排」。旧草稿可以从「编排流程」进入空画布后选择模板。登录页的分支切换是交互示意。
 
 在新建的画布点击「测试运行」，选择会员 U03，先填 99.99 元启动执行，再点「再次测试」改为 100 元。打开[执行中心](http://127.0.0.1:5187/#/executions)对比两次判断的出口和发券流水。测试固定已保存的修订，使用个人模拟账本，AI 节点默认使用标明来源的预置输出。
 

@@ -25,6 +25,7 @@ import type {
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Brand } from '../brand'
+import { Replay, HistoryLink } from './history'
 import { CopyDraft } from './copy'
 import { Reset } from './reset'
 import { Reward } from './reward'
@@ -248,6 +249,7 @@ function Failure({ error, reload }: { error?: unknown; reload: () => void }) {
   )
 }
 function Lab({ id, user }: { id: string } & Who) {
+  const [replay, show] = useState('')
   const path = root + '/' + id
   const [local, setLocal] = useState<Scene>()
   const q = useQuery<Scene>({
@@ -269,12 +271,27 @@ function Lab({ id, user }: { id: string } & Who) {
   }
   if (q.isError) return <Failure error={q.error} reload={reload} />
   if (!s) return <p>正在恢复进度…</p>
+  if (replay) return <Replay scene={s} id={replay} back={() => show('')} />
   const card = s.seed.card,
     r = s.current
   const busy = change.isPending
   const act = (command: SceneAction) =>
     change.mutate({ route: '/runs', body: { ...stamp(s), command } })
-  const step = r?.meta.step ?? 0
+  const passed = r?.assertions?.filter((x) => !x.differences.length).length ?? 0
+  const changed =
+    r && JSON.stringify(r.definitionSnapshot) !== JSON.stringify(s.draft.definition)
+  const step =
+    s.code === 'S05' && r
+      ? s.correction
+        ? 1
+        : changed
+          ? 2
+          : passed === 5
+            ? 3
+            : 1
+      : (r?.meta.step ?? 0)
+  const modified =
+    JSON.stringify(s.draft.definition) !== JSON.stringify(s.seed.original.definition)
   const steps =
     r?.meta.mode === 'scheduled'
       ? ['到达次日 09:59:59', '推进到 10:00:00']
@@ -283,7 +300,6 @@ function Lab({ id, user }: { id: string } & Who) {
         : card.steps
   const start = Date.parse(s.seed.sample.initialState.startAt)
   const now = r?.state.now ?? start
-  const passed = r?.assertions?.filter((x) => !x.differences.length).length ?? 0
   return (
     <>
       <button className="scBack" onClick={() => go()}>
@@ -374,7 +390,7 @@ function Lab({ id, user }: { id: string } & Who) {
                 模拟重试耗尽
               </button>
             )}
-            {steps.length > 1 && (
+            {steps.length > 1 && s.code !== 'S05' && (
               <button className="scBtn" disabled={busy} onClick={() => act({ action: 'all' })}>
                 {r ? '重新运行全部' : '一键运行全部'}
               </button>
@@ -388,6 +404,30 @@ function Lab({ id, user }: { id: string } & Who) {
                 仅从 O04 开始
               </button>
             )}
+            {s.code === 'S05' && (
+              <div className="scHint">
+                {!r
+                  ? '先运行错版。两张券未必都发对了人。'
+                  : s.correction
+                    ? '选择偏差行定位节点，再手动修正或确认预置建议。'
+                    : passed === 5 && !changed
+                      ? '五笔全对。打开历史报告，对照首轮路径。'
+                      : '副本待复测。使用相同订单再次运行。'}
+              </div>
+            )}
+            {r?.done && (s.code === 'S01' || s.code === 'S04') && (
+              <button
+                className="scBtn"
+                disabled={busy}
+                onClick={() => act({ action: 'variant', alternate: !modified })}
+              >
+                {modified
+                  ? '恢复原配置并重跑'
+                  : s.code === 'S01'
+                    ? '改为赠送 50 分并重跑'
+                    : '改为满 30 天触达并重跑'}
+              </button>
+            )}
             <h3>完成条件</h3>
             <p>
               {r?.meta.mode === 'scheduled'
@@ -395,6 +435,16 @@ function Lab({ id, user }: { id: string } & Who) {
                 : card.result}
             </p>
           </section>
+          {r && (
+            <HistoryLink
+              scene={s}
+              key={s.runId}
+              open={(id) => {
+                show(id)
+                window.scrollTo(0, 0)
+              }}
+            />
+          )}
           <CopyDraft scene={s} user={user} busy={busy} />
         </aside>
         <div className="scResults">
@@ -419,7 +469,10 @@ function Lab({ id, user }: { id: string } & Who) {
             <div>
               <small>本轮券库存</small>
               <b>
-                {r?.state.inventory[0]?.remaining ?? s.seed.sample.initialState.openingStock} 张
+                {r?.meta.mode === 'scheduled'
+                  ? '—'
+                  : (r?.state.inventory[0]?.remaining ??
+                      s.seed.sample.initialState.openingStock) + ' 张'}
               </b>
             </div>
             <div>
@@ -440,7 +493,7 @@ function Lab({ id, user }: { id: string } & Who) {
               repeat={() => act({ action: 'repeat', eventId: 'E-O03' })}
             />
           )}
-          <Report scene={s} run={r} />
+          <Report key={s.generation + ':' + s.runId + ':' + r?.version} scene={s} run={r} />
         </div>
       </div>
     </>

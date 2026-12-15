@@ -26,6 +26,18 @@ async function fresh(tx: EntityManager, s: SessionRow, cmd: SceneAction) {
     events = events.slice(-2)
     expected = expected!.slice(-2)
   }
+  if (cmd.action === 'variant') {
+    if (s.code === 'S01') {
+      const points = document.definition.nodes.find((n) => n.type === 'points')
+      if (!points) throw new ConflictException()
+      points.config.points = cmd.alternate ? 50 : 100
+    } else if (s.code === 'S04') {
+      const condition = document.definition.nodes.find((n) => n.id === 'dormant')
+      const check = condition?.type === 'condition' && condition.config.when.rules[0]
+      if (!check || !('field' in check)) throw new ConflictException()
+      check.operator = cmd.alternate ? 'gte' : 'gt'
+    } else throw new BadRequestException()
+  }
   if (cmd.action === 'levels') {
     if (s.code !== 'S02' || new Set(cmd.users).size !== cmd.users.length)
       throw new BadRequestException()
@@ -111,7 +123,7 @@ export async function execute(tx: EntityManager, s: SessionRow, cmd: SceneAction
   const times = checkpoints(s, run)
   const target = extra
     ? run.state.now + 86400000
-    : cmd.action === 'all'
+    : cmd.action === 'all' || cmd.action === 'variant'
       ? undefined
       : times[run.meta.step]
   await advanceSimulation(

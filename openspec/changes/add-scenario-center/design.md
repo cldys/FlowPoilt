@@ -12,9 +12,13 @@
 
 - 目录按 scenarioId 与 version 固定模板、初始状态、事件脚本、独立预期、引导步骤和完成条件。S03、S05 共享五笔订单但使用不同初始 DSL。S05 首轮必须发现两处问题再复测。
 - GET /api/scenarios 仅给目录。POST /api/scenarios/{id}/sessions 克隆模板。GET /api/scenario-sessions/{id} 恢复。POST 后缀 /runs、/reset、/copy-draft 分别重跑、重置、复制。POST /api/scenario-sessions/reset-mine 只重置当前身份的场景。
+- 目录只发放清单与签名访客 Cookie。GET /api/scenario-sessions 按身份返回确认清单。GET /api/scenario-sessions/{id}/runs/{runId} 读取该代次快照。POST 后缀 /reward 对当前报告应用或拒绝预置修复，也可手改服务端允许的两个字段。
 - 签名访客会话用 HttpOnly Cookie 标识。所有资源按 ownerId、sessionId、generation 和 runId 校验。相同请求键复用结果。每轮保留事件内状态；重跑只更换账本和运行编号，保留已改流程。
 - 重置须二次确认。事务递增 generation，作废旧回调和任务，恢复初始草稿、账本、时钟和引导。对重置和任务写入使用同一代次条件。批量重置只涉及本人。闲置 24 小时过期，定时清理个人沙箱。
 - 报告按节点展示输入、输出、命中条件、预期与实际。回放只读。另存草稿仅允许登录后具备创建权限的用户，重新校验并剥离样本标识、故障开关、运行记录与审批。
+
+- 登录和访客进度分开。访客登录复制时需在原浏览器再次确认，同时校验访客归属、当前账号权限和原代次。运行使用现有仿真器。故障只在指定轮次的积分适配器里出现，恢复从原节点继续。外部回调不具备直接修改场景的入口。
+- 迁移 13000 为 simulation_runs 增加互斥归属约束。业务流程与场景二选一，场景外键包含代次。按身份串行化启动和重置，用请求回执核对同一操作。批量重置核对完整的 ID、代次、修订与运行编号清单。
 
 ## Risks / Trade-offs
 

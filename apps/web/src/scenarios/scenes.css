@@ -433,6 +433,11 @@
   padding: 15px 18px;
   margin-top: 16px;
 }
+.scAdvice p b {
+  display: inline-block;
+  margin: 0 7px;
+  color: #3e4274;
+}
 .scAdvice strong {
   color: #5341c9;
 }
@@ -488,4 +493,173 @@
 }
 .scHeading .scReset {
   order: 2;
+}
+
+.scHint {
+  color: #5949bf;
+  font-size: 13px;
+  background: #f5f4ff;
+  border-radius: 8px;
+  padding: 11px 14px;
+  margin-top: 14px;
+}
+.scReplay .scGoal {
+  margin-bottom: 18px;
+}
+.scTable {
+  margin: 15px 0 12px;
+  font-size: 13px;
+}
+.scTable > div,
+.scTable .scRow {
+  display: grid;
+  grid-template-columns: 1.28fr 1fr 1fr 0.72fr;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  align-items: center;
+  border-bottom: 1px solid #eceef5;
+  margin: 0;
+}
+.scTable > div {
+  background: #f6f7fb;
+  color: #747b94;
+  border-radius: 8px 8px 0 0;
+  font-size: 12px;
+}
+.scTable .scRow:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.scTable .scRow:not(:disabled):hover,
+.scTable .scRow[aria-pressed='true'] {
+  background: #f2f1ff;
+  box-shadow: inset 3px 0 var(--accent);
+}
+.scTable .scRow small {
+  display: block;
+  font-size: 12px;
+}
+.scRow:not(:disabled) > b {
+  color: #077962;
+}
+.scTable .scRow[data-error='true'] > b {
+  color: #b34729;
+}
+.scInspect {
+  min-width: 0;
+  scroll-margin: 12px;
+}
+.scInspect pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow: auto;
+  background: #f8f9fd;
+  padding: 14px;
+}
+.scGraph {
+  overflow-x: auto;
+  background:
+    radial-gradient(#dce0ef 1px, transparent 1px) 0 0/14px 14px,
+    #f7f8fd;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 12px 0;
+  scrollbar-width: thin;
+}
+.scGraph svg {
+  display: block;
+}
+.scGraph .scNode,
+.scGraph .scNode + .scNode {
+  margin: 0;
+  position: absolute;
+  height: 58px;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid #dbe0ee;
+  background: #ffffff;
+  font-size: 13px;
+}
+.scGraph .scNode small {
+  font-size: 11px;
+}
+.scGraph .scNode[data-path='true'] {
+  background: #efeefe;
+  border-color: #b2a9f7;
+  color: #483bb3;
+}
+.scGraph .scNode[aria-pressed='true'] {
+  background: #5949db;
+  color: white;
+  border-color: #4032b8;
+  box-shadow: 0 3px 12px #5d54cd32;
+}
+.scNode[aria-pressed='true'] small {
+  color: #f8f7ff;
+}
+.scPlayer {
+  gap: 6px;
+}
+.scPlayer .scBtn {
+  padding: 7px 10px;
+}
+.scFocus {
+  font-size: 13px;
+  background: #f6f7fb;
+  margin-top: 12px;
+  border-radius: 9px;
+  padding: 14px 18px;
+}
+.scFocus strong {
+  margin-right: 14px;
+}
+.scFocus span {
+  color: var(--accent);
+}
+.scFocus details {
+  margin-top: 8px;
+}
+.scTime {
+  width: 100%;
+  text-align: left;
+}
+.scTime[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.scBox select + .scBtn {
+  margin-top: 12px;
+}
+@media (max-width: 620px) {
+  .scTable .scRow,
+  .scTable > div {
+    padding: 10px 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .scTable .scRow small {
+    font-size: 11px;
+  }
+  .scStats {
+    gap: 9px;
+  }
+  .scStats b {
+    font-size: 14px;
+  }
+  .scStats small {
+    font-size: 11px;
+  }
+  .scHeading .scReset {
+    order: 0;
+  }
+  .scReset {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
 }

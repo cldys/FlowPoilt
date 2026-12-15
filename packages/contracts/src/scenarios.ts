@@ -59,6 +59,7 @@ export const sceneAction = z.discriminatedUnion('action', [
       .max(4),
     cutoff: z.union([z.literal(3), z.literal(4)]),
   }),
+  z.strictObject({ action: z.literal('variant'), alternate: z.boolean() }),
   z.strictObject({ action: z.literal('tomorrow') }),
   z.strictObject({ action: z.literal('repeat'), eventId: z.literal('E-O03') }),
   z.strictObject({ action: z.literal('next') }),

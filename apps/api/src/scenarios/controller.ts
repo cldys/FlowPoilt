@@ -211,6 +211,16 @@ export class ScenariosController {
         correct(tx, s, s.runId ? await readRun(tx, s, s.runId) : null, parsed.data.decision),
     )
   }
+  @Get('scenario-sessions/:id/runs/:runId')
+  async replay(
+    @Owner() owner: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('runId', ParseUUIDPipe) runId: string,
+  ) {
+    return locked(await this.services.connect(), owner, async (tx) =>
+      readRun(tx, await own(tx, owner, id, false), runId),
+    )
+  }
   @Post('scenario-sessions/:id/runs')
   async run(
     @Owner() owner: string,
