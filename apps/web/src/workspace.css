@@ -200,6 +200,11 @@ button.row:hover {
   flex: 1;
   min-width: 0;
 }
+.submitLink {
+  font-size: 14px;
+  color: var(--accent);
+  margin-right: clamp(10px, 2vw, 22px);
+}
 .editGraph {
   display: flex;
   align-items: center;
@@ -326,7 +331,7 @@ time {
   padding: 12px 18px;
   border-radius: 10px;
 }
-@media (max-width: 850px) {
+@media (max-width: 1090px) {
   .top {
     gap: 17px;
   }
@@ -348,7 +353,12 @@ time {
     gap: 10px;
   }
 }
-@media (max-width: 670px) {
+@media (max-width: 790px) {
+  .top nav {
+    overflow-x: auto;
+    white-space: nowrap;
+    font-size: 13px;
+  }
   .top {
     height: auto;
     flex-wrap: wrap;

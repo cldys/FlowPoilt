@@ -1,0 +1,337 @@
+import { useState } from 'react'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import { CheckCircle2, Clock3, FileCheck2, RefreshCw, Undo2 } from 'lucide-react'
+import {
+  approvalSummary,
+  approvalDetail,
+  approverSchema,
+  detailSchema,
+  registry,
+  type Approval,
+  type Profile,
+} from '@flowpilot/contracts'
+import { api, ApiError, queryClient } from './api'
+import { Difference } from './editor/comparison'
+import { fieldLabel, portLabel } from './editor/model'
+import './approvals.css'
+
+const labels = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }
+const stamp = (date: string) =>
+  new Date(date).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+function errorText(e: Error) {
+  if (e instanceof ApiError) {
+    if (e.status === 409) return '状态已变化，请刷新后核对最新修订和审批记录。'
+    if (e.status === 400) return '请先在画布检查流程，并核对填写的内容。'
+    return e.message
+  }
+  return '无法读取数据，请刷新重试。'
+}
+function Roles() {
+  const users = useQuery({
+    queryKey: ['approvers'],
+    queryFn: async () => approverSchema.array().parse(await api('/approvers')),
+  })
+  const revoke = useMutation({
+    mutationFn: (id: string) => api('/approvers/' + id + '/revoke', {}),
+    onSuccess: () => users.refetch(),
+  })
+  return (
+    <details className="roleBox">
+      <summary>审批角色管理</summary>
+      {users.data?.map((u) => (
+        <div key={u.id}>
+          <span>{u.name}</span>
+          <button
+            disabled={revoke.isPending}
+            onClick={() => {
+              if (
+                confirm(
+                  '撤销 ' + u.name + ' 的审批人员角色？已打开的申请也会立即失去该角色的权限。',
+                )
+              )
+                revoke.mutate(u.id)
+            }}
+          >
+            撤销角色
+          </button>
+        </div>
+      ))}
+      {users.data?.length === 0 && <p>没有审批人员角色可撤销。</p>}
+      {(users.isError || revoke.isError) && <p role="alert">请检查权限并刷新。</p>}
+    </details>
+  )
+}
+function Snapshot({ id, who, refresh }: { id: string; who: Profile; refresh: () => void }) {
+  const [comment, setComment] = useState('')
+  const detail = useQuery({
+    queryKey: ['approval', who.id, id],
+    queryFn: async () => approvalDetail.parse(await api('/approvals/' + id)),
+    gcTime: 0,
+  })
+  const decide = useMutation({
+    mutationFn: (decision: 'APPROVED' | 'REJECTED') =>
+      api('/approvals/' + id + '/decision', { decision, comment }),
+    onSuccess: refresh,
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) refresh()
+    },
+  })
+  if (detail.isError) return <p role="alert">{errorText(detail.error)}</p>
+  const a = detail.data
+  if (!a) return <p>正在读取送审快照…</p>
+  const graph = a.document.definition
+  const mine = who.id === a.submitterId
+  return (
+    <article className="snapshot">
+      <div className="reviewHeading">
+        <span>送审快照 · 修订 {a.revision}</span>
+        <b className={a.status}>{labels[a.status]}</b>
+      </div>
+      <h2>{a.title}</h2>
+      <p>{a.brief || '未填写规则'}</p>
+      <div className="reviewLog">
+        <div>
+          <Clock3 size={15} />
+          {a.submitter} 提交 · {stamp(a.submittedAt)}
+        </div>
+        {a.decidedAt && (
+          <div>
+            <CheckCircle2 size={15} />
+            {a.reviewer} {labels[a.status]} · {stamp(a.decidedAt)}
+          </div>
+        )}
+        {a.comment && <blockquote>{a.comment}</blockquote>}
+      </div>
+      <p className="reportLine">
+        {a.report
+          ? a.report.name + ' · ' + a.report.total + ' 笔断言，' + a.report.failed + ' 笔不符'
+          : '送审时没有匹配此流程的完整仿真断言'}
+      </p>
+      {a.previous && (
+        <details open>
+          <summary>对比上次送审内容</summary>
+          <Difference
+            before={a.previous}
+            after={a}
+            labels={['修订 ' + a.previous.revision, '修订 ' + a.revision]}
+          />
+        </details>
+      )}
+      <details open>
+        <summary>流程明细 · {graph.nodes.length} 个节点</summary>
+        {graph.nodes.map((node) => (
+          <div key={node.id} className="reviewNode">
+            <b>
+              {registry[node.type].label}
+              <small>{node.id}</small>
+            </b>
+            <div>
+              {Object.entries(node.config).map(([k, v]) => (
+                <p key={k}>
+                  {fieldLabel[k] ?? k}　
+                  {k === 'amountFen'
+                    ? '¥' + Number(v) / 100
+                    : typeof v === 'object'
+                      ? JSON.stringify(v)
+                      : String(v)}
+                </p>
+              ))}
+              <small>
+                {graph.edges
+                  .filter((e) => e.source === node.id)
+                  .map((e) => portLabel[e.sourcePort] + ' → ' + e.target)
+                  .join('　')}
+              </small>
+            </div>
+          </div>
+        ))}
+      </details>
+      {a.status === 'PENDING' &&
+        (mine ? (
+          <p>等待其他审批人处理。</p>
+        ) : (
+          who.permissions.includes('approval:review') && (
+            <div className="decision">
+              <textarea
+                aria-label="审批意见"
+                maxLength={500}
+                placeholder="填写审批意见，驳回时必填"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
+              <div>
+                <button
+                  className="secondary"
+                  disabled={!comment.trim() || decide.isPending}
+                  onClick={() => decide.mutate('REJECTED')}
+                >
+                  驳回
+                </button>
+                <button
+                  className="primary"
+                  disabled={decide.isPending}
+                  onClick={() => decide.mutate('APPROVED')}
+                >
+                  通过审批
+                </button>
+              </div>
+            </div>
+          )
+        ))}
+      {mine && (
+        <button
+          className="reviewLink"
+          onClick={() => (location.hash = '/workflows/' + a.workflowId)}
+        >
+          <Undo2 size={15} />
+          返回画布修改草稿
+        </button>
+      )}
+      {decide.isError && <p role="alert">{errorText(decide.error)}</p>}
+    </article>
+  )
+}
+export default function Approvals({ who, workflow }: { who: Profile; workflow?: string }) {
+  const [selected, select] = useState('')
+  const [filter, setFilter] = useState('all')
+  const list = useQuery({
+    queryKey: ['approvals', who.id],
+    queryFn: async () => approvalSummary.array().parse(await api('/approvals')),
+    gcTime: 0,
+  })
+  const draft = useQuery({
+    queryKey: ['reviewDraft', who.id, workflow],
+    enabled: !!workflow,
+    queryFn: async () => detailSchema.parse(await api('/workflows/' + workflow)),
+    gcTime: 0,
+  })
+  function refresh() {
+    void list.refetch()
+    if (workflow) void draft.refetch()
+    void queryClient.invalidateQueries({ queryKey: ['approval', who.id] })
+    void queryClient.invalidateQueries({ queryKey: ['activity', who.id] })
+  }
+  const submit = useMutation({
+    mutationFn: (revision: number) =>
+      api('/workflows/' + workflow + '/submissions', { revision }),
+    onSuccess: (a: Approval) => {
+      setFilter('all')
+      select(a.id)
+      refresh()
+    },
+  })
+  const history = (list.data ?? []).filter((a) => !workflow || a.workflowId === workflow)
+  const rows = history.filter(
+    (a) =>
+      filter === 'all' ||
+      (filter === 'mine'
+        ? a.submitterId === who.id
+        : a.status === 'PENDING' && a.submitterId !== who.id),
+  )
+  const chosen = rows.find((a) => a.id === selected) ?? rows[0]
+  const current = draft.data
+  const submitted = current && history.find((a) => a.revision === current.revision)
+  return (
+    <div className="approvals">
+      <div className="pageTitle">
+        <div>
+          <h1>{current?.title ?? '审批中心'}</h1>
+          <p>
+            {current
+              ? '当前草稿 · 修订 ' + current.revision + '　送审后将保留此版本。'
+              : '核对送审版本、仿真结果和审批意见。'}
+          </p>
+        </div>
+        <div className="reviewTools">
+          <button
+            className="reviewLink"
+            onClick={() => {
+              submit.reset()
+              refresh()
+            }}
+          >
+            <RefreshCw size={15} />
+            刷新
+          </button>
+          {current && (
+            <button
+              className="primary"
+              disabled={!list.data || !!submitted || submit.isPending}
+              onClick={() => submit.mutate(current.revision)}
+            >
+              <FileCheck2 size={17} />
+              {submitted ? labels[submitted.status] : '提交审批'}
+            </button>
+          )}
+        </div>
+      </div>
+      {who.permissions.includes('admin:manage') && !workflow && <Roles />}
+      {submit.isError && <p role="alert">{errorText(submit.error)}</p>}
+      {list.isError || draft.isError ? (
+        <p role="alert">无法读取申请或草稿，请检查权限。</p>
+      ) : list.isPending ? (
+        <p>正在加载申请…</p>
+      ) : (
+        <div className="reviewGrid">
+          <section className="reviewList">
+            {who.permissions.includes('approval:review') && !workflow ? (
+              <div className="reviewTabs">
+                {Object.entries({ all: '全部', pending: '待我审批', mine: '我的申请' }).map(
+                  ([key, label]) => (
+                    <button
+                      key={key}
+                      aria-pressed={key === filter}
+                      onClick={() => setFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ),
+                )}
+              </div>
+            ) : (
+              <h2>我的申请 · {rows.length}</h2>
+            )}
+            {rows.map((a) => (
+              <button
+                key={a.id}
+                className="reviewItem"
+                aria-pressed={a.id === chosen?.id}
+                onClick={() => select(a.id)}
+              >
+                <span>
+                  <strong>{a.title}</strong>
+                  <b className={a.status}>{labels[a.status]}</b>
+                </span>
+                <small>
+                  修订 {a.revision} · {a.submitter} · {stamp(a.submittedAt)}
+                </small>
+              </button>
+            ))}
+            {!rows.length && <p className="empty">暂无申请</p>}
+          </section>
+          {chosen ? (
+            <Snapshot key={chosen.id} id={chosen.id} who={who} refresh={refresh} />
+          ) : (
+            <div className="list empty">
+              <FileCheck2 size={26} />
+              <b>还没有送审快照</b>
+              <p>
+                {workflow
+                  ? '提交后，由另一位审批人核对当前修订。'
+                  : '待处理的申请将在这里显示。'}
+              </p>
+              {who.permissions.includes('workflow:manage-own') && (
+                <button
+                  className="reviewLink"
+                  onClick={() => (location.hash = workflow ? '/workflows/' + workflow : '')}
+                >
+                  {workflow ? '打开画布' : '返回工作台'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

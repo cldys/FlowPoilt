@@ -94,12 +94,16 @@ test('无网关时使用预置结果；文案校验使用 Unicode 字数和已�
 test('临时库迁移可回退，重建后保留旧草稿', async (t) => {
   const { db, draft, api } = await lab(t)
   const before = await draft()
-  for (let i = 0; i < 3; i++) await db.undoLastMigration()
+  const start = db.migrations.findIndex((m) => m.constructor.name === 'Copilot1797292807000')
+  assert.ok(start >= 0)
+  const count = db.migrations.length - start
+  assert.ok(count >= 3)
+  for (let i = 0; i < count; i++) await db.undoLastMigration()
   assert.equal(
     (await db.query("SELECT to_regclass('ai_calls') AS table_name"))[0].table_name,
     null,
   )
-  assert.equal((await db.runMigrations()).length, 3)
+  assert.equal((await db.runMigrations()).length, count)
   assert.equal((await db.runMigrations()).length, 0)
   assert.deepEqual(await api('workflows/' + before.id), before)
 })

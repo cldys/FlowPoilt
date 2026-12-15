@@ -6,6 +6,7 @@ export * from './workflow/templates'
 export * from './runtime'
 export * from './simulation'
 export * from './copilot'
+export * from './approval'
 
 export const healthSchema = z.object({
   ready: z.boolean(),

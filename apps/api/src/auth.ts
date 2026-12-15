@@ -44,8 +44,7 @@ export class SessionGuard implements CanActivate {
     private readonly jwt: JwtService,
     private readonly reflector: Reflector,
   ) {}
-  async canActivate(ctx: ExecutionContext) {
-    const req = ctx.switchToHttp().getRequest<AuthorizedRequest>()
+  protected async resolveSession(req: Request): Promise<Session> {
     const token = req.headers.cookie
       ?.split(';')
       .map((item) => item.trim())
@@ -74,7 +73,11 @@ export class SessionGuard implements CanActivate {
       [sessionId],
     )
     if (!profile) throw new UnauthorizedException()
-    req.auth = { profile: profileSchema.parse(profile), sessionId }
+    return { profile: profileSchema.parse(profile), sessionId }
+  }
+  async canActivate(ctx: ExecutionContext) {
+    const req = ctx.switchToHttp().getRequest<AuthorizedRequest>()
+    req.auth = await this.resolveSession(req)
     const permission = this.reflector.getAllAndOverride<string>(required, [
       ctx.getHandler(),
       ctx.getClass(),

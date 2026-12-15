@@ -16,7 +16,8 @@ const { RuntimeController } = require('./dist/runtime')
 const { RecordsController } = require('./dist/records')
 const { KnowledgeController } = require('./dist/knowledge')
 const { CopilotController } = require('./dist/copilot')
-const { WorkflowController } = require('./dist/workflows')
+const { ApprovalController } = require('./dist/approvals')
+const { WorkflowController, ActivityController } = require('./dist/workflows')
 const { SimulationsController } = require('./dist/simulations')
 export { contracts, database }
 export async function lab(t) {
@@ -38,36 +39,53 @@ export async function lab(t) {
   t.after(() => db.destroy())
   await db.runMigrations()
   const actors = {}
-  for (const key of ['operator', 'other', 'admin']) {
+  for (const key of ['operator', 'other', 'admin', 'reviewb', 'reviewc']) {
     const [{ id }] = await db.query(
       "INSERT INTO users(email,display_name,password_hash,active) VALUES($1,$2,'',false) RETURNING id",
       [key + '@example.invalid', key],
+    )
+    const role = key.startsWith('review') ? 'approver' : key === 'other' ? 'operator' : key
+    await db.query('INSERT INTO user_roles(user_id,role_code) VALUES($1,$2)', [id, role])
+    const permissions = await db.query(
+      'SELECT permission_code FROM role_permissions WHERE role_code=$1',
+      [role],
     )
     actors[key] = {
       id,
       email: key + '@example.invalid',
       displayName: key,
-      roles: [key],
-      permissions: ['workflow:manage-own', ...(key === 'admin' ? ['admin:manage'] : [])],
+      roles: [role],
+      permissions: permissions.map((p) => p.permission_code),
     }
   }
   const services = { connect: async () => db }
   // Replace identity resolution in this isolated test module only. No login endpoint or user sessions.
-  const guard = SessionGuard.prototype.canActivate
-  SessionGuard.prototype.canActivate = function (ctx) {
-    const req = ctx.switchToHttp().getRequest()
+  const resolveIdentity = SessionGuard.prototype.resolveSession
+  SessionGuard.prototype.resolveSession = async function (req) {
     const profile = actors[req.headers['x-lab-actor'] ?? 'operator']
-    req.auth = { profile }
-    return !!profile
+    const roles = await db.query(
+      'SELECT permission_code FROM user_roles JOIN role_permissions USING(role_code) WHERE user_id=$1',
+      [profile.id],
+    )
+    return {
+      profile: {
+        ...profile,
+        permissions: profile.permissions.filter((code) =>
+          roles.some((r) => r.permission_code === code),
+        ),
+      },
+    }
   }
   t.after(() => {
-    SessionGuard.prototype.canActivate = guard
+    SessionGuard.prototype.resolveSession = resolveIdentity
   })
   class Lab {}
   Module({
     imports: [JwtModule.register({})],
     controllers: [
       WorkflowController,
+      ApprovalController,
+      ActivityController,
       RuntimeController,
       RecordsController,
       SimulationsController,
@@ -109,7 +127,7 @@ export async function lab(t) {
       .split('\n\n')
       .map((x) => JSON.parse(x.slice(6)))
   }
-  async function browser(id, actor = 'operator') {
+  async function browser(id, actor = 'operator', route) {
     const instance = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
     t.after(() => instance.close())
     const page = await instance.newPage({
@@ -125,8 +143,8 @@ export async function lab(t) {
         ? route.continue()
         : route.abort(),
     )
-    await page.goto(url + '/#/workflows/' + id)
-    await page.getByRole('button', { name: 'Copilot' }).click()
+    await page.goto(url + '/#/' + (route ?? 'workflows/' + id))
+    if (route === undefined) await page.getByRole('button', { name: 'Copilot' }).click()
     return page
   }
   async function gateway(reply) {

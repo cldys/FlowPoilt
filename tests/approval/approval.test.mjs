@@ -1,0 +1,150 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { lab, contracts } from '../copilot/fixture.mjs'
+
+const approve = { decision: 'APPROVED' }
+const reject = { decision: 'REJECTED', comment: '门槛错误' }
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营不得访问', async (t) => {
+  const { draft, api, http, browser, db } = await lab(t)
+  const wrong = contracts.template('reward')
+  wrong.definition.nodes.find((n) => n.id === 'condition').config.when.rules[1].value = 9900
+  const old = await draft(wrong)
+  const path = 'workflows/' + old.id
+  const submit = path + '/submissions'
+  assert.equal((await http(submit, { revision: 1 }, 'other')).status, 404)
+  assert.equal((await http(submit, { revision: 1 }, 'reviewb')).status, 403)
+  assert.equal((await http(submit, { revision: 1, document: old.document })).status, 400)
+  const empty = await draft(contracts.emptyDocument())
+  assert.equal(
+    (await http('workflows/' + empty.id + '/submissions', { revision: 1 })).status,
+    400,
+  )
+  const page = await browser(null, 'operator', '')
+  await page
+    .locator('.draftRow')
+    .filter({ hasText: '满额礼' })
+    .last()
+    .getByText('审批', { exact: true })
+    .click()
+  await button(page, '提交审批').click()
+  await page.getByText('等待其他审批人处理。').waitFor()
+  const [first] = await api('approvals')
+  const detail = 'approvals/' + first.id
+  assert.equal((await http(submit, { revision: 1 })).status, 409)
+  assert.equal((await http(detail, undefined, 'other')).status, 404)
+  assert.deepEqual(await api('approvals', undefined, 'other'), [])
+  assert.equal((await http(path, undefined, 'reviewb')).status, 403)
+  assert.equal(
+    (await http(detail + '/decision', { decision: 'REJECTED', comment: '   ' }, 'reviewb'))
+      .status,
+    400,
+  )
+  const judge = await browser(null, 'reviewb', 'approvals')
+  assert.ok(await button(judge, '驳回').isDisabled())
+  await judge.getByLabel('审批意见').fill(reject.comment)
+  await button(judge, '驳回').click()
+  await judge.getByText(reject.comment, { exact: true }).waitFor()
+  await button(page, '刷新').click()
+  await page.getByText(reject.comment, { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: /发布/ }).count(), 0)
+  await assert.rejects(
+    db.query("UPDATE workflow_versions SET title='改写' WHERE workflow_id=$1", [old.id]),
+    /immutable/,
+  )
+  const next = await api(
+    path + '/draft',
+    {
+      baseRevision: 1,
+      title: '门槛修订',
+      brief: '会员满 100 元',
+      document: contracts.template('reward'),
+    },
+    'operator',
+    'PUT',
+  )
+  assert.equal((await http(submit, { revision: 1 })).status, 409)
+  const [sample] = await api('simulations/examples')
+  await api('simulations', {
+    ...sample,
+    workflowId: old.id,
+    definitionSnapshot: next.document.definition,
+    command: { mode: 'all' },
+  })
+  await page.reload()
+  await button(page, '提交审批').click()
+  await page.getByText('对比上次送审内容').waitFor()
+  await page.getByText(/5 笔断言，0 笔不符/).waitFor()
+  const rows = await api('approvals')
+  assert.deepEqual(
+    rows.map((r) => [r.revision, r.status, r.comment]),
+    [
+      [2, 'PENDING', ''],
+      [1, 'REJECTED', reject.comment],
+    ],
+  )
+  const current = await api('approvals/' + rows[0].id, undefined, 'reviewb')
+  assert.deepEqual(current.previous.document, wrong)
+  assert.deepEqual(current.document, next.document)
+  assert.equal((await api(detail)).report, null)
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+})
+test('P01 P04 · 管理员不能自审，并发审批只写一条决定及审计', async (t) => {
+  const { api, http, db, actors } = await lab(t)
+  for (let i = 0; i < 5; i++) {
+    const draft = await api(
+      'workflows',
+      { title: '审核', brief: '', document: contracts.template('reward') },
+      'admin',
+    )
+    const a = await api('workflows/' + draft.id + '/submissions', { revision: 1 }, 'admin')
+    const path = 'approvals/' + a.id
+    for (const actor of ['admin', 'operator'])
+      assert.equal((await http(path + '/decision', approve, actor)).status, 403)
+    assert.equal((await api(path, undefined, 'admin')).status, 'PENDING')
+    if (!i) await api(path + '/decision', approve, 'reviewb')
+    else {
+      const res = await Promise.all([
+        http(path + '/decision', approve, 'reviewb'),
+        http(path + '/decision', reject, 'reviewc'),
+      ])
+      assert.deepEqual(res.map((r) => r.status).sort(), [201, 409])
+      assert.match((await res.find((r) => r.status === 409).json()).message, /状态已变化/)
+    }
+    const result = await api(path, undefined, 'admin')
+    const actor = result.status === 'APPROVED' ? actors.reviewb : actors.reviewc
+    assert.equal(result.reviewerId, actor.id)
+    assert.deepEqual(
+      await db.query(
+        'SELECT actor_id,action FROM audit_events WHERE resource_id=$1 ORDER BY id',
+        [a.id],
+      ),
+      [
+        { actor_id: actors.admin.id, action: 'approval.submitted' },
+        { actor_id: actor.id, action: 'approval.' + result.status.toLowerCase() },
+      ],
+    )
+  }
+})
+test('P08 · 管理员撤权后旧页面提交被拒绝，撤权有审计', async (t) => {
+  const { api, http, draft, browser, actors, db } = await lab(t)
+  const flow = await draft()
+  const a = await api('workflows/' + flow.id + '/submissions', { revision: 1 })
+  const page = await browser(null, 'reviewb', 'approvals')
+  await button(page, '通过审批').waitFor()
+  const revoke = 'approvers/' + actors.reviewb.id + '/revoke'
+  assert.equal((await http(revoke, {})).status, 403)
+  assert.equal((await api('approvers', undefined, 'admin')).length, 2)
+  await api(revoke, {}, 'admin')
+  await button(page, '通过审批').click()
+  await page.getByText('当前账号没有操作权限').waitFor()
+  assert.equal((await http('approvals', undefined, 'reviewb')).status, 403)
+  assert.equal((await api('approvals/' + a.id)).status, 'PENDING')
+  assert.deepEqual(
+    await db.query(
+      "SELECT action,actor_id,resource_id FROM audit_events WHERE action IN ('approval.approved','approval.revoked')",
+    ),
+    [{ action: 'approval.revoked', actor_id: actors.admin.id, resource_id: actors.reviewb.id }],
+  )
+})

@@ -1,0 +1,178 @@
+.approvals {
+  font-size: 14px;
+  color: #232844;
+  overflow-wrap: anywhere;
+}
+.reviewGrid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 22px;
+}
+.reviewList,
+.snapshot,
+.roleBox {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.reviewList {
+  max-height: 70svh;
+  overflow-y: auto;
+}
+.reviewList h2,
+.reviewTabs {
+  font-size: 15px;
+  padding: 19px 18px;
+}
+.reviewTools,
+.reviewLink,
+.reviewHeading,
+.reviewItem span,
+.reviewTabs,
+.reviewLog div,
+.decision div,
+.roleBox div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reviewLink,
+.roleBox button,
+.reviewTabs button[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.reviewTools,
+.reviewTabs {
+  gap: 18px;
+}
+.reviewItem {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 19px 18px;
+  border-top: 1px solid var(--line);
+}
+.reviewItem[aria-pressed='true'] {
+  background: #f3f2ff;
+  box-shadow: inset 3px 0 var(--accent);
+}
+.reviewItem:hover {
+  background: #f7f8fc;
+}
+.reviewItem span,
+.reviewHeading,
+.roleBox div {
+  justify-content: space-between;
+}
+.reviewItem small,
+.reviewNode small {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.approvals :is(.PENDING, .APPROVED, .REJECTED) {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  line-height: 1.7;
+  border-radius: 6px;
+  padding: 2px 9px;
+}
+.approvals .PENDING {
+  background: #fff4df;
+  color: #955000;
+}
+.approvals .APPROVED {
+  background: #daf6ec;
+  color: #086849;
+}
+.approvals .REJECTED {
+  background: #ffe9ed;
+  color: #ac3042;
+}
+.snapshot {
+  padding: 25px;
+}
+.reviewHeading {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+}
+.snapshot h2 {
+  font-size: 21px;
+  margin: 12px 0 5px;
+}
+.snapshot p {
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.reviewLog {
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.9;
+}
+.reviewLog blockquote {
+  margin: 9px 0;
+  padding: 9px 14px;
+  background: #f7f8fc;
+  color: #323755;
+  white-space: pre-wrap;
+  border-left: 3px solid #ccc8f8;
+}
+.reportLine {
+  color: #5048a5;
+  background: #f5f4ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.approvals summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding: 19px 0;
+}
+.reviewNode {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 3fr);
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid #efeff6;
+  font-size: 13px;
+}
+.snapshot .reviewLink {
+  margin-top: 18px;
+}
+.decision textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 17px 0 9px;
+}
+.decision div {
+  justify-content: flex-end;
+}
+.roleBox {
+  margin-bottom: 20px;
+  padding: 0 20px;
+}
+.roleBox div {
+  padding-bottom: 16px;
+}
+@media (max-width: 790px) {
+  .reviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .reviewList {
+    max-height: 225px;
+  }
+  .snapshot {
+    padding: 18px;
+  }
+}

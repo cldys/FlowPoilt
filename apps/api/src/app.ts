@@ -2,6 +2,7 @@ import { Module, Controller, Get, ServiceUnavailableException } from '@nestjs/co
 import { JwtModule } from '@nestjs/jwt'
 import { AuthController, SessionGuard } from './auth'
 import { WorkflowController, ActivityController } from './workflows'
+import { ApprovalController } from './approvals'
 import { Services } from './services'
 import { RuntimeController } from './runtime'
 import { RecordsController } from './records'
@@ -27,6 +28,7 @@ class HealthController {
     AuthController,
     WorkflowController,
     ActivityController,
+    ApprovalController,
     RuntimeController,
     RecordsController,
     SimulationsController,

@@ -34,6 +34,7 @@ import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
 const Editor = lazy(() => import('./editor'))
+const Approvals = lazy(() => import('./approvals'))
 const Runs = lazy(() => import('./runs'))
 
 const starters = [
@@ -79,6 +80,10 @@ const eventTitles: Record<string, string> = {
   'execution.started': '启动测试执行',
   'execution.cancelled': '取消测试执行',
   'execution.resumed': '恢复测试执行',
+  'approval.submitted': '提交审批',
+  'approval.approved': '通过申请',
+  'approval.rejected': '驳回申请',
+  'approval.revoked': '撤销审批角色',
   'workflow.created': '创建草稿',
   'workflow.updated': '修改草稿',
   'knowledge.created': '上传知识文档',
@@ -380,6 +385,12 @@ function Drafts({ id }: { id: string }) {
                 <ChevronRight size={16} />
               </button>
               <button
+                className="submitLink"
+                onClick={() => (location.hash = '/approvals/' + d.id)}
+              >
+                审批
+              </button>
+              <button
                 className="editGraph"
                 onClick={() => (location.hash = '/workflows/' + d.id)}
               >
@@ -426,11 +437,15 @@ export function Workspace({
   const canEdit = who.permissions.includes('workflow:manage-own')
   const [route, setRoute] = useState(location.hash)
   const id = /^#\/workflows\/([0-9a-f-]{36})$/.exec(route)?.[1]
-  const tab = route.startsWith('#/executions')
-    ? 'runs'
-    : route === '#/activity'
-      ? 'history'
-      : 'drafts'
+  const canAccess = canEdit || who.permissions.includes('approval:review')
+  const tab =
+    canAccess && route.startsWith('#/approvals')
+      ? 'approvals'
+      : route.startsWith('#/executions')
+        ? 'runs'
+        : route === '#/activity'
+          ? 'history'
+          : 'drafts'
   useEffect(() => {
     function navigate() {
       const next = location.hash
@@ -464,6 +479,14 @@ export function Workspace({
               工作台
             </button>
           )}
+          {canAccess && (
+            <button
+              aria-pressed={tab === 'approvals'}
+              onClick={() => (location.hash = '/approvals')}
+            >
+              审批中心
+            </button>
+          )}
           {canEdit && (
             <button
               aria-pressed={tab === 'runs'}
@@ -473,7 +496,7 @@ export function Workspace({
             </button>
           )}
           <button
-            aria-pressed={!canEdit || tab === 'history'}
+            aria-pressed={tab === 'history' || (!canEdit && tab !== 'approvals')}
             onClick={() => (location.hash = '/activity')}
           >
             操作记录
@@ -500,7 +523,15 @@ export function Workspace({
       </header>
       <div className="content">
         {exitFailed && <div role="alert">退出失败，请重试。</div>}
-        {canEdit && tab === 'runs' ? (
+        {tab === 'approvals' ? (
+          <Suspense fallback={<div className="empty">读取申请…</div>}>
+            <Approvals
+              key={route}
+              who={who}
+              workflow={canEdit ? route.split('/')[2] : undefined}
+            />
+          </Suspense>
+        ) : canEdit && tab === 'runs' ? (
           <Suspense fallback={<div className="empty">读取执行记录…</div>}>
             <Runs user={who.id} route={route} key={route} />
           </Suspense>
