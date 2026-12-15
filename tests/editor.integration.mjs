@@ -7,8 +7,15 @@ import c from '../packages/contracts/dist/index.js'
 
 test('已有草稿迁移保留修订和描述，回退仅移除画布版本表', async (t) => {
   const { db, cfg } = await isolatedDb(t)
-  await db.runMigrations()
-  await db.undoLastMigration()
+  const applied = await db.runMigrations()
+  async function beforeVersions() {
+    for (const migration of applied.slice().reverse()) {
+      await db.undoLastMigration()
+      if (migration.name.startsWith('WorkflowVersions')) return
+    }
+    assert.fail('找不到画布修订迁移')
+  }
+  await beforeVersions()
   await database.seedDemo(db, cfg)
   await db.query(
     "INSERT INTO workflows(owner_id,title,brief,revision) SELECT id,'旧草稿','原规则',7 FROM users LIMIT 1",
@@ -18,7 +25,7 @@ test('已有草稿迁移保留修订和描述，回退仅移除画布版本表',
     'SELECT title,brief,revision,definition,layout FROM workflow_versions',
   )
   assert.deepEqual(row, { title: '旧草稿', brief: '原规则', revision: 7, ...c.emptyDocument() })
-  await db.undoLastMigration()
+  await beforeVersions()
   assert.deepEqual(await db.query('SELECT title,brief,revision FROM workflows'), [
     { title: '旧草稿', brief: '原规则', revision: 7 },
   ])

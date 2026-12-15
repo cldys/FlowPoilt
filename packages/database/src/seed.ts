@@ -22,6 +22,7 @@ export async function seedDemo(db: DataSource, cfg: Config) {
     throw new Error('演示账号只允许在本地 FlowPilot 开发或临时测试库中创建，请检查配置。')
   }
   await db.transaction(async (tx) => {
+    const [schema] = await tx.query("SELECT to_regclass('public.demo_profiles') AS profiles")
     for (const [account, name, role] of accounts) {
       const email = account + '@flowpilot.test'
       const users = await tx.query(
@@ -34,6 +35,11 @@ export async function seedDemo(db: DataSource, cfg: Config) {
           users[0].id,
           role,
         ])
+      if (users.length && schema.profiles)
+        await tx.query(
+          'INSERT INTO demo_customers(owner_id,user_id,name,is_member,level) SELECT $1,code,name,member,level FROM demo_profiles',
+          [users[0].id],
+        )
     }
   })
 }

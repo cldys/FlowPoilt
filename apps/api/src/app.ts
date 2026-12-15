@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt'
 import { AuthController, SessionGuard } from './auth'
 import { WorkflowController, ActivityController } from './workflows'
 import { Services } from './services'
+import { RuntimeController } from './runtime'
 
 @Controller()
 class HealthController {
@@ -17,7 +18,13 @@ class HealthController {
 
 @Module({
   imports: [JwtModule.register({})],
-  controllers: [HealthController, AuthController, WorkflowController, ActivityController],
+  controllers: [
+    HealthController,
+    AuthController,
+    WorkflowController,
+    ActivityController,
+    RuntimeController,
+  ],
   providers: [Services, SessionGuard],
 })
 export class AppModule {}

@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@flowpilot/config": "workspace:*",
+    "@flowpilot/contracts": "workspace:*",
+    "@flowpilot/workflow-engine": "workspace:*",
     "pg": "^8.16.0",
     "typeorm": "^0.3.26",
     "reflect-metadata": "^0.2.2"

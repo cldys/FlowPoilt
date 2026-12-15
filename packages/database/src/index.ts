@@ -3,6 +3,7 @@ import { WorkspaceAccess1797292800000 } from './migrations/1797292800000-workspa
 import { PrivateWorkflows1797292801000 } from './migrations/1797292801000-private-workflows'
 import { WorkflowVersions1797292802000 } from './migrations/1797292802000-workflow-versions'
 import { DataSource } from 'typeorm'
+import { Runtime1797292803000 } from './migrations/1797292803000-runtime'
 import type { Config } from '@flowpilot/config'
 
 export function createDatabase(config: Config) {
@@ -19,6 +20,7 @@ export function createDatabase(config: Config) {
       WorkspaceAccess1797292800000,
       PrivateWorkflows1797292801000,
       WorkflowVersions1797292802000,
+      Runtime1797292803000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },
@@ -28,3 +30,6 @@ export function createDatabase(config: Config) {
 
 export { hashPassword, matchesPassword } from './password'
 export { seedDemo } from './seed'
+export * from './runtime/advance'
+export * from './runtime/start'
+export { EngineError } from '@flowpilot/workflow-engine'
