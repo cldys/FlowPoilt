@@ -1,0 +1,26 @@
+{
+  "name": "flowpilot",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.4.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "env:local": "node scripts/env-local.mjs",
+    "infra:up": "docker compose up -d --wait",
+    "infra:stop": "docker compose stop",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "pnpm build && node --test tests/*.test.mjs",
+    "dev": "pnpm build && turbo run dev",
+    "start": "turbo run start",
+    "format": "prettier --write 'apps/*/src/**/*.{ts,tsx,css}' 'packages/*/src/**/*.ts' 'scripts/*.mjs' 'tests/*.mjs'"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "~5.9.3",
+    "@types/node": "^24.0.0",
+    "prettier": "^3.6.0"
+  }
+}

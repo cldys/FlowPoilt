@@ -1,0 +1,32 @@
+name: flowpilot
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: flowpilot
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run pnpm env:local}
+      POSTGRES_DB: flowpilot
+    ports:
+      - "127.0.0.1:15437:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flowpilot", "-d", "flowpilot"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:16387:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  pg_data:
+  redis_data:
