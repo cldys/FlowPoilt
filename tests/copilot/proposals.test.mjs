@@ -32,6 +32,32 @@ test('T01 A01 A02 · 空画布追问、生成、拒绝、应用与整批撤销',
   const result = (await api('workflows/' + saved.id)).document
   assert.deepEqual(result.definition, c.template('reward').definition)
 })
+test('A03 · 浏览器保存手改面额后再应用旧提案，保留新修订', async (t) => {
+  const { draft, browser, api } = await lab(t)
+  const saved = await draft()
+  const page = await browser(saved.id)
+  await send(page, instruction)
+  await button(page, '确认应用').waitFor()
+  await page.locator('.react-flow__node[data-id="coupon"]').click()
+  await page.getByLabel('券面额（元）').fill('42')
+  await button(page, '保存').click()
+  await page.getByText('修订 2 · 已保存').waitFor()
+  await button(page, 'Copilot').click()
+  await button(page, '确认应用').click()
+  await page.getByText(/请重新核对后生成新提案/).waitFor()
+  const updated = await api('workflows/' + saved.id)
+  assert.equal(updated.revision, 2)
+  assert.equal(
+    updated.document.definition.nodes.find((n) => n.type === 'coupon').config.amountFen,
+    4200,
+  )
+  assert.equal(
+    updated.document.definition.nodes.find((n) => n.type === 'condition').config.when.rules[1]
+      .value,
+    10000,
+  )
+  assert.equal(await page.locator('.editor').getAttribute('data-dirty'), 'false')
+})
 test('A03 A04 · 校验草稿修订、编辑快照、越权指令和对象归属', async (t) => {
   const { draft, ask, http, api, db } = await lab(t)
   const saved = await draft()
