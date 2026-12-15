@@ -214,26 +214,16 @@ const edge = z.strictObject({
 export type WorkflowEdge = z.infer<typeof edge>
 const coordinate = z.number().min(-1000000).max(1000000)
 const point = z.strictObject({ x: coordinate, y: coordinate })
-export const workflowDefinition = z.strictObject({
-  schemaVersion: z.literal(1),
-  nodes: z.array(workflowNode).max(100),
-  edges: z.array(edge).max(200),
-})
-export const workflowDocument = z
+export const workflowDefinition = z
   .strictObject({
-    definition: workflowDefinition,
-    layout: z.record(id, point),
-    viewport: point.extend({ zoom: z.number().min(0.1).max(2) }).optional(),
+    schemaVersion: z.literal(1),
+    nodes: z.array(workflowNode).max(100),
+    edges: z.array(edge).max(200),
   })
-  .superRefine(({ definition: { nodes, edges }, layout }, ctx) => {
+  .superRefine(({ nodes, edges }, ctx) => {
     const ids = new Set(nodes.map((n) => n.id))
     if (ids.size !== nodes.length)
-      ctx.addIssue({ code: 'custom', path: ['definition', 'nodes'], message: '节点标识重复' })
-    if (
-      Object.keys(layout).length !== ids.size ||
-      nodes.some((n) => !Object.hasOwn(layout, n.id))
-    )
-      ctx.addIssue({ code: 'custom', path: ['layout'], message: '布局必须与节点对应' })
+      ctx.addIssue({ code: 'custom', path: ['nodes'], message: '节点标识重复' })
     const outputs = new Map<string, Output>()
     for (const n of nodes)
       for (const [key, output] of Object.entries(registry[n.type].outputs))
@@ -260,8 +250,7 @@ export const workflowDocument = z
       })
     }
     nodes.forEach((n, i) => {
-      if (n.type === 'condition')
-        checkTypes(n.config.when, ['definition', 'nodes', i, 'config', 'when'])
+      if (n.type === 'condition') checkTypes(n.config.when, ['nodes', i, 'config', 'when'])
     })
     const used = new Set<string>()
     edges.forEach(({ source, sourcePort, target }, index) => {
@@ -274,11 +263,25 @@ export const workflowDocument = z
       )
         ctx.addIssue({
           code: 'custom',
-          path: ['definition', 'edges', index],
+          path: ['edges', index],
           message: '连线引用了未知节点、无效或重复出口',
         })
       used.add(key)
     })
+  })
+export const workflowDocument = z
+  .strictObject({
+    definition: workflowDefinition,
+    layout: z.record(id, point),
+    viewport: point.extend({ zoom: z.number().min(0.1).max(2) }).optional(),
+  })
+  .superRefine(({ definition: { nodes }, layout }, ctx) => {
+    const ids = new Set(nodes.map((n) => n.id))
+    if (
+      Object.keys(layout).length !== ids.size ||
+      nodes.some((n) => !Object.hasOwn(layout, n.id))
+    )
+      ctx.addIssue({ code: 'custom', path: ['layout'], message: '布局必须与节点对应' })
   })
 export type WorkflowDefinition = z.infer<typeof workflowDefinition>
 export type WorkflowDocument = z.infer<typeof workflowDocument>

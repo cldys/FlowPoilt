@@ -49,6 +49,9 @@ export function matches(group: Condition, values: Record<string, unknown>): bool
   }
   return group.logic === 'and' ? group.rules.every(check) : group.rules.some(check)
 }
+export function interpolate(text: string, read: (field: string) => string) {
+  return text.replace(/\{\{([^{}]*)\}\}/g, (_, field: string) => read(field.trim()))
+}
 function references(
   node: WorkflowNode,
   vars: Variables,
@@ -69,8 +72,8 @@ function references(
       : node.type === 'copy' || node.type === 'classify'
         ? node.config.prompt
         : ''
-  const remaining = content.replace(/\{\{([^{}]*)\}\}/g, (_, field: string) => {
-    if (!vars.has(field.trim())) report(key, '上游变量不可用 · ' + field.trim())
+  const remaining = interpolate(content, (field) => {
+    if (!vars.has(field)) report(key, '上游变量不可用 · ' + field)
     return ''
   })
   if (remaining.includes('{{') || remaining.includes('}}'))
