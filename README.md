@@ -153,11 +153,11 @@ flowchart TB
 
 ## 5. OpenSpec 交付路线
 
-采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项待实现任务。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
+采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
 
 | 阶段 | 交付结果 | 依赖 | OpenSpec 提案 | 实现清单 | 通过条件 |
 |---|---|---|---|---|---|
-| 01 | 工程与资源权限 | 无 | [establish-project-foundation](openspec/changes/establish-project-foundation/proposal.md) | [5 项](openspec/changes/establish-project-foundation/tasks.md) | 空库启动，角色撤销立即生效 |
+| 01 | 工程与资源权限 | 无 | [establish-project-foundation](openspec/changes/archive/2026-12-15-establish-project-foundation/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-establish-project-foundation/tasks.md) | 空库启动，角色撤销立即生效 |
 | 02 | 流程编辑器 | 01 | [add-workflow-editor](openspec/changes/add-workflow-editor/proposal.md) | [5 项](openspec/changes/add-workflow-editor/tasks.md) | 从空白画布搭建新人流程，保存后重开 |
 | 03 | 持久化执行与模拟服务 | 02 | [add-workflow-runtime](openspec/changes/add-workflow-runtime/proposal.md) | [5 项](openspec/changes/add-workflow-runtime/tasks.md) | 重复投递、并发发券、超时重试与重启恢复 |
 | 04 | 仿真与逐单预检 | 03 | [add-simulation-lab](openspec/changes/add-simulation-lab/proposal.md) | [4 项](openspec/changes/add-simulation-lab/tasks.md) | 五笔订单先检出两处偏差，改对后全部符合预期 |
