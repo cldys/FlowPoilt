@@ -81,6 +81,8 @@ const eventTitles: Record<string, string> = {
   'execution.resumed': '恢复测试执行',
   'workflow.created': '创建草稿',
   'workflow.updated': '修改草稿',
+  'ai.apply': '确认编排建议',
+  'ai.reject': '拒绝编排建议',
 }
 const timestamp = (v: string) =>
   new Date(v).toLocaleString('zh-CN', {

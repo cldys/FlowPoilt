@@ -49,6 +49,28 @@
   border-radius: 8px;
   margin: 4px 3px;
 }
+.aiProposal {
+  padding: 12px;
+  border: 1px solid #dbd9fa;
+  border-radius: 12px;
+  background: #fafaff;
+}
+.aiProposal > div {
+  margin-top: 8px;
+}
+.aiProposal b {
+  color: var(--accent);
+}
+.aiProposal footer {
+  display: flex;
+  gap: 14px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.aiProposal button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
 .aiWarning {
   color: #ae4914;
 }

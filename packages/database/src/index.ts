@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { Proposals1797292808000 } from './migrations/1797292808000-proposals'
 import { Copilot1797292807000 } from './migrations/1797292807000-copilot'
 export * from './model'
 import { WorkspaceAccess1797292800000 } from './migrations/1797292800000-workspace-access'
@@ -30,6 +31,7 @@ export function createDatabase(config: Config) {
       SimulationRuns1797292805000,
       SimulationChecks1797292806000,
       Copilot1797292807000,
+      Proposals1797292808000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

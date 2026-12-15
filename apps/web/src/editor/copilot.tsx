@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, X, ArrowUp, Square } from 'lucide-react'
-import { type AiEvent, type AiCall, type AiInput } from '@flowpilot/contracts'
+import { useReactFlow } from '@xyflow/react'
+import { fitOptions } from './canvas'
+import {
+  rewardBrief,
+  workflowDocument,
+  type Proposal,
+  type AiEvent,
+  type AiCall,
+  type AiInput,
+} from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
@@ -11,6 +20,8 @@ type Turn = {
   answer: string
   tool?: string
   call?: AiCall
+  messageId?: string
+  patch?: Proposal
   state: 'active' | 'done' | 'error'
 }
 async function messages(
@@ -112,7 +123,13 @@ export function Copilot({
               case 'error':
                 return { ...t, state: 'error', answer: event.text }
               case 'done':
-                return { ...t, state: 'done', call: event.call }
+                return {
+                  ...t,
+                  state: 'done',
+                  call: event.call,
+                  patch: event.patch,
+                  messageId: event.messageId,
+                }
             }
           })
         },
@@ -131,9 +148,12 @@ export function Copilot({
       if (active.current === controller) active.current = null
     }
   }
-  if (!open) return null
   return (
-    <aside className="inspector copilot" aria-label="编排助手">
+    <aside
+      style={open ? undefined : { display: 'none' }}
+      className="inspector copilot"
+      aria-label="编排助手"
+    >
       <div className="panelTitle">
         <Sparkles size={17} />
         <h2>Copilot</h2>
@@ -157,6 +177,20 @@ export function Copilot({
             检查当前画布的流程结构
           </button>
         )}
+        {!turns.length && (
+          <button
+            className="aiHint"
+            onClick={() =>
+              setInput(
+                store.getState().doc.definition.nodes.length
+                  ? '只把金额门槛调到 150 元'
+                  : rewardBrief,
+              )
+            }
+          >
+            {store.getState().doc.definition.nodes.length ? '修改实付门槛' : '生成会员满额礼'}
+          </button>
+        )}
         {turns.map((t, i) => (
           <article key={i}>
             <p className="aiQuestion">{t.instruction}</p>
@@ -164,6 +198,9 @@ export function Copilot({
               {t.source === 'demo' ? '预置演示' : '本地模型'} · {t.tool ?? '准备中'}
             </small>
             <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer || '正在处理…'}</p>
+            {t.patch && t.messageId && (
+              <Preview patch={t.patch} id={t.messageId} store={store} />
+            )}
             {t.call && (
               <details>
                 <summary>调用明细 · {t.call.elapsedMs} ms</summary>
@@ -218,5 +255,73 @@ export function Copilot({
         </div>
       </form>
     </aside>
+  )
+}
+function Preview({ patch, id, store }: { patch: Proposal; id: string; store: EditorStore }) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState('')
+  const flow = useReactFlow()
+  async function decide(decision: 'reject' | 'apply') {
+    const { doc, saved } = store.getState()
+    setBusy(true)
+    const conflict = '草稿或提案已变化，请重新核对后生成新提案。'
+    try {
+      const reply = await api(
+        '/ai/proposals/' + id + '/decision',
+        decision === 'apply'
+          ? { decision, document: doc, revision: saved.revision }
+          : { decision },
+      )
+      if (decision === 'reject') {
+        setResult('已拒绝，未修改画布。')
+        return
+      }
+      const current = store.getState()
+      if (current.doc !== doc || current.saved !== saved) {
+        setResult(conflict)
+        return
+      }
+      const next = workflowDocument.parse(reply.document)
+      current.edit((d) => {
+        d.definition = next.definition
+        d.layout = next.layout
+      })
+      if (!doc.definition.nodes.length)
+        requestAnimationFrame(() => void flow.fitView(fitOptions))
+      setResult('已应用到画布，可撤销。请独立复测并保存。')
+    } catch (e) {
+      setResult(
+        e instanceof ApiError && e.status === 409 ? conflict : '操作失败。请重新生成提案。',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="aiProposal">
+      <strong>变更预览 · 修订 {patch.revision}</strong>
+      {patch.changes.map((item, i) => (
+        <div key={i}>
+          <small>
+            {item.nodeId} · {item.label}
+          </small>
+          <br />
+          {item.from} → <b>{item.to}</b>
+          {item.reason && <p>{item.reason}</p>}
+        </div>
+      ))}
+      {result ? (
+        <p role="status">{result}</p>
+      ) : (
+        <footer>
+          <button disabled={busy} onClick={() => void decide('reject')}>
+            拒绝
+          </button>
+          <button disabled={busy} className="primary" onClick={() => void decide('apply')}>
+            确认应用
+          </button>
+        </footer>
+      )}
+    </section>
   )
 }
