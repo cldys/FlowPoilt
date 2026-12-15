@@ -34,6 +34,30 @@ export function fiveOrders() {
   })
 }
 
+// Ground expected outcomes in the original requirement, independently of the graph.
+export function rewardCases(thresholdFen: number, couponFen: number) {
+  const sample = fiveOrders()
+  const amounts = [
+    thresholdFen * 2,
+    thresholdFen - 1,
+    thresholdFen,
+    thresholdFen + 1,
+    thresholdFen + 2000,
+  ]
+  return simulationExample.parse({
+    ...sample,
+    name: '实付满 ' + thresholdFen / 100 + ' 元 · 会员边界',
+    events: sample.events.map((event, i) => ({ ...event, paidAmountFen: amounts[i] })),
+    expected: sample.expected!.map(({ eventId, userId, orderId, couponsFen }) => ({
+      eventId,
+      userId,
+      orderId,
+      couponsFen: couponsFen.map(() => couponFen),
+      points: 0,
+      sms: 0,
+    })),
+  })
+}
 export function simulationExamples() {
   const startAt = '2026-12-16T10:00:00+08:00'
   const time = (days: number, seconds = 0) =>

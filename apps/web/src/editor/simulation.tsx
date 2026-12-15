@@ -69,6 +69,7 @@ function defaultIndex(def: WorkflowDefinition) {
   return has('paid') ? 0 : has('register') ? 1 : has('classify') ? 3 : 2
 }
 type Props = {
+  candidate?: SimulationExample
   workflowId: string
   definition: WorkflowDefinition
   invalid: boolean
@@ -81,6 +82,7 @@ type Operation =
   | { id: string }
   | { command: SimulationCommand; run?: SimulationRun; sample: SimulationExample }
 export function SimulationLab({
+  candidate,
   workflowId,
   definition,
   invalid,
@@ -99,8 +101,8 @@ export function SimulationLab({
       (await api('/simulations?workflowId=' + workflowId)) as SimulationSummary[],
     gcTime: 0,
   })
-  const [choice, setChoice] = useState(() => defaultIndex(definition))
-  const [custom, setCustom] = useState<SimulationExample>()
+  const [choice, setChoice] = useState(() => (candidate ? -1 : defaultIndex(definition)))
+  const [custom, setCustom] = useState<SimulationExample | undefined>(candidate)
   const [editing, setEditing] = useState<string>()
   const [editError, setEditError] = useState('')
   const [run, setRun] = useState<SimulationRun>()

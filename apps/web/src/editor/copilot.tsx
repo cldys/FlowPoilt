@@ -5,6 +5,8 @@ import { Knowledge, Reference } from './knowledge'
 import { fitOptions } from './canvas'
 import {
   rewardBrief,
+  type SimulationExample,
+  simulationExample,
   workflowDocument,
   type Proposal,
   type Citation,
@@ -24,6 +26,7 @@ type Turn = {
   call?: AiCall
   messageId?: string
   patch?: Proposal
+  sample?: SimulationExample
   citations?: Citation[]
   state: 'active' | 'done' | 'error'
 }
@@ -60,11 +63,13 @@ export function Copilot({
   store,
   open,
   reviewTarget,
+  previewCase,
   close,
 }: {
   store: EditorStore
   open: boolean
   reviewTarget?: { runId: string }
+  previewCase: (sample: SimulationExample) => void
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
@@ -76,7 +81,7 @@ export function Copilot({
   function startReview(target: AiInput['review']) {
     setLibrary(false)
     setReview(target)
-    setSource((s) => (s === 'knowledge' ? 'demo' : s))
+    setSource((s) => (s === 'knowledge' || s === 'cases' ? 'demo' : s))
     setInput(store.getState().saved.brief)
   }
   useEffect(() => {
@@ -146,6 +151,7 @@ export function Copilot({
                   call: event.call,
                   patch: event.patch,
                   citations: event.citations,
+                  sample: event.sample,
                   messageId: event.messageId,
                 }
             }
@@ -208,12 +214,12 @@ export function Copilot({
                 : '模型不可用，可使用预置演示。')}{' '}
           助手无权审批、发布或发放权益。
         </p>
-        {!turns.length && (
+        {!turns.length && !review && (source === 'demo' || source === 'model') && (
           <button className="aiHint" onClick={() => setInput('检查当前画布的流程结构')}>
             检查当前画布的流程结构
           </button>
         )}
-        {!turns.length && (
+        {!turns.length && !review && (source === 'demo' || source === 'model') && (
           <button
             className="aiHint"
             onClick={() =>
@@ -227,18 +233,39 @@ export function Copilot({
             {store.getState().doc.definition.nodes.length ? '修改实付门槛' : '生成会员满额礼'}
           </button>
         )}
+        {!turns.length && !review && (
+          <button
+            className="aiHint"
+            onClick={() => {
+              setSource('cases')
+              setInput(store.getState().saved.brief)
+            }}
+          >
+            生成边界用例
+          </button>
+        )}
         {turns.map((t, i) => (
           <article key={i}>
             <p className="aiQuestion">{t.instruction}</p>
             <small>
-              {t.citations || t.source === 'knowledge'
-                ? '知识库原文'
-                : t.source === 'demo'
-                  ? '预置演示'
-                  : '本地模型'}{' '}
+              {t.source === 'cases'
+                ? '规则生成'
+                : t.citations || t.source === 'knowledge'
+                  ? '知识库原文'
+                  : t.source === 'demo'
+                    ? '预置演示'
+                    : '本地模型'}{' '}
               · {t.tool ?? '准备中'}
             </small>
             <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer || '正在处理…'}</p>
+            {t.sample && (
+              <button
+                className="aiHint"
+                onClick={() => previewCase(simulationExample.parse(t.sample))}
+              >
+                在沙箱核对预期
+              </button>
+            )}
             {t.citations?.map((item) => (
               <Reference item={item} key={item.id + '-' + item.ordinal} />
             ))}
@@ -286,7 +313,11 @@ export function Copilot({
         <textarea
           aria-label="给助手的指令"
           rows={3}
-          placeholder={review ? '请粘贴独立的活动规则原文…' : '描述活动规则或想调整的条件…'}
+          placeholder={
+            review || source === 'cases'
+              ? '请粘贴独立的活动规则原文…'
+              : '描述活动规则或想调整的条件…'
+          }
           maxLength={2000}
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -300,6 +331,7 @@ export function Copilot({
           >
             <option value="demo">预置演示</option>
             {!review && <option value="knowledge">知识库问答</option>}
+            {!review && <option value="cases">生成边界用例</option>}
             <option value="model" disabled={!session?.available}>
               本地模型
             </option>

@@ -15,6 +15,7 @@ import type { Response } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   aiInput,
+  registry,
   proposalTool,
   type Proposal,
   type Citation,
@@ -26,6 +27,7 @@ import {
 } from '@flowpilot/contracts'
 import { recordCall, requestModel, retrieve } from '@flowpilot/database'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
+import { rewardCases } from './examples'
 import { evidence, review } from './review'
 import { decide, intent, propose } from './proposals'
 import { Services } from './services'
@@ -104,7 +106,11 @@ export class CopilotController {
         id,
         input.revision,
         input.instruction,
-        input.review ? 'review' : knowledge ? 'knowledge' : input.source,
+        input.review
+          ? 'review'
+          : knowledge && input.source !== 'cases'
+            ? 'knowledge'
+            : input.source,
       ],
     )
     const cancel = new AbortController()
@@ -120,6 +126,7 @@ export class CopilotController {
       signal.throwIfAborted()
       res.write('data: ' + JSON.stringify(event) + '\n\n')
     }
+    let sample: ReturnType<typeof rewardCases> | undefined
     let citations: Citation[] | undefined
     let patch: Proposal | undefined
     let answer = ''
@@ -160,6 +167,28 @@ export class CopilotController {
         patch = result.patch
         call = result.call
         await stream(result.text)
+      } else if (input.source === 'cases') {
+        await tool('按原文生成边界用例')
+        const rule = intent(input.instruction, true)
+        if (
+          rule?.kind === 'reward' &&
+          rule.thresholdFen > 0 &&
+          rule.thresholdFen <= 999999999 &&
+          rule.couponFen > 0 &&
+          rule.couponFen <= 999999999
+        ) {
+          sample = rewardCases(rule.thresholdFen, rule.couponFen)
+          await stream(
+            '已按实付满 ' +
+              rule.thresholdFen / 100 +
+              ' 元赠 ' +
+              rule.couponFen / 100 +
+              ' 元券生成五笔候选订单。核对预期后再运行。',
+          )
+        } else
+          await stream(
+            '请提供原始活动规则，包括会员单笔实付门槛、券面额和活动期间每人限领一次。',
+          )
       } else if (knowledge) {
         await tool('检索可见知识')
         citations = await retrieve(
@@ -212,6 +241,14 @@ export class CopilotController {
               content: JSON.stringify({
                 instruction: input.instruction,
                 definition: input.document.definition,
+                nodeTypes: [...new Set(input.document.definition.nodes.map((n) => n.type))].map(
+                  (type) => ({
+                    type,
+                    label: registry[type].label,
+                    ports: registry[type].ports,
+                    outputs: registry[type].outputs,
+                  }),
+                ),
               }),
             },
           ],
@@ -228,7 +265,7 @@ export class CopilotController {
         "UPDATE ai_messages SET status='completed',answer=$2,proposal=$3 WHERE id=$1",
         [messageId, answer, patch ?? null],
       )
-      emit({ type: 'done', messageId, call, patch, citations })
+      emit({ type: 'done', messageId, call, patch, citations, sample })
     } catch {
       await db.query('UPDATE ai_messages SET status=$2,answer=NULL,proposal=NULL WHERE id=$1', [
         messageId,

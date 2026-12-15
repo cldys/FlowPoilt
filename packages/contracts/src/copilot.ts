@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { SimulationExample } from './simulation'
 import { workflowDocument } from './workflow/schema'
 export const aiSession = z.strictObject({ workflowId: z.uuid() })
 export const aiInput = z.strictObject({
@@ -11,7 +12,7 @@ export const aiInput = z.strictObject({
   revision: z.int().positive(),
   review: z.strictObject({ runId: z.uuid().optional() }).optional(),
   document: workflowDocument,
-  source: z.enum(['demo', 'model', 'knowledge']),
+  source: z.enum(['demo', 'model', 'knowledge', 'cases']),
 })
 export type AiInput = z.infer<typeof aiInput>
 export type AiCall = {
@@ -27,7 +28,14 @@ export type AiCall = {
 }
 export type AiEvent =
   | { type: 'tool' | 'text' | 'error'; text: string }
-  | { type: 'done'; messageId: string; call?: AiCall; patch?: Proposal; citations?: Citation[] }
+  | {
+      type: 'done'
+      messageId: string
+      call?: AiCall
+      patch?: Proposal
+      citations?: Citation[]
+      sample?: SimulationExample
+    }
 
 const plain = (size: number) =>
   z

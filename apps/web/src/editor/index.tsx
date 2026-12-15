@@ -24,6 +24,7 @@ import {
   type NodeType,
   type Problem,
   type SimulationStep,
+  type SimulationExample,
   type WorkflowDocument,
 } from '@flowpilot/contracts'
 import { api, ApiError, queryClient } from '../api'
@@ -67,6 +68,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [notice, setNotice] = useState('')
   const [assistant, setAssistant] = useState(false)
   const [reviewTarget, setReviewTarget] = useState<{ runId: string }>()
+  const [candidate, setCandidate] = useState<{ key: number; sample: SimulationExample }>()
   const [lab, setLab] = useState(false)
   const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
@@ -284,6 +286,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             title="仿真预检"
             aria-pressed={lab}
             onClick={() => {
+              setCandidate(undefined)
               setLab(!lab)
               setSide('none')
               setTrail([])
@@ -347,6 +350,19 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           store={store}
           open={assistant}
           reviewTarget={reviewTarget}
+          previewCase={(sample) => {
+            if (
+              lab &&
+              !window.confirm('切换用例会关闭本轮面板，尚未运行的自定义输入将丢失。继续吗？')
+            )
+              return
+            setCandidate({ key: (candidate?.key ?? 0) + 1, sample })
+            setLab(true)
+            setTrail([])
+            setSide('none')
+            setAssistant(false)
+            requestAnimationFrame(() => void flow.fitView(fitOptions))
+          }}
           close={() => {
             setAssistant(false)
             setSide('none')
@@ -368,6 +384,8 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
       </div>
       {lab && (
         <SimulationLab
+          key={candidate?.key ?? 0}
+          candidate={candidate?.sample}
           workflowId={saved.id}
           definition={doc.definition}
           invalid={issues.length > 0}
