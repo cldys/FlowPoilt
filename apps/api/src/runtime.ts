@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common'
 import {
   manualInput,
+  publishedInput,
+  type PublishedEvent,
   eventInput,
   inventoryInput,
   customerInput,
@@ -53,6 +55,12 @@ export class RuntimeController {
     if (!result) throw new ConflictException('执行状态已变化')
     return result
   }
+  @Post('published-events')
+  published(@Actor() user: Session, @Body() body: unknown) {
+    const parsed = publishedInput.safeParse(body)
+    if (!parsed.success) throw new BadRequestException('发布事件不接收指定修订或故障设置')
+    return this.start(user, parsed.data)
+  }
   @Post('events')
   events(@Actor() user: Session, @Body() body: unknown) {
     const parsed = eventInput.safeParse(body)
@@ -65,7 +73,7 @@ export class RuntimeController {
     if (!parsed.success) throw new BadRequestException('请检查手动触发参数')
     return this.start(user, parsed.data)
   }
-  private async start(user: Session, event: RuntimeEvent) {
+  private async start(user: Session, event: RuntimeEvent | PublishedEvent) {
     try {
       const run = await startExecution(await this.services.connect(), user.profile.id, event)
       if (!run) throw new NotFoundException()

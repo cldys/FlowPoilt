@@ -14,6 +14,8 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import {
+  releaseInput,
+  restoreInput,
   draftCreate,
   draftUpdate,
   workflowDocument,
@@ -101,6 +103,97 @@ export class WorkflowController {
     )
     if (!row) throw new NotFoundException()
     return row
+  }
+
+  @Get(':id/releases')
+  async history(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
+    const db = await this.services.connect()
+    const rows = await db.query(
+      `SELECT l.revision,v.title,l.published_at AS "publishedAt",
+      w.published_revision=l.revision AS current,a.id AS "approvalId",p.display_name AS publisher,r.display_name AS reviewer
+      FROM workflows w LEFT JOIN releases l ON l.workflow_id=w.id
+      LEFT JOIN workflow_versions v ON v.workflow_id=l.workflow_id AND v.revision=l.revision
+      LEFT JOIN approvals a ON a.workflow_id=l.workflow_id AND a.revision=l.revision
+      LEFT JOIN users p ON p.id=l.publisher_id LEFT JOIN users r ON r.id=a.reviewer_id
+      WHERE w.id=$1 AND w.owner_id=$2 ORDER BY l.revision DESC`,
+      [id, user.profile.id],
+    )
+    if (!rows.length) throw new NotFoundException()
+    return rows[0].revision ? rows : []
+  }
+
+  @Post(':id/releases')
+  async publish(
+    @Actor() user: Session,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = releaseInput.safeParse(body)
+    if (!parsed.success) throw new BadRequestException('请指定修订和审批申请')
+    const { revision, approvalId } = parsed.data
+    const owner = user.profile.id
+    const db = await this.services.connect()
+    return db.transaction(async (tx) => {
+      const [w] = await tx.query(
+        'SELECT published_revision FROM workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+        [id, owner],
+      )
+      if (!w) throw new NotFoundException()
+      if (w.published_revision >= revision)
+        throw new ConflictException('发布指针已变化，回退请恢复新草稿')
+      const [release] = await tx.query(
+        `INSERT INTO releases(workflow_id,revision,publisher_id)
+        SELECT workflow_id,revision,submitter_id FROM approvals
+        WHERE workflow_id=$1 AND revision=$2 AND id=$3 AND status='APPROVED' AND submitter_id=$4
+        RETURNING revision,published_at AS "publishedAt"`,
+        [id, revision, approvalId, owner],
+      )
+      if (!release) throw new ConflictException('该修订尚未通过指定审批')
+      await tx.query('UPDATE workflows SET published_revision=$2 WHERE id=$1', [id, revision])
+      await tx.query(
+        "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'workflow.published','approval',$2)",
+        [owner, approvalId],
+      )
+      return release
+    })
+  }
+
+  @Post(':id/restore')
+  async restore(
+    @Actor() user: Session,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = restoreInput.safeParse(body)
+    if (!parsed.success) throw new BadRequestException('请选择已发布修订和当前草稿版本')
+    const { revision, baseRevision } = parsed.data
+    const owner = user.profile.id
+    const db = await this.services.connect()
+    return db.transaction(async (tx) => {
+      const [w] = await tx.query(
+        'SELECT revision FROM workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+        [id, owner],
+      )
+      if (!w) throw new NotFoundException()
+      if (baseRevision !== w.revision) throw new ConflictException('草稿已修改，请刷新')
+      const [snapshot] = await tx.query(
+        `SELECT title,brief,${documentColumns},a.id
+        FROM releases l JOIN workflow_versions v USING(workflow_id,revision)
+        JOIN approvals a USING(workflow_id,revision) WHERE l.workflow_id=$1 AND l.revision=$2`,
+        [id, revision],
+      )
+      if (!snapshot) throw new NotFoundException()
+      const [[row]] = await tx.query(
+        `UPDATE workflows SET title=$2,brief=$3,revision=revision+1,updated_at=now()
+        WHERE id=$1 RETURNING ${columns}`,
+        [id, snapshot.title, snapshot.brief],
+      )
+      await tx.query(
+        "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'workflow.restored','approval',$2)",
+        [owner, snapshot.id],
+      )
+      return appendVersion(tx, row, snapshot.document)
+    })
   }
 
   @Post(':id/validate')

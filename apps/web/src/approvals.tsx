@@ -3,6 +3,7 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { CheckCircle2, Clock3, FileCheck2, RefreshCw, Undo2 } from 'lucide-react'
 import {
   approvalSummary,
+  releaseSchema,
   approvalDetail,
   approverSchema,
   detailSchema,
@@ -61,7 +62,115 @@ function Roles() {
     </details>
   )
 }
-function Snapshot({ id, who, refresh }: { id: string; who: Profile; refresh: () => void }) {
+function Releases({
+  a,
+  user,
+  refresh,
+  base,
+}: {
+  a: Approval
+  user: string
+  refresh: () => void
+  base?: number
+}) {
+  const path = '/workflows/' + a.workflowId
+  const history = useQuery({
+    queryKey: ['releases', user, a.workflowId],
+    queryFn: async () => releaseSchema.array().parse(await api(path + '/releases')),
+    gcTime: 0,
+  })
+  const change = useMutation({
+    mutationFn: (source?: number) =>
+      source
+        ? api(path + '/restore', { revision: source, baseRevision: base })
+        : api(path + '/releases', { revision: a.revision, approvalId: a.id }),
+    onSuccess: () => {
+      void history.refetch()
+      void queryClient.invalidateQueries({ queryKey: ['drafts', user] })
+      refresh()
+    },
+  })
+  const active = history.data?.find((r) => r.current)
+  if (history.isError) return <p role="alert">读取发布历史失败</p>
+  if (!history.data) return null
+  return (
+    <section className="releaseBox">
+      <div className="reviewHeading">
+        <strong>{active ? '当前生效 · 修订 ' + active.revision : '尚未发布'}</strong>
+        {a.status === 'APPROVED' && a.revision > (active?.revision ?? 0) && (
+          <button
+            className="primary"
+            disabled={change.isPending}
+            onClick={() => change.mutate(undefined)}
+          >
+            发布修订 {a.revision}
+          </button>
+        )}
+      </div>
+      <p>仅供演示。发布只切换新事件入口，已有任务继续使用原版本。</p>
+      {history.data.length > 0 && (
+        <details>
+          <summary>发布历史 · {history.data.length}</summary>
+          {history.data.map((r) => (
+            <div className="releaseRow" key={r.revision}>
+              <div>
+                <b>
+                  修订 {r.revision} · {r.title}
+                </b>
+                <p>
+                  {r.reviewer} 审批 · {r.publisher} 发布 · {stamp(r.publishedAt)}
+                </p>
+              </div>
+              {base && (
+                <button
+                  className="reviewLink"
+                  disabled={change.isPending}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        '将修订 ' +
+                          r.revision +
+                          ' 复制为新草稿？当前修订 ' +
+                          base +
+                          ' 将保留在历史中，重新审批发布后才会生效。',
+                      )
+                    )
+                      change.mutate(r.revision)
+                  }}
+                >
+                  恢复修订 {r.revision}
+                </button>
+              )}
+            </div>
+          ))}
+        </details>
+      )}
+      {!base && (
+        <button
+          className="reviewLink"
+          onClick={() => (location.hash = '/approvals/' + a.workflowId)}
+        >
+          管理草稿与版本
+        </button>
+      )}
+      {change.isSuccess && change.variables && (
+        <p role="status">已恢复为草稿修订 {change.data.revision}，请重新提交审批。</p>
+      )}
+      {change.isError && <p role="alert">{errorText(change.error)}</p>}
+    </section>
+  )
+}
+function Snapshot({
+  id,
+  who,
+  refresh,
+  base,
+}: {
+  id: string
+  who: Profile
+  refresh: () => void
+  base?: number
+}) {
   const [comment, setComment] = useState('')
   const detail = useQuery({
     queryKey: ['approval', who.id, id],
@@ -102,6 +211,7 @@ function Snapshot({ id, who, refresh }: { id: string; who: Profile; refresh: () 
         )}
         {a.comment && <blockquote>{a.comment}</blockquote>}
       </div>
+      {mine && <Releases a={a} user={who.id} refresh={refresh} base={base} />}
       <p className="reportLine">
         {a.report
           ? a.report.name + ' · ' + a.report.total + ' 笔断言，' + a.report.failed + ' 笔不符'
@@ -209,6 +319,7 @@ export default function Approvals({ who, workflow }: { who: Profile; workflow?: 
     void list.refetch()
     if (workflow) void draft.refetch()
     void queryClient.invalidateQueries({ queryKey: ['approval', who.id] })
+    void queryClient.invalidateQueries({ queryKey: ['releases', who.id] })
     void queryClient.invalidateQueries({ queryKey: ['activity', who.id] })
   }
   const submit = useMutation({
@@ -310,7 +421,13 @@ export default function Approvals({ who, workflow }: { who: Profile; workflow?: 
             {!rows.length && <p className="empty">暂无申请</p>}
           </section>
           {chosen ? (
-            <Snapshot key={chosen.id} id={chosen.id} who={who} refresh={refresh} />
+            <Snapshot
+              key={chosen.id}
+              id={chosen.id}
+              who={who}
+              refresh={refresh}
+              base={current?.revision}
+            />
           ) : (
             <div className="list empty">
               <FileCheck2 size={26} />

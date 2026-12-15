@@ -2,6 +2,17 @@ import { z } from 'zod'
 import { workflowDocument } from './workflow/schema'
 
 const revision = z.int().positive().max(2147483647)
+export const releaseInput = z.strictObject({ revision, approvalId: z.uuid() })
+export const restoreInput = z.strictObject({ revision, baseRevision: revision })
+export const releaseSchema = z.object({
+  revision,
+  title: z.string(),
+  approvalId: z.uuid(),
+  publisher: z.string(),
+  reviewer: z.string(),
+  publishedAt: z.iso.datetime(),
+  current: z.boolean(),
+})
 export const submissionInput = z.strictObject({ revision })
 export const decisionInput = z.discriminatedUnion('decision', [
   z.strictObject({

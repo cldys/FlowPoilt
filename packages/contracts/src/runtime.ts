@@ -16,6 +16,18 @@ export const eventInput = z.discriminatedUnion('type', [
   z.strictObject({ ...base, type: z.literal('order.paid'), ...order }),
 ])
 export const manualInput = z.strictObject({ ...base, type: z.literal('manual') })
+const publishedBase = {
+  workflowId: base.workflowId,
+  eventId: key,
+  userId: key,
+  occurredAt: base.occurredAt,
+}
+export const publishedInput = z.discriminatedUnion('type', [
+  z.strictObject({ ...publishedBase, type: z.literal('user.registered') }),
+  z.strictObject({ ...publishedBase, type: z.literal('order.paid'), ...order }),
+  z.strictObject({ ...publishedBase, type: z.literal('manual') }),
+])
+export type PublishedEvent = z.infer<typeof publishedInput>
 export type RuntimeEvent = z.infer<typeof eventInput> | z.infer<typeof manualInput>
 export const inventoryInput = z.strictObject({
   workflowId: z.uuid(),

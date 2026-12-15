@@ -1,5 +1,5 @@
 import type { DataSource, EntityManager } from 'typeorm'
-import type { RuntimeEvent, DemoOrder } from '@flowpilot/contracts'
+import type { RuntimeEvent, PublishedEvent, DemoOrder } from '@flowpilot/contracts'
 import { compileWorkflow } from '@flowpilot/workflow-engine'
 
 export class RuntimeInputError extends Error {}
@@ -14,9 +14,30 @@ export async function recordOrder(tx: EntityManager, owner: string, o: DemoOrder
   if (!rows.length) throw new RuntimeInputError('订单内容冲突或模拟用户不存在')
 }
 
-export async function startExecution(db: DataSource, owner: string, event: RuntimeEvent) {
+export async function startExecution(
+  db: DataSource,
+  owner: string,
+  input: RuntimeEvent | PublishedEvent,
+) {
   return db.transaction(async (tx) => {
-    const { workflowId, revision, userId, eventId } = event
+    const { workflowId, userId, eventId } = input
+    const published = !('revision' in input)
+    let revision: number
+    if (published) {
+      // Lock against publication until this instance and its initial outbox entry commit.
+      const [pointer] = await tx.query(
+        'SELECT published_revision FROM workflows WHERE owner_id=$1 AND id=$2 FOR SHARE',
+        [owner, workflowId],
+      )
+      if (!pointer) return null
+      if (!pointer.published_revision) throw new RuntimeInputError('该活动尚未发布')
+      const [prior] = await tx.query(
+        'SELECT published_revision FROM executions WHERE workflow_id=$1 AND event_id=$2',
+        [workflowId, eventId],
+      )
+      revision = prior?.published_revision ?? pointer.published_revision
+    } else revision = input.revision
+    const event: RuntimeEvent = { ...input, revision }
     const [snapshot] = await tx.query(
       `SELECT v.definition FROM workflow_versions v JOIN workflows w ON w.id=v.workflow_id
    WHERE w.owner_id=$1 AND w.id=$2 AND v.revision=$3`,
@@ -34,12 +55,22 @@ export async function startExecution(db: DataSource, owner: string, event: Runti
     )
     if (!customer) throw new RuntimeInputError('模拟用户不存在')
     const [run] = await tx.query(
-      `INSERT INTO executions(owner_id,workflow_id,revision,event_id,event,user_id,node_id)
-   VALUES($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO executions(owner_id,workflow_id,revision,event_id,event,user_id,node_id,published_revision)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8)
    ON CONFLICT(workflow_id,event_id) DO UPDATE SET received=executions.received+1
-    WHERE (executions.event-'revision')=(excluded.event-'revision')
+    WHERE (executions.published_revision IS NULL)=(excluded.published_revision IS NULL)
+      AND (executions.event-'revision')=(excluded.event-'revision')
    RETURNING id,status,revision,received`,
-      [owner, workflowId, revision, eventId, event, userId, graph.entry],
+      [
+        owner,
+        workflowId,
+        revision,
+        eventId,
+        event,
+        userId,
+        graph.entry,
+        published ? revision : null,
+      ],
     )
     if (!run) throw new RuntimeInputError('该事件编号已用于其他内容')
     if (run.received === 1) {
@@ -55,8 +86,8 @@ export async function startExecution(db: DataSource, owner: string, event: Runti
         [run.id, { revision, eventId, userId, nodeId: graph.entry }],
       )
       await tx.query(
-        "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'execution.started','execution',$2)",
-        [owner, run.id],
+        "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,$3,'execution',$2)",
+        [owner, run.id, published ? 'execution.published' : 'execution.started'],
       )
     }
     return {

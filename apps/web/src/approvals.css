@@ -97,6 +97,28 @@
 .snapshot {
   padding: 25px;
 }
+.releaseBox {
+  padding: 16px 0;
+  margin-bottom: 16px;
+  border-block: 1px solid var(--line);
+}
+.releaseBox p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 7px;
+}
+.releaseBox .reviewLink {
+  margin-top: 8px;
+  white-space: nowrap;
+}
+.releaseRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 12px 0;
+}
 .reviewHeading {
   color: var(--accent);
   font-weight: 600;

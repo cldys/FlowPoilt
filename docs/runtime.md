@@ -10,12 +10,12 @@
 
 ## 隔离测试事件与账本
 
-运行 `pnpm db:migrate`，新库再运行 `pnpm db:seed`。每个本地账号独立拥有 U01 非会员及 U02 至 U05 四名对应等级的会员。运营员只能对自己的流程和演示用户操作。本阶段使用保存的修订作为不可变测试快照，真实营销渠道和发布入口保持关闭。
+运行 `pnpm db:migrate`，新库再运行 `pnpm db:seed`。每个本地账号独立拥有 U01 非会员及 U02 至 U05 四名对应等级的会员。运营员只能对自己的流程和演示用户操作。测试使用已保存的修订。另有[审批与演示发布](approval-release.md)入口，真实营销渠道保持关闭。
 
 - `POST /api/events` 使用 workflowId、revision、userId、eventId 和 type。user.registered 对应注册，order.paid 还需 orderId、paidAmountFen。可传带时区的 occurredAt。手动流程用 `POST /api/executions` 和 manual 类型。同活动同事件号只关联一次执行，重复请求返回已有编号。事件内容冲突、订单金额冲突或无效图拒绝入库。
 - `GET /api/demo` 读取个人客户与活动库存。可用 `PUT /api/demo/customers` 设置 userId、name、isMember、level 和可选 lastLogin。用 `POST /api/demo/orders` 记录 userId、orderId、paidAmountFen，供等待中订单查询。用 `PUT /api/demo/inventory` 设置 workflowId、template、remaining。
 - 每个活动的每种券模板默认 10 张。券模板标识同一活动的权益规则，跨修订生效。按日限领使用事件的上海自然日，按订单限领在非支付触发中用事件编号。库存与成功流水一起提交。短信和积分仅写演示账本。未配置模型时使用标明来源的预置文案与分类。消费频率使用已查询的近 90 天笔数，其余分类默认首个候选。配置模型后由 [AI 节点](copilot.md) 校验返回值，失败最多重试两次。
-- 启动执行后，单步认领按执行版本锁定，仅处理已到期步骤。测试用 `tests/runtime.integration.mjs` 验证 B01 至 B08、R01 至 R03 的数据规则。B07、B08 在隔离修订上验证，正式发布由阶段 06 负责。
+- 启动执行后，单步认领按执行版本锁定，仅处理已到期步骤。测试用 `tests/runtime.integration.mjs` 验证 B01 至 B08、R01 至 R03 的数据规则。B07、B08 在隔离修订上验证。阶段 06 另用已发布版本核对 B08。
 
 迁移会新增模拟业务与执行表。回退前停事件入口和消费者，备份相关表和幂等键。保留数据库里的历史，先回退应用。在可丢弃的隔离库才直接撤销迁移。
 

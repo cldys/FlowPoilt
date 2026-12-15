@@ -20,7 +20,7 @@ const { ApprovalController } = require('./dist/approvals')
 const { WorkflowController, ActivityController } = require('./dist/workflows')
 const { SimulationsController } = require('./dist/simulations')
 export { contracts, database }
-export async function lab(t) {
+export async function lab(t, { clock } = {}) {
   // Use only a disposable loopback PostgreSQL instance, no application environment file.
   const port = Number(process.env.FLOWPILOT_LAB_PORT)
   assert.ok(
@@ -35,8 +35,19 @@ export async function lab(t) {
   } finally {
     await root.destroy()
   }
-  const db = await database.createDatabase({ ...cfg, DB_NAME: name }).initialize()
+  const db = database.createDatabase({ ...cfg, DB_NAME: name })
+  // Optional database clock for isolated scheduling tests. No process or host time changes.
+  if (clock) db.options.extra.options = '-c search_path=public,pg_catalog'
+  await db.initialize()
   t.after(() => db.destroy())
+  if (clock) {
+    await db.query('CREATE TABLE lab_clock(instant timestamptz NOT NULL)')
+    await db.query('INSERT INTO lab_clock VALUES($1)', [clock])
+    await db.query(
+      'CREATE FUNCTION public.now() RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT instant FROM public.lab_clock $$',
+    )
+    assert.equal((await db.query('SELECT now() AS ts'))[0].ts.getTime(), Date.parse(clock))
+  }
   await db.runMigrations()
   const actors = {}
   for (const key of ['operator', 'other', 'admin', 'reviewb', 'reviewc']) {

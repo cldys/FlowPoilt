@@ -48,6 +48,11 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
   await button(page, '刷新').click()
   await page.getByText(reject.comment, { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: /发布/ }).count(), 0)
+  assert.equal(
+    (await http(path + '/releases', { revision: 1, approvalId: first.id })).status,
+    409,
+  )
+  assert.deepEqual(await api(path + '/releases'), [])
   await assert.rejects(
     db.query("UPDATE workflow_versions SET title='改写' WHERE workflow_id=$1", [old.id]),
     /immutable/,
