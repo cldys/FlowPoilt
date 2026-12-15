@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { WorkspaceAccess1797292800000 } from './migrations/1797292800000-workspace-access'
 import { DataSource } from 'typeorm'
 import type { Config } from '@flowpilot/config'
 
@@ -12,8 +13,12 @@ export function createDatabase(config: Config) {
     database: config.DB_NAME,
     synchronize: false,
     migrationsRun: false,
+    migrations: [WorkspaceAccess1797292800000],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },
     logging: false,
   })
 }
+
+export { hashPassword, matchesPassword } from './password'
+export { seedDemo } from './seed'
