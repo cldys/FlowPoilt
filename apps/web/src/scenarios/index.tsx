@@ -100,6 +100,13 @@ function Home({ user }: Who) {
       }),
     onSuccess: (s) => go(s.id),
   })
+  const reset = useMutation({
+    mutationFn: (sessions: SceneProgress[]) =>
+      api(root + '/reset-mine', { key: crypto.randomUUID(), confirm: true, sessions }),
+    onSuccess: async () => {
+      await query.refetch()
+    },
+  })
   if (query.isError) return <Failure reload={query.refetch} />
   if (!query.data) return <p role="status">正在准备场景…</p>
   const { cards, mine } = query.data
@@ -108,6 +115,7 @@ function Home({ user }: Who) {
     if (s) go(s.id)
     else start.mutate(c)
   }
+  const busy = start.isPending || reset.isPending
   const focus = cards.find((c) => c.code === 'S05')!
   return (
     <>
@@ -122,8 +130,8 @@ function Home({ user }: Who) {
             <br />
             再用同一批订单验证修复结果。
           </p>
-          <button className="primary" disabled={start.isPending} onClick={() => enter(focus)}>
-            {mine.some((s) => s.code === 'S05') ? '继续 AI 纠错' : '体验 AI 纠错'}
+          <button className="primary" disabled={busy} onClick={() => enter(focus)}>
+            {mine.some((s) => s.code === 'S05' && s.runId) ? '继续 AI 纠错' : '体验 AI 纠错'}
             <ArrowRight size={17} />
           </button>
         </div>
@@ -155,11 +163,35 @@ function Home({ user }: Who) {
         <h2>
           全部场景 <small>06</small>
         </h2>
+        {!!mine.length && (
+          <Reset
+            all
+            names={mine.map(
+              (m) => m.code + ' · ' + cards.find((c) => c.code === m.code)!.title,
+            )}
+            busy={reset.isPending || start.isPending}
+            confirm={() => reset.mutate(mine)}
+          />
+        )}
         <span>
           <ShieldCheck size={16} />
           {user ? user.displayName : '访客'} · 独立沙箱 · 闲置 24 小时后过期
         </span>
       </div>
+      {reset.isError && (
+        <Failure
+          error={reset.error}
+          reload={() => {
+            reset.reset()
+            void query.refetch()
+          }}
+        />
+      )}
+      {reset.isSuccess && (
+        <p className="scNotice" role="status">
+          已重置 {reset.data.reset} 个场景，其他数据保持不变。
+        </p>
+      )}
       {start.isError && <Failure reload={() => start.reset()} />}
       <div className="scCards">
         {cards.map((c) => {
@@ -168,7 +200,7 @@ function Home({ user }: Who) {
             <button
               className="scTile"
               key={c.code}
-              disabled={start.isPending}
+              disabled={busy}
               onClick={() => enter(c)}
               style={{ '--tone': styles[c.code][1] } as CSSProperties}
             >
@@ -181,7 +213,7 @@ function Home({ user }: Who) {
               <span className="scFoot">
                 {c.data}
                 <b>
-                  {saved ? '继续' : '开始'}
+                  {saved?.runId ? '继续' : '开始'}
                   <ArrowRight size={14} />
                 </b>
               </span>

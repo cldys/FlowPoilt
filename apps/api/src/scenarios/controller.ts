@@ -23,6 +23,7 @@ import {
   scenarioCode,
   rewardEdit,
   resetScene,
+  resetMine,
 } from '@flowpilot/contracts'
 import { sceneActive } from '@flowpilot/database'
 import { SessionGuard } from '../auth'
@@ -124,6 +125,39 @@ export class ScenariosController {
     return locked(await this.services.connect(), owner, async (tx) =>
       view(tx, await own(tx, owner, id)),
     )
+  }
+  @Post('scenario-sessions/reset-mine')
+  async resetAll(@Owner() owner: string, @Body() input: unknown) {
+    const parsed = resetMine.safeParse(input)
+    if (!parsed.success) throw new BadRequestException()
+    const { key, sessions } = parsed.data
+    return locked(await this.services.connect(), owner, async (tx) => {
+      const signature = 'batch' + JSON.stringify(sessions)
+      const [previous] = await tx.query(
+        `SELECT signature FROM scenario_receipts r JOIN scenario_sessions s ON s.id=r.scene_id WHERE s.owner=$1 AND r.key=$2 AND r.scene_id=$3`,
+        [owner, key, sessions[0]!.id],
+      )
+      if (previous?.signature === signature) return { reset: sessions.length }
+      const rows = await tx.query(
+        `SELECT ${identity} FROM scenario_sessions WHERE owner=$1 AND ${sceneActive} ORDER BY code FOR UPDATE`,
+        [owner],
+      )
+      if (
+        previous ||
+        rows.length !== sessions.length ||
+        sessions.some((item, i) =>
+          Object.entries(item).some(([key, value]) => rows[i][key] !== value),
+        )
+      )
+        throw new ConflictException()
+      for (const { id } of sessions) await restore(tx, await own(tx, owner, id))
+      await tx.query('INSERT INTO scenario_receipts(scene_id,key,signature) VALUES($1,$2,$3)', [
+        sessions[0]!.id,
+        key,
+        signature,
+      ])
+      return { reset: sessions.length }
+    })
   }
   @Post('scenario-sessions/:id/reset')
   async reset(

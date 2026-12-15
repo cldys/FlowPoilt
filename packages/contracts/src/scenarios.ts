@@ -80,3 +80,12 @@ export const rewardEdit = sceneWrite.extend({
 })
 export type RewardDecision = z.infer<typeof rewardEdit>['decision']
 export const resetScene = sceneWrite.extend({ confirm: z.literal(true) })
+
+export const resetMine = z.strictObject({
+  key: z.uuid(),
+  confirm: z.literal(true),
+  sessions: z
+    .array(sceneWrite.omit({ key: true }).extend({ id: z.uuid(), code: scenarioCode }))
+    .min(1)
+    .max(6),
+})

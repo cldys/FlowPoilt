@@ -482,3 +482,10 @@
 .scDialog .primary {
   background: #ba4147;
 }
+.scNotice {
+  margin: 0 0 15px;
+  color: #10765c;
+}
+.scHeading .scReset {
+  order: 2;
+}
