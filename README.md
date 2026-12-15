@@ -163,7 +163,7 @@ flowchart TB
 
 ## 5. OpenSpec 交付路线
 
-采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 至 04 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)、[持久化运行时](openspec/specs/workflow-runtime/spec.md)和[仿真与逐单预检](openspec/specs/simulation-lab/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
+采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 至 04 和阶段 06 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)、[持久化运行时](openspec/specs/workflow-runtime/spec.md)、[仿真与逐单预检](openspec/specs/simulation-lab/spec.md)和[审批与发布](openspec/specs/campaign-release/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
 
 | 阶段 | 交付结果 | 依赖 | OpenSpec 提案 | 实现清单 | 通过条件 |
 |---|---|---|---|---|---|
@@ -172,7 +172,7 @@ flowchart TB
 | 03 | 持久化执行与模拟服务 | 02 | [add-workflow-runtime](openspec/changes/archive/2026-12-15-add-workflow-runtime/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-add-workflow-runtime/tasks.md) | 重复投递、并发发券、超时重试与重启恢复 |
 | 04 | 仿真与逐单预检 | 03 | [add-simulation-lab](openspec/changes/archive/2026-12-15-add-simulation-lab/proposal.md) | [4 项](openspec/changes/archive/2026-12-15-add-simulation-lab/tasks.md) | 五笔订单先检出两处偏差，改对后全部符合预期 |
 | 05 | AI 助手、运行节点与知识库 | 02、04 | [add-ai-copilot](openspec/changes/add-ai-copilot/proposal.md) | [5 项](openspec/changes/add-ai-copilot/tasks.md) | 生成、预览、撤销、引用溯源和无效输出保护 |
-| 06 | 审批发布与版本管理 | 01、03 | [add-approval-release](openspec/changes/add-approval-release/proposal.md) | [4 项](openspec/changes/add-approval-release/tasks.md) | 禁止自审，老实例不切换版本，审批只对快照生效 |
+| 06 | 审批发布与版本管理 | 01、03 | [add-approval-release](openspec/changes/archive/2026-12-15-add-approval-release/proposal.md) | [4 项](openspec/changes/archive/2026-12-15-add-approval-release/tasks.md) | 禁止自审，老实例不切换版本，审批只对快照生效 |
 | 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/add-scenario-center/proposal.md) | [8 项](openspec/changes/add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
 | 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
 
