@@ -1,7 +1,34 @@
 import assert from 'node:assert/strict'
+import { scoreReview } from './score.mjs'
 import test from 'node:test'
 import { lab, contracts as c } from './fixture.mjs'
 
+test('预审评测区分解析率、业务命中、误报和漏报', async (t) => {
+  const { gateway } = await lab(t)
+  const replies = [
+    [{ nodeId: 'coupon', field: 'limit' }],
+    [{ nodeId: 'condition', field: 'operator' }],
+    [],
+    null,
+  ]
+  const server = await gateway((body, frame) => {
+    const findings = replies.shift()
+    frame({
+      choices: [
+        {
+          delta: { content: findings ? JSON.stringify({ findings }) : '{' },
+          finish_reason: 'stop',
+        },
+      ],
+    })
+  })
+  const result = await scoreReview(server)
+  assert.equal(result.parseRate, 0.75)
+  assert.equal(result.accuracy, 0.25)
+  assert.equal(result.falsePositives, 1)
+  assert.equal(result.falseNegatives, 3)
+  assert.ok(result.cases.every((x) => x.call.promptVersion === 'review-v1'))
+})
 function broken() {
   const d = c.template('reward')
   d.definition.nodes.find((n) => n.type === 'condition').config.when.rules[1].operator = 'gt'
