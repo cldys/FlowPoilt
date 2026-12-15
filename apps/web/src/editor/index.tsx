@@ -2,7 +2,17 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore } from 'zustand'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ListChecks, Save, PanelLeft, PanelRight } from 'lucide-react'
+import {
+  ArrowLeft,
+  ListChecks,
+  Save,
+  PanelLeft,
+  PanelRight,
+  Undo2,
+  Redo2,
+  Network,
+} from 'lucide-react'
+import { arrange } from './layout'
 import {
   detailSchema,
   type DraftDetail,
@@ -42,7 +52,7 @@ export default function Editor({ id, user }: { id: string; user: string }) {
 }
 function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [store] = useState(() => storeFor(original))
-  const { doc, saved, selected, select, edit } = useStore(store)
+  const { doc, saved, selected, select, edit, undo, redo, past, future } = useStore(store)
   const flow = useReactFlow()
   const [side, setSide] = useState<'palette' | 'inspector' | 'none'>('none')
   const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
@@ -51,6 +61,21 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const node = doc.definition.nodes.find((n) => n.id === selected)
   const dirty = doc !== saved.document
   const path = '/workflows/' + saved.id
+  const layout = useMutation({
+    mutationFn: (source: WorkflowDocument) => arrange(source.definition),
+    onSuccess: (positions, source) => {
+      if (store.getState().doc !== source) {
+        setNotice('画布已修改，请重新布局')
+        return
+      }
+      edit((d) => {
+        d.layout = positions
+      })
+      requestAnimationFrame(() => void flow.fitView(fitOptions))
+      setNotice('已自动布局')
+    },
+    onError: () => setNotice('布局失败，原位置已保留'),
+  })
   const openNode = (id?: string) => {
     select(id)
     setReport(undefined)
@@ -135,7 +160,13 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
         submit()
         return
       }
-      if ((e.target as HTMLElement).closest('input,textarea,select,button,dialog')) return
+      if ((e.target as HTMLElement).closest('input,textarea,select,dialog')) return
+      if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+        e.preventDefault()
+        if (e.shiftKey || e.key.toLowerCase() === 'y') redo()
+        else undo()
+        return
+      }
       if (node && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault()
         removeSelected()
@@ -157,6 +188,31 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           </span>
         </div>
         <div className="studioTools">
+          <button
+            aria-label="撤销"
+            title="撤销 (⌘/Ctrl Z)"
+            onClick={undo}
+            disabled={!past.length}
+          >
+            <Undo2 size={17} />
+          </button>
+          <button
+            aria-label="重做"
+            title="重做 (⌘/Ctrl Shift Z)"
+            onClick={redo}
+            disabled={!future.length}
+          >
+            <Redo2 size={17} />
+          </button>
+          <button
+            aria-label="自动布局"
+            title="自动布局"
+            onClick={() => layout.mutate(doc)}
+            disabled={!doc.definition.nodes.length || layout.isPending}
+          >
+            <Network size={16} />
+            <span>{layout.isPending ? '布局中' : '自动布局'}</span>
+          </button>
           <button
             disabled={validate.isPending}
             onClick={() => {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Search,
   Trash2,
@@ -307,14 +307,23 @@ export function Inspector({
 }) {
   const graph = doc.definition
   const { edit } = store.getState()
+  const group = useRef<symbol | undefined>(undefined)
   const patch = (fields: Record<string, unknown>) =>
     edit((d) => {
       const n = d.definition.nodes.find((x) => x.id === node?.id)
       if (n) Object.assign(n.config, fields)
-    })
+    }, group.current)
   const meta = node && registry[node.type]
   return (
-    <aside className="inspector">
+    <aside
+      className="inspector"
+      onFocus={(e) => {
+        group.current = e.target.matches('input,textarea') ? Symbol() : undefined
+      }}
+      onBlur={() => {
+        group.current = undefined
+      }}
+    >
       <div className="panelTitle">
         <h2>{showIssues ? '校验报告' : node ? '节点属性' : '流程概览'}</h2>
         {node && !showIssues && (

@@ -14,27 +14,71 @@ import {
 
 export type Point = { x: number; y: number }
 export type Edit = (doc: WorkflowDocument) => void
+type Snapshot = { doc: WorkflowDocument; selected?: string }
+const snapshot = ({ doc, selected }: Snapshot) => ({ doc, selected })
 export function storeFor(original: DraftDetail) {
   return createStore<{
     saved: DraftDetail
     doc: WorkflowDocument
     selected?: string
     select: (id?: string) => void
-    edit: (command: Edit) => void
+    past: Snapshot[]
+    future: Snapshot[]
+    group?: symbol
+    undo: () => void
+    redo: () => void
+    edit: (command: Edit, group?: symbol) => void
     savedAs: (saved: DraftDetail, source: WorkflowDocument) => void
   }>((set) => ({
     saved: original,
+    past: [],
+    future: [],
     doc: original.document,
     selected: original.document.definition.nodes.find((n) => n.type === 'condition')?.id,
     select: (selected) => set({ selected }),
-    edit: (command) =>
+    undo: () =>
+      set((s) => {
+        const previous = s.past.at(-1)
+        return previous
+          ? {
+              ...previous,
+              past: s.past.slice(0, -1),
+              future: [snapshot(s), ...s.future],
+              group: undefined,
+            }
+          : s
+      }),
+    redo: () =>
+      set((s) => {
+        const next = s.future[0]
+        return next
+          ? {
+              ...next,
+              past: [...s.past, snapshot(s)],
+              future: s.future.slice(1),
+              group: undefined,
+            }
+          : s
+      }),
+    edit: (command, group) =>
       set((state) => {
         const doc = structuredClone(state.doc)
         command(doc)
-        return { doc }
+        if (JSON.stringify(doc) === JSON.stringify(state.doc)) return state
+        const merge = group !== undefined && group === state.group
+        return {
+          doc,
+          group,
+          past: merge ? state.past : [...state.past.slice(-49), snapshot(state)],
+          future: [],
+        }
       }),
     savedAs: (saved, source) =>
-      set((state) => ({ saved, doc: state.doc === source ? saved.document : state.doc })),
+      set((state) => ({
+        saved,
+        group: undefined,
+        doc: state.doc === source ? saved.document : state.doc,
+      })),
   }))
 }
 export type EditorStore = ReturnType<typeof storeFor>

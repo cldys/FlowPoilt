@@ -535,6 +535,9 @@
   }
 }
 @media (max-width: 600px) {
+  .studioTools button > span {
+    display: none;
+  }
   .studioHeader {
     flex-wrap: wrap;
   }

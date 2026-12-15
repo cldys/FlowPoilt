@@ -124,3 +124,62 @@ test('从空白逐步连接新人转化两条分支，校验字段、重开及�
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   })
 })
+
+test('E05 移动、连续改面额、删除可逐步还原，自动布局只记一步', async (t) => {
+  await editorTest(t, async ({ p, click, card, detail }) => {
+    await click('新建草稿')
+    await p.locator('#title').fill('撤销与重做')
+    await click('保存草稿')
+    await click('编排流程')
+    for (const n of ['订单支付成功', '条件判断', '发放优惠券', '流程结束']) await click(n)
+    await card('condition').click()
+    await p.getByLabel('条件变量').selectOption('paid.paidAmountFen')
+    await p.getByLabel('比较方式').selectOption('gte')
+    await p.getByLabel('判断值').fill('abc')
+    await p.locator('.problem').filter({ hasText: '不符合要求' }).waitFor()
+    await p.getByLabel('判断值').fill('100')
+    await click('流程结束')
+    let revision = 1
+    async function saved() {
+      await click('保存')
+      await p.getByText('修订 ' + ++revision + ' · 已保存').waitFor()
+      const { definition, layout } = (await detail()).document
+      return { definition, layout }
+    }
+    const original = await saved()
+    const box = await card('condition').boundingBox()
+    await p.mouse.move(box.x + 50, box.y + 20)
+    await p.mouse.down()
+    await p.mouse.move(box.x + 160, box.y + 30, { steps: 12 })
+    await p.mouse.up()
+    const moved = await saved()
+    assert.notDeepEqual(moved.layout.condition, original.layout.condition)
+    await card('coupon').click()
+    const amount = p.getByLabel('券面额（元）')
+    await amount.fill('')
+    await amount.pressSequentially('12.34')
+    const changed = await saved()
+    assert.equal(changed.definition.nodes.find((n) => n.id === 'coupon').config.amountFen, 1234)
+    await click('删除节点')
+    const removed = await saved()
+    assert.equal(removed.definition.edges.length, 2)
+    for (const expected of [changed, moved, original]) {
+      await click('撤销')
+      assert.deepEqual(await saved(), expected)
+    }
+    for (const expected of [moved, changed, removed]) {
+      await click('重做')
+      assert.deepEqual(await saved(), expected)
+    }
+    await click('撤销')
+    await click('自动布局')
+    await p.getByText('已自动布局').waitFor()
+    const arranged = await saved()
+    assert.deepEqual(arranged.definition, changed.definition)
+    assert.notDeepEqual(arranged.layout, changed.layout)
+    await p.keyboard.press('Control+z')
+    assert.deepEqual(await saved(), changed)
+    await p.keyboard.press('Control+Shift+z')
+    assert.deepEqual(await saved(), arranged)
+  })
+})
