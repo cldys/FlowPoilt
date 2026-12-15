@@ -4,6 +4,7 @@ import { AuthController, SessionGuard } from './auth'
 import { WorkflowController, ActivityController } from './workflows'
 import { Services } from './services'
 import { RuntimeController } from './runtime'
+import { RecordsController } from './records'
 
 @Controller()
 class HealthController {
@@ -24,6 +25,7 @@ class HealthController {
     WorkflowController,
     ActivityController,
     RuntimeController,
+    RecordsController,
   ],
   providers: [Services, SessionGuard],
 })

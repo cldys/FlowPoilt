@@ -29,3 +29,74 @@ export const customerInput = z.strictObject({
   level: z.int().min(0).max(100),
   lastLogin: z.iso.datetime({ offset: true }).optional(),
 })
+
+export const executionStatus = z.enum([
+  'READY',
+  'WAITING',
+  'RETRYING',
+  'FAILED',
+  'CANCELLED',
+  'SUCCEEDED',
+])
+export const executionSummary = z.object({
+  id: z.uuid(),
+  workflowId: z.uuid(),
+  title: z.string(),
+  revision: z.int(),
+  eventId: key,
+  userId: key,
+  status: executionStatus,
+  nodeId: z.string().nullable(),
+  reason: z.string().nullable(),
+  received: z.int(),
+  version: z.int(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  availableAt: z.iso.datetime().nullable(),
+})
+export const executionDetail = executionSummary.extend({
+  event: z.union([eventInput, manualInput]),
+  events: z.array(
+    z.object({
+      seq: z.int(),
+      kind: z.string(),
+      payload: z.record(z.string(), z.unknown()),
+      createdAt: z.iso.datetime(),
+    }),
+  ),
+  steps: z.array(
+    z.object({
+      seq: z.int(),
+      nodeId: z.string(),
+      nodeType: z.string(),
+      attempt: z.int(),
+      status: z.string(),
+      input: z.record(z.string(), z.unknown()),
+      output: z.record(z.string(), z.unknown()).nullable(),
+      port: z.string().nullable(),
+      nextNode: z.string().nullable(),
+      actionKey: z.string().nullable(),
+      error: z.string().nullable(),
+      startedAt: z.iso.datetime(),
+      finishedAt: z.iso.datetime(),
+    }),
+  ),
+  actions: z.array(
+    z.object({
+      nodeId: z.string(),
+      kind: z.enum(['points', 'coupon', 'sms']),
+      amount: z.int().nullable(),
+      message: z.string().nullable(),
+      template: z.string().nullable(),
+      outcome: z.string(),
+      actionKey: z.string(),
+      createdAt: z.iso.datetime(),
+    }),
+  ),
+})
+export type ExecutionSummary = z.infer<typeof executionSummary>
+export type ExecutionDetail = z.infer<typeof executionDetail>
+export const demoSchema = z.object({
+  customers: z.array(customerInput.extend({ points: z.number() })),
+  inventory: z.array(inventoryInput),
+})

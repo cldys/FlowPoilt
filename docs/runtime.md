@@ -34,3 +34,9 @@
 - `POST /api/executions/{id}/cancel` 取消未完成执行，保留已生效权益并关闭待投递步骤。
 - `POST /api/executions/{id}/resume` 只接受失败实例，清除此实例的模拟故障并从失败节点重新调度。操作会递增版本并记录审计，旧任务无法推进新步骤。
 - `tests/recovery.integration.mjs` 启动独立 Worker 进程，等待 20 秒期间停止并在到期后重启，对比未支付、已支付和已取消三条路径。另测首次超时、响应丢失及失败恢复。
+
+## 执行记录与事件流
+
+`GET /api/executions` 返回本人最近 100 个测试执行，标题及修订来自固定快照。`GET /api/executions/{id}` 在同一数据库快照内读取该实例的事件、节点尝试和动作流水。读取历史不调用节点服务。
+
+`GET /api/executions/{id}/events?after=2` 通过 SSE 发送序号大于 2 的事件。起点默认为 -1，自动重连时 Last-Event-ID 优先。每批重新检查账号、角色和会话。complete 表示到达终态，revoked 表示权限失效。客户端断线不影响服务端执行。
