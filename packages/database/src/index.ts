@@ -1,4 +1,6 @@
 import 'reflect-metadata'
+import { Scenes1797292813000 } from './migrations/1797292813000-scenes'
+export * from './scenes'
 import { Retrieval1797292812000 } from './migrations/1797292812000-retrieval'
 export * from './dashscope'
 import { Releases1797292811000 } from './migrations/1797292811000-releases'
@@ -42,6 +44,7 @@ export function createDatabase(config: Config) {
       Approvals1797292810000,
       Releases1797292811000,
       Retrieval1797292812000,
+      Scenes1797292813000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

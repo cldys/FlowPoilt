@@ -8,7 +8,12 @@ export async function isolatedDb(t) {
     root.NODE_ENV === 'production' ||
     root.DB_HOST !== '127.0.0.1' ||
     root.DB_NAME !== 'flowpilot' ||
-    root.DB_PORT !== 15437
+    (root.DB_PORT !== 15437 &&
+      !(
+        root.NODE_ENV === 'test' &&
+        root.DB_PORT === Number(process.env.FLOWPILOT_LAB_PORT) &&
+        root.DB_USER === 'postgres'
+      ))
   )
     throw Error('只允许在本地 FlowPilot 容器中建立测试库')
   const name = 'flowpilot_test_' + randomBytes(8).toString('hex')

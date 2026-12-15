@@ -27,6 +27,7 @@ test('实际浏览器验证编辑、冲突、个人记录和不同账号的工�
           await click('登录')
         }
         await page.goto(url)
+        await click('登录工作台')
         await click('已下单')
         await visible('已下单用户会获得 100 积分。')
         await login('operator-a')

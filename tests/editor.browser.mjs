@@ -19,7 +19,7 @@ async function editorTest(t, run) {
         ctx.setDefaultTimeout(5500)
         ctx.on('page', (p) => p.on('pageerror', (e) => errors.push(e.message)))
         const p = await ctx.newPage()
-        await p.goto(new URL('/', base).href)
+        await p.goto(new URL('/#/login', base).href)
         await p.locator('#email').fill('operator-a@flowpilot.test')
         await p.locator('#password').fill(cfg.DEMO_PASSWORD)
         await p.getByRole('button', { name: '登录', exact: true }).click()

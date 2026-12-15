@@ -1,0 +1,133 @@
+import {
+  Body,
+  BadRequestException,
+  CanActivate,
+  ConflictException,
+  Controller,
+  createParamDecorator,
+  ExecutionContext,
+  Get,
+  Injectable,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common'
+import { JwtService } from '@nestjs/jwt'
+import { randomUUID } from 'node:crypto'
+import type { Request, Response } from 'express'
+import { beginScene, runScene, scenarioCode } from '@flowpilot/contracts'
+import { sceneActive } from '@flowpilot/database'
+import { SessionGuard } from '../auth'
+import { Services } from '../services'
+import { catalogue, seedFor } from './catalog'
+import { identity, locked, own, view, mutate } from './store'
+import { execute } from './run'
+const policy = { issuer: 'flowpilot-api', audience: 'scenario-guest' } as const
+const Owner = createParamDecorator(
+  (_, ctx: ExecutionContext) => ctx.switchToHttp().getRequest().sceneOwner,
+)
+@Injectable()
+export class ScenarioGuard implements CanActivate {
+  constructor(
+    private services: Services,
+    private jwt: JwtService,
+    private sessions: SessionGuard,
+  ) {}
+  async canActivate(ctx: ExecutionContext) {
+    const req = ctx.switchToHttp().getRequest<Request & { sceneOwner: string }>()
+    const user = await this.sessions.optional(req)
+    if (user) {
+      req.sceneOwner = 'user/' + user.profile.id
+      return true
+    }
+    const cookie = req.headers.cookie
+      ?.split(';')
+      .map((s) => s.trim())
+      .find((s) => s.startsWith('fp_guest='))
+      ?.slice(9)
+    const secret = this.services.config.JWT_SECRET
+    const claims = cookie
+      ? await this.jwt
+          .verifyAsync<{ sub: string }>(cookie, { ...policy, secret, algorithms: ['HS256'] })
+          .catch(() => null)
+      : null
+    const sub = claims?.sub || randomUUID()
+    if (!claims) {
+      const token = await this.jwt.signAsync(
+        { sub },
+        { ...policy, secret, algorithm: 'HS256', expiresIn: '7d' },
+      )
+      ctx
+        .switchToHttp()
+        .getResponse<Response>()
+        .cookie('fp_guest', token, {
+          path: '/api',
+          httpOnly: true,
+          sameSite: 'strict',
+          secure: this.services.config.NODE_ENV === 'production',
+          maxAge: 604800000,
+        })
+    }
+    req.sceneOwner = 'guest/' + sub
+    return true
+  }
+}
+@Controller()
+@UseGuards(ScenarioGuard)
+export class ScenariosController {
+  constructor(private services: Services) {}
+  @Get('scenarios')
+  list() {
+    return catalogue
+  }
+  @Get('scenario-sessions')
+  async mine(@Owner() owner: string) {
+    const db = await this.services.connect()
+    return db.query(
+      `SELECT ${identity} FROM scenario_sessions WHERE owner=$1 AND ${sceneActive} ORDER BY code`,
+      [owner],
+    )
+  }
+  @Post('scenarios/:code/sessions')
+  async start(@Owner() owner: string, @Param('code') name: string, @Body() input: unknown) {
+    const code = scenarioCode.safeParse(name),
+      body = beginScene.safeParse(input)
+    if (!code.success || !body.success) throw new BadRequestException()
+    const seed = seedFor(code.data)
+    if (seed.card.version !== body.data.version) throw new ConflictException()
+    return locked(await this.services.connect(), owner, async (tx) => {
+      await tx.query(
+        `DELETE FROM scenario_sessions WHERE owner=$1 AND code=$2 AND NOT (${sceneActive})`,
+        [owner, code.data],
+      )
+      await tx.query(
+        'INSERT INTO scenario_sessions(owner,code,seed,draft) VALUES ($1,$2,$3,$4) ON CONFLICT(owner,code) DO NOTHING',
+        [owner, code.data, seed, seed.original],
+      )
+      const [row] = await tx.query(
+        'SELECT id FROM scenario_sessions WHERE owner=$1 AND code=$2',
+        [owner, code.data],
+      )
+      return view(tx, await own(tx, owner, row.id))
+    })
+  }
+  @Get('scenario-sessions/:id')
+  async read(@Owner() owner: string, @Param('id', ParseUUIDPipe) id: string) {
+    return locked(await this.services.connect(), owner, async (tx) =>
+      view(tx, await own(tx, owner, id)),
+    )
+  }
+  @Post('scenario-sessions/:id/runs')
+  async run(
+    @Owner() owner: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: unknown,
+  ) {
+    const data = runScene.safeParse(input)
+    if (!data.success) throw new BadRequestException()
+    return mutate(await this.services.connect(), owner, id, data.data, 'run', (tx, s) =>
+      execute(tx, s, data.data.command),
+    )
+  }
+}

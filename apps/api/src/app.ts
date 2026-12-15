@@ -8,6 +8,7 @@ import { RuntimeController } from './runtime'
 import { RecordsController } from './records'
 import { KnowledgeController } from './knowledge'
 import { CopilotController } from './copilot'
+import { ScenariosController, ScenarioGuard } from './scenarios/controller'
 import { SimulationsController } from './simulations'
 
 @Controller()
@@ -32,9 +33,10 @@ class HealthController {
     RuntimeController,
     RecordsController,
     SimulationsController,
+    ScenariosController,
     CopilotController,
     KnowledgeController,
   ],
-  providers: [Services, SessionGuard],
+  providers: [Services, SessionGuard, ScenarioGuard],
 })
 export class AppModule {}

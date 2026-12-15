@@ -33,6 +33,7 @@ import { Brand } from './brand'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
+const Scenarios = lazy(() => import('./scenarios'))
 const Editor = lazy(() => import('./editor'))
 const Approvals = lazy(() => import('./approvals'))
 const Runs = lazy(() => import('./runs'))
@@ -469,6 +470,12 @@ export function Workspace({
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
   }, [route, id])
+  if (route.startsWith('#/scenarios'))
+    return (
+      <Suspense fallback={<main className="loading">正在打开场景中心…</main>}>
+        <Scenarios route={route} user={who} />
+      </Suspense>
+    )
   if (canEdit && id)
     return (
       <Suspense fallback={<main className="loading">正在打开编辑器…</main>}>
@@ -480,6 +487,7 @@ export function Workspace({
       <header className="top">
         <Brand />
         <nav>
+          <button onClick={() => (location.hash = '/scenarios')}>测试场景中心</button>
           {canEdit && (
             <button aria-pressed={tab === 'drafts'} onClick={() => (location.hash = '')}>
               工作台
@@ -516,7 +524,7 @@ export function Workspace({
         <button
           className="exit"
           onClick={() => {
-            location.hash = ''
+            location.hash = '/login'
             onExit()
           }}
           disabled={exiting}

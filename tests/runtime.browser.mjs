@@ -30,7 +30,7 @@ test('X01 真实浏览器等待中断网，恢复后补齐不重复的轨迹，�
         p.on('pageerror', (e) => errors.push(e.message))
         const click = (name) => p.getByRole('button', { name, exact: true }).click()
         const status = (label) => p.locator('.runBadge').filter({ hasText: label }).waitFor()
-        await p.goto(new URL('/', base).href)
+        await p.goto(new URL('/#/login', base).href)
         await p.locator('#email').fill('operator-a@flowpilot.test')
         await p.locator('#password').fill(cfg.DEMO_PASSWORD)
         await click('登录')

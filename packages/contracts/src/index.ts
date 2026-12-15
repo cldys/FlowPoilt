@@ -5,6 +5,7 @@ export * from './workflow/validate'
 export * from './workflow/templates'
 export * from './runtime'
 export * from './simulation'
+export * from './scenarios'
 export * from './copilot'
 export * from './approval'
 
