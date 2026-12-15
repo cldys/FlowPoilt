@@ -27,7 +27,7 @@ pnpm dev
 
 **完整产品目标**　运营人员输入一段营销规则，得到可编辑的流程。发布前，系统用模拟用户和订单实际运行流程，按人、按单核对奖励，指出偏差发生在哪个节点。运营人员修正并复测后，由另一人审批指定版本。访客可以直接从**测试场景中心**体验整个过程中的关键环节。
 
-[测试场景中心设计](openspec/changes/add-scenario-center/design.md)　[76 条验收用例](docs/acceptance.md)　[五笔订单数据](fixtures/five-orders.json)　[AI 开发与提交规范](AGENTS.md)
+[测试场景中心设计](openspec/changes/archive/2026-12-15-add-scenario-center/design.md)　[76 条验收用例](docs/acceptance.md)　[五笔订单数据](fixtures/five-orders.json)　[AI 开发与提交规范](AGENTS.md)
 
 ## 1. 最值得演示的三分钟
 
@@ -163,7 +163,7 @@ flowchart TB
 
 ## 5. OpenSpec 交付路线
 
-采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 至 06 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)、[持久化运行时](openspec/specs/workflow-runtime/spec.md)、[仿真与逐单预检](openspec/specs/simulation-lab/spec.md)、[编排助手与知识库](openspec/specs/marketing-copilot/spec.md)和[审批与发布](openspec/specs/campaign-release/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
+采用 `spec-driven`。每项变更都包含 proposal、design、specs 和 tasks。共 8 项变更、41 项任务。阶段 01 至 07 已完成，生效要求见[工作区与权限](openspec/specs/workspace-access/spec.md)、[流程编辑器](openspec/specs/workflow-editor/spec.md)、[持久化运行时](openspec/specs/workflow-runtime/spec.md)、[仿真与逐单预检](openspec/specs/simulation-lab/spec.md)、[编排助手与知识库](openspec/specs/marketing-copilot/spec.md)、[审批与发布](openspec/specs/campaign-release/spec.md)和[测试场景中心](openspec/specs/scenario-center/spec.md)。编号表示建议推进顺序，依赖列决定哪些工作能够独立开展。
 
 | 阶段 | 交付结果 | 依赖 | OpenSpec 提案 | 实现清单 | 通过条件 |
 |---|---|---|---|---|---|
@@ -173,10 +173,10 @@ flowchart TB
 | 04 | 仿真与逐单预检 | 03 | [add-simulation-lab](openspec/changes/archive/2026-12-15-add-simulation-lab/proposal.md) | [4 项](openspec/changes/archive/2026-12-15-add-simulation-lab/tasks.md) | 五笔订单先检出两处偏差，改对后全部符合预期 |
 | 05 | AI 助手、运行节点与知识库 | 02、04 | [add-ai-copilot](openspec/changes/archive/2026-12-15-add-ai-copilot/proposal.md) | [5 项](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md) | 生成、预览、撤销、引用溯源和无效输出保护 |
 | 06 | 审批发布与版本管理 | 01、03 | [add-approval-release](openspec/changes/archive/2026-12-15-add-approval-release/proposal.md) | [4 项](openspec/changes/archive/2026-12-15-add-approval-release/tasks.md) | 禁止自审，老实例不切换版本，审批只对快照生效 |
-| 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/add-scenario-center/proposal.md) | [8 项](openspec/changes/add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
+| 07 | 测试场景中心 | 04、05 | [add-scenario-center](openspec/changes/archive/2026-12-15-add-scenario-center/proposal.md) | [8 项](openspec/changes/archive/2026-12-15-add-scenario-center/tasks.md) | 六个场景都可从头复现，跨访客隔离，重置不串数据 |
 | 08 | 部署与作品验收 | 06、07 | [prepare-portfolio-delivery](openspec/changes/prepare-portfolio-delivery/proposal.md) | [5 项](openspec/changes/prepare-portfolio-delivery/tasks.md) | 从空环境部署，完成回归和演示材料 |
 
-**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 已通过[真实模型三轮评测与用量对账](docs/model-evaluation.md)，[五项任务已归档](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 把操作路径包装成六个可直接体验的入口。阶段 08 完成候选版本验收。
+**当前可演示版本**支持手工或借助 Copilot 定位和修复错单。阶段 05 已通过[真实模型三轮评测与用量对账](docs/model-evaluation.md)，[五项任务已归档](openspec/changes/archive/2026-12-15-add-ai-copilot/tasks.md)。阶段 06 已支持审批发布、版本恢复和逐单回放。阶段 07 已开放[六个独立测试场景](docs/scenarios.md)，支持访客体验、逐项核对、重置与历史回放。阶段 08 的部署与作品验收尚未开始。
 
 可以借鉴既有 workflow-system 的登录、条件更新和审批事务实践。角色授权、对象归属与流程版本绑定需要单独实现。本仓库没有直接修改既有系统。
 
@@ -198,7 +198,8 @@ Refs: add-scenario-center
 
 ```sh
 openspec list
-openspec status --change add-scenario-center
+openspec list --specs
+openspec show scenario-center --type spec
 openspec validate --all --strict --no-interactive
 git log --oneline
 ```
