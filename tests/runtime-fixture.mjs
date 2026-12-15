@@ -47,3 +47,16 @@ export async function fixture({ login, request, db }) {
   }
   return { api, draft, start, token, run, drain, until }
 }
+
+export async function consumers({ db, cfg }, count = 1) {
+  const { runtimeQueue } = await import('../apps/worker/dist/runtime.js')
+  const errors = []
+  const workers = Array.from({ length: count }, () =>
+    runtimeQueue(db, cfg, (e) => errors.push(e)),
+  )
+  await Promise.all(workers.map((w) => w.ready()))
+  return async () => {
+    await Promise.all(workers.map((w) => w.close()))
+    assert.deepEqual(errors, [])
+  }
+}

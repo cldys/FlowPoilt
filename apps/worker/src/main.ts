@@ -5,6 +5,7 @@ import Redis from 'ioredis'
 import { Worker } from 'bullmq'
 import { heartbeatKey, readConfig, redisOptions } from '@flowpilot/config'
 import { createDatabase } from '@flowpilot/database'
+import { runtimeQueue } from './runtime'
 
 @Injectable()
 class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
@@ -28,6 +29,8 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
   private timer?: NodeJS.Timeout
   private online = false
   private stopped = false
+  private runtime?: ReturnType<typeof runtimeQueue>
+  private lastError = 0
 
   async onModuleInit() {
     this.redis.on('error', () => {})
@@ -42,8 +45,24 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
   private async pulse() {
     try {
       if (!this.db.isInitialized) await this.db.initialize()
-      await this.db.query('SELECT 1')
-      if (this.worker.isRunning() && !this.stopped) {
+      const [schema] = await this.db.query(
+        "SELECT to_regclass('public.execution_outbox') AS outbox",
+      )
+      if (!this.runtime && schema.outbox && !this.stopped) {
+        this.runtime = runtimeQueue(this.db, this.config, (error) => {
+          if (Date.now() - this.lastError > 10000)
+            this.logger.error('执行队列异常 · ' + error.name)
+          this.lastError = Date.now()
+          this.setOnline(false)
+        })
+        await this.runtime.ready()
+      }
+      if (
+        this.runtime &&
+        this.worker.isRunning() &&
+        !this.stopped &&
+        Date.now() - this.lastError > 3000
+      ) {
         await this.redis.set(heartbeatKey(this.config), '1', 'EX', 10)
         this.setOnline(true)
       }
@@ -55,6 +74,7 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
   async onApplicationShutdown() {
     this.stopped = true
     clearTimeout(this.timer)
+    await this.runtime?.close()
     await this.worker.close()
     this.redis.disconnect()
     if (this.db.isInitialized) await this.db.destroy()
