@@ -1,11 +1,12 @@
 import { Injectable, OnApplicationShutdown } from '@nestjs/common'
 import Redis from 'ioredis'
 import { readConfig, heartbeatKey, redisOptions } from '@flowpilot/config'
-import { createDatabase } from '@flowpilot/database'
+import { localGateway, createDatabase } from '@flowpilot/database'
 import type { Health } from '@flowpilot/contracts'
 
 @Injectable()
 export class Services implements OnApplicationShutdown {
+  readonly gateway = localGateway()
   readonly config = readConfig()
   readonly db = createDatabase(this.config)
   readonly cache = new Redis({

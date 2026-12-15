@@ -1,0 +1,82 @@
+.editor .copilot,
+.editor[data-side='inspector'] .inspector.copilot {
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 14px;
+  overflow: hidden;
+}
+.copilot .panelTitle {
+  flex: none;
+  color: var(--accent);
+}
+.copilot .panelTitle h2 {
+  flex: 1;
+}
+.aiLog {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  min-height: 0;
+}
+.aiLog h3 {
+  font-size: 15px;
+  margin: 10px 0 4px;
+}
+.aiLog p {
+  margin: 4px 0 10px;
+  white-space: pre-wrap;
+}
+.aiLog > p,
+.aiLog details {
+  font-size: 12px;
+  color: var(--muted);
+}
+.aiLog summary {
+  cursor: pointer;
+}
+.aiLog .aiQuestion {
+  margin: 16px 0 12px 18px;
+  padding: 9px 12px;
+  background: #f1effe;
+  border-radius: 12px 12px 2px;
+}
+.aiHint {
+  color: var(--accent);
+  background: #f5f4ff;
+  padding: 7px 10px;
+  border-radius: 8px;
+  margin: 4px 3px;
+}
+.aiWarning {
+  color: #ae4914;
+}
+.copilot form {
+  padding-top: 10px;
+  border-top: 1px solid var(--stroke);
+}
+.copilot form > div,
+.copilot form button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.copilot form select {
+  width: auto;
+  max-width: 60%;
+}
+.copilot form button {
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.studioTools button[aria-pressed='true'] {
+  background: #f0edff;
+  color: var(--accent);
+}
+@media (max-width: 960px) {
+  .editor:not([data-side='inspector']) .copilot {
+    display: none;
+  }
+}

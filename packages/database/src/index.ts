@@ -1,4 +1,6 @@
 import 'reflect-metadata'
+import { Copilot1797292807000 } from './migrations/1797292807000-copilot'
+export * from './model'
 import { WorkspaceAccess1797292800000 } from './migrations/1797292800000-workspace-access'
 import { PrivateWorkflows1797292801000 } from './migrations/1797292801000-private-workflows'
 import { WorkflowVersions1797292802000 } from './migrations/1797292802000-workflow-versions'
@@ -27,6 +29,7 @@ export function createDatabase(config: Config) {
       RuntimeOutbox1797292804000,
       SimulationRuns1797292805000,
       SimulationChecks1797292806000,
+      Copilot1797292807000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

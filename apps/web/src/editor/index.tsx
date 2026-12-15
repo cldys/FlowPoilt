@@ -13,6 +13,7 @@ import {
   Network,
   Play,
   FlaskConical,
+  Sparkles,
 } from 'lucide-react'
 import { arrange } from './layout'
 import { Transfer, Dialog } from './transfer'
@@ -27,6 +28,7 @@ import {
 } from '@flowpilot/contracts'
 import { api, ApiError, queryClient } from '../api'
 import { Canvas, fitOptions } from './canvas'
+import { Copilot } from './copilot'
 import { SimulationLab } from './simulation'
 import { Palette, Inspector } from './panels'
 import { append, remove, problems, storeFor, type Point } from './model'
@@ -63,6 +65,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [side, setSide] = useState<'palette' | 'inspector' | 'none'>('none')
   const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
   const [notice, setNotice] = useState('')
+  const [assistant, setAssistant] = useState(false)
   const [lab, setLab] = useState(false)
   const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
@@ -85,6 +88,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
     onError: () => setNotice('布局失败，原位置已保留'),
   })
   const openNode = (id?: string) => {
+    setAssistant(false)
     select(id)
     setReport(undefined)
     setSide(id ? 'inspector' : 'none')
@@ -112,6 +116,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
       return { source, issues: result.issues }
     },
     onSuccess: (result) => {
+      setAssistant(false)
       setReport(result)
       setSide('inspector')
     },
@@ -262,6 +267,18 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             校验{issues.length > 0 && <i>{issues.length}</i>}
           </button>
           <button
+            aria-label="Copilot"
+            title="Copilot"
+            aria-pressed={assistant}
+            onClick={() => {
+              setAssistant(!assistant)
+              setSide(assistant ? 'none' : 'inspector')
+            }}
+          >
+            <Sparkles size={16} />
+            <span>Copilot</span>
+          </button>
+          <button
             aria-label="仿真预检"
             title="仿真预检"
             aria-pressed={lab}
@@ -307,7 +324,12 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             <PanelLeft size={15} />
             节点库
           </button>
-          <button onClick={() => setSide('inspector')}>
+          <button
+            onClick={() => {
+              setAssistant(false)
+              setSide('inspector')
+            }}
+          >
             <PanelRight size={15} />
             属性
           </button>
@@ -320,17 +342,27 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           add={add}
           trail={lab ? trail : undefined}
         />
-        <Inspector
+        <Copilot
           store={store}
-          doc={doc}
-          node={node}
-          issues={report?.source === doc ? report.issues : issues}
-          showIssues={report?.source === doc}
-          focus={focus}
-          onDelete={removeSelected}
-          close={() => setSide('none')}
-          brief={saved.brief}
+          open={assistant}
+          close={() => {
+            setAssistant(false)
+            setSide('none')
+          }}
         />
+        {!assistant && (
+          <Inspector
+            store={store}
+            doc={doc}
+            node={node}
+            issues={report?.source === doc ? report.issues : issues}
+            showIssues={report?.source === doc}
+            focus={focus}
+            onDelete={removeSelected}
+            close={() => setSide('none')}
+            brief={saved.brief}
+          />
+        )}
       </div>
       {lab && (
         <SimulationLab

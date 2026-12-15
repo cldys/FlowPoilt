@@ -1,0 +1,141 @@
+import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { resolve } from 'node:path'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import database from '../../packages/database/dist/index.js'
+import contracts from '../../packages/contracts/dist/index.js'
+const require = createRequire(new URL('../../apps/api/package.json', import.meta.url))
+const { Module } = require('@nestjs/common')
+const { NestFactory } = require('@nestjs/core')
+const { JwtModule } = require('@nestjs/jwt')
+const { SessionGuard } = require('./dist/auth')
+const { Services } = require('./dist/services')
+const { CopilotController } = require('./dist/copilot')
+const { WorkflowController } = require('./dist/workflows')
+const { SimulationsController } = require('./dist/simulations')
+export { contracts, database }
+export async function lab(t) {
+  // Use only a disposable loopback PostgreSQL instance, no application environment file.
+  const port = Number(process.env.FLOWPILOT_LAB_PORT)
+  assert.ok(
+    Number.isInteger(port) && port > 0 && port <= 65535,
+    '请指定临时库端口 FLOWPILOT_LAB_PORT',
+  )
+  const cfg = { DB_HOST: '127.0.0.1', DB_PORT: port, DB_USER: 'postgres', DB_NAME: 'postgres' }
+  const root = await database.createDatabase(cfg).initialize()
+  const name = 'lab_' + randomUUID().replaceAll('-', '')
+  try {
+    await root.query('CREATE DATABASE ' + name)
+  } finally {
+    await root.destroy()
+  }
+  const db = await database.createDatabase({ ...cfg, DB_NAME: name }).initialize()
+  t.after(() => db.destroy())
+  await db.runMigrations()
+  const actors = {}
+  for (const key of ['operator', 'other', 'admin']) {
+    const [{ id }] = await db.query(
+      "INSERT INTO users(email,display_name,password_hash,active) VALUES($1,$2,'',false) RETURNING id",
+      [key + '@example.invalid', key],
+    )
+    actors[key] = {
+      id,
+      email: key + '@example.invalid',
+      displayName: key,
+      roles: [key],
+      permissions: ['workflow:manage-own', ...(key === 'admin' ? ['admin:manage'] : [])],
+    }
+  }
+  const services = { connect: async () => db }
+  // Replace identity resolution in this isolated test module only. No login endpoint or user sessions.
+  const guard = SessionGuard.prototype.canActivate
+  SessionGuard.prototype.canActivate = function (ctx) {
+    const req = ctx.switchToHttp().getRequest()
+    const profile = actors[req.headers['x-lab-actor'] ?? 'operator']
+    req.auth = { profile }
+    return !!profile
+  }
+  t.after(() => {
+    SessionGuard.prototype.canActivate = guard
+  })
+  class Lab {}
+  Module({
+    imports: [JwtModule.register({})],
+    controllers: [WorkflowController, SimulationsController, CopilotController],
+    providers: [{ provide: Services, useValue: services }, SessionGuard],
+  })(Lab)
+  const app = await NestFactory.create(Lab, { logger: false, abortOnError: false })
+  app.setGlobalPrefix('api')
+  app.useBodyParser('json', { limit: '2mb' })
+  app.use('/api/me', (req, res) => res.json(actors.operator))
+  app.useStaticAssets(resolve('apps/web/dist'))
+  await app.listen(0, '127.0.0.1')
+  t.after(() => app.close())
+  const url = await app.getUrl()
+  const http = (path, body, actor = 'operator', method = body ? 'POST' : 'GET') =>
+    fetch(url + '/api/' + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Lab-Actor': actor,
+        'X-FlowPilot': 'web',
+      },
+      body: body && JSON.stringify(body),
+    })
+  async function api(...args) {
+    const res = await http(...args)
+    assert.ok(res.ok, args[0] + ' ' + res.status)
+    return res.json()
+  }
+  const draft = (document = contracts.template('reward'), brief = '') =>
+    api('workflows', { title: '满额礼', document, brief })
+  async function ask(session, input, actor) {
+    const res = await http('ai/sessions/' + session.id + '/messages', input, actor)
+    assert.equal(res.status, 200)
+    return (await res.text())
+      .trim()
+      .split('\n\n')
+      .map((x) => JSON.parse(x.slice(6)))
+  }
+  async function browser(id) {
+    const instance = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+    t.after(() => instance.close())
+    const page = await instance.newPage({ viewport: { width: 1440, height: 900 } })
+    page.setDefaultTimeout(5000)
+    await page.route('**/*', (route) =>
+      route
+        .request()
+        .url()
+        .startsWith(url + '/')
+        ? route.continue()
+        : route.abort(),
+    )
+    await page.goto(url + '/#/workflows/' + id)
+    await page.getByRole('button', { name: 'Copilot' }).click()
+    return page
+  }
+  async function gateway(reply) {
+    const server = createServer(async (req, res) => {
+      let body = ''
+      for await (const buf of req) body += buf
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const frame = (data) => res.write('data: ' + JSON.stringify(data) + '\n\n')
+      await reply(JSON.parse(body), frame, res, req.headers['x-request-id'])
+      if (!res.writableEnded) res.end('data: [DONE]\n\n')
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    t.after(() => {
+      server.closeAllConnections()
+      server.close()
+    })
+    services.gateway = { port: server.address().port, model: 'lab-fixed' }
+    return services.gateway
+  }
+  return { db, actors, http, api, draft, ask, browser, gateway }
+}
+export async function send(page, text) {
+  await page.getByLabel('给助手的指令').fill(text)
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+}

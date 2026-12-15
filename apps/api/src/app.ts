@@ -5,6 +5,7 @@ import { WorkflowController, ActivityController } from './workflows'
 import { Services } from './services'
 import { RuntimeController } from './runtime'
 import { RecordsController } from './records'
+import { CopilotController } from './copilot'
 import { SimulationsController } from './simulations'
 
 @Controller()
@@ -28,6 +29,7 @@ class HealthController {
     RuntimeController,
     RecordsController,
     SimulationsController,
+    CopilotController,
   ],
   providers: [Services, SessionGuard],
 })
