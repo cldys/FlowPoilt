@@ -55,6 +55,8 @@ export type KnowledgeDoc = {
   visibility: 'public' | 'private'
   status: 'pending' | 'ready' | 'failed'
 }
+export const classificationOutput = z.strictObject({ category: z.string().min(1).max(30) })
+export const copyOutput = z.strictObject({ text: z.string().trim().min(1).max(1000) })
 export const reviewResult = z.strictObject({
   findings: z
     .array(

@@ -1,5 +1,7 @@
 import type { DataSource, EntityManager } from 'typeorm'
-import type { WorkflowDefinition, WorkflowNode } from '@flowpilot/contracts'
+import { recordCall, type Gateway } from '../model'
+import { nodeFacts, executeAiNode, frequency, NodeModelError } from './ai'
+import type { AiCall, WorkflowDefinition, WorkflowNode } from '@flowpilot/contracts'
 import {
   compileWorkflow,
   performRequest,
@@ -19,10 +21,27 @@ type Run = Identity & {
   attempt: number
   resumed: boolean
   now: Date
+  modelCall?: AiCall
 }
 class RetryableFailure extends Error {}
-function perform(tx: EntityManager, run: Run, node: WorkflowNode) {
+function perform(
+  tx: EntityManager,
+  run: Run,
+  node: WorkflowNode,
+  variables: Values,
+  gateway?: Gateway,
+) {
+  const facts = nodeFacts(run.definition, run.outputs, variables)
   return performRequest(node, run.event, {
+    ai: gateway
+      ? (n) =>
+          executeAiNode(gateway, n, facts, run.attempt + 1, async (call) => {
+            run.modelCall = call
+            await recordCall(tx, run.owner_id, { executionId: run.id, nodeId: n.id }, call)
+          })
+      : undefined,
+    category: (categories) => frequency(categories, facts.count) ?? categories[0]!,
+    couponIssued: facts.issued,
     now: () => run.now.getTime(),
     query: (n) => queryCustomer(tx, run, n),
     action: async (n) => {
@@ -59,7 +78,11 @@ async function record(tx: EntityManager, run: Run, x: RecordStep) {
   if (output) run.outputs[x.node.id] = output
   const seq = run.version + 1
   const wake = x.wake ?? (x.status === 'READY' ? run.now : null)
-  const input = { config: x.node.config, variables: x.variables }
+  const input = {
+    config: x.node.config,
+    variables: x.variables,
+    ...(run.modelCall ? { modelCall: run.modelCall } : {}),
+  }
   await tx.query(
     `INSERT INTO node_executions(execution_id,version,node_id,node_type,attempt,status,input,output,port,next_node,action_key,error)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
@@ -113,7 +136,12 @@ async function record(tx: EntityManager, run: Run, x: RecordStep) {
 }
 
 // One locked transition per job. Old deliveries cannot consume a later step.
-export async function advanceExecution(db: DataSource, id: string, version: number) {
+export async function advanceExecution(
+  db: DataSource,
+  id: string,
+  version: number,
+  gateway?: Gateway,
+) {
   return db.transaction(async (tx) => {
     const [run]: Run[] = await tx.query(
       `SELECT e.*,v.definition,now() AS now,EXISTS(SELECT 1 FROM execution_events evt WHERE evt.execution_id=e.id AND evt.kind='RESUMED') AS resumed
@@ -134,7 +162,7 @@ export async function advanceExecution(db: DataSource, id: string, version: numb
       input = { node: result.node, variables: result.variables }
       let response: ServiceReply | undefined
       if (result.status === 'request') {
-        response = await perform(tx, run, result.node)
+        response = await perform(tx, run, result.node, result.variables, gateway)
         result = graph.step(nodeId, run.outputs, { nodeId, output: response.output })
       }
       if (result.status === 'request') throw new Error('节点未完成')
@@ -154,8 +182,9 @@ export async function advanceExecution(db: DataSource, id: string, version: numb
         outcome: response?.outcome,
       })
     } catch (error) {
-      if (!(error instanceof EngineError) && !(error instanceof RetryableFailure)) throw error
-      const retry = error instanceof RetryableFailure && run.attempt < 2
+      const canRetry = error instanceof RetryableFailure || error instanceof NodeModelError
+      if (!(error instanceof EngineError) && !canRetry) throw error
+      const retry = canRetry && run.attempt < 2
       await record(tx, run, {
         ...input,
         status: retry ? 'RETRYING' : 'FAILED',

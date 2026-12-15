@@ -8,7 +8,10 @@ export type TriggerEvent = { eventId: string; userId: string } & (
 )
 export type QueryNode = Extract<WorkflowNode, { type: 'orders' | 'user' }>
 export type ActionNode = Extract<WorkflowNode, { type: 'points' | 'sms' | 'coupon' }>
+export type AiNode = Extract<WorkflowNode, { type: 'classify' | 'copy' }>
 export type NodeServices = {
+  ai?: (node: AiNode) => Promise<ServiceReply>
+  couponIssued?: boolean
   now: () => number
   query: (node: QueryNode) => Values | Promise<Values>
   action: (node: ActionNode) => string | Promise<string>
@@ -75,9 +78,10 @@ export async function performRequest(
       return { output: {}, wake: ms > now ? new Date(ms) : undefined }
     }
     case 'copy':
+      if (services.ai) return services.ai(node)
       return {
         output: {
-          text: (node.config.prompt.includes('回访')
+          text: (node.config.prompt.includes('回访') || services.couponIssued === false
             ? '好久不见，欢迎回来看看最近的新动态。'
             : '您有一张优惠券待使用。'
           ).slice(0, node.config.maxLength),
@@ -85,6 +89,7 @@ export async function performRequest(
         outcome: '预置文案',
       }
     case 'classify':
+      if (services.ai) return services.ai(node)
       return {
         output: {
           category: services.category?.(node.config.categories) ?? node.config.categories[0]!,

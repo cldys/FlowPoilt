@@ -45,6 +45,7 @@ export function createDatabase(config: Config) {
 export { hashPassword, matchesPassword } from './password'
 export { seedDemo } from './seed'
 export * from './runtime/advance'
+export * from './runtime/ai'
 export * from './runtime/control'
 export * from './runtime/outbox'
 export * from './runtime/start'

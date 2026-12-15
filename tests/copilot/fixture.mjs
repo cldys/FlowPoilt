@@ -12,6 +12,8 @@ const { NestFactory } = require('@nestjs/core')
 const { JwtModule } = require('@nestjs/jwt')
 const { SessionGuard } = require('./dist/auth')
 const { Services } = require('./dist/services')
+const { RuntimeController } = require('./dist/runtime')
+const { RecordsController } = require('./dist/records')
 const { KnowledgeController } = require('./dist/knowledge')
 const { CopilotController } = require('./dist/copilot')
 const { WorkflowController } = require('./dist/workflows')
@@ -66,6 +68,8 @@ export async function lab(t) {
     imports: [JwtModule.register({})],
     controllers: [
       WorkflowController,
+      RuntimeController,
+      RecordsController,
       SimulationsController,
       CopilotController,
       KnowledgeController,
