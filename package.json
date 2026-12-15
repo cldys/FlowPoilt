@@ -19,7 +19,8 @@
     "db:migrate": "pnpm --filter @flowpilot/database... build && node --env-file=.env packages/database/dist/cli.js migrate",
     "db:seed": "pnpm --filter @flowpilot/database... build && node --env-file=.env packages/database/dist/cli.js seed",
     "db:revert": "pnpm --filter @flowpilot/database... build && node --env-file=.env packages/database/dist/cli.js revert",
-    "test:integration": "pnpm build && node --env-file=.env --test tests/*.integration.mjs"
+    "test:integration": "pnpm build && node --env-file=.env --test tests/*.integration.mjs",
+    "demo:password": "node --env-file=.env scripts/demo-password.mjs"
   },
   "devDependencies": {
     "turbo": "^2.5.0",

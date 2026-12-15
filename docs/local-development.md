@@ -25,3 +25,5 @@ pnpm dev
 本地测试账号后缀统一为 `@flowpilot.test`。运营用 `operator-a` 和 `operator-d`，审批用 `approver-b` 和 `approver-c`，管理员用 `admin`。首次初始化使用本机 .env 中的 DEMO_PASSWORD。重复运行种子只补缺失账号，不会恢复被撤销的权限或更改已有密码。
 
 集成测试在本机 15437 端口的项目容器创建随机命名的临时测试库，测试结束仅移除该临时库。它不会清空正在使用的开发库。迁移回退会删除对应表及其数据。仅对已做备份的本地库使用 `CONFIRM_REVERT=flowpilot pnpm db:revert` 撤回最后一步。需要恢复数据时再导入对应备份。
+
+在项目根目录运行 `pnpm demo:password` 可在本机终端读取初始演示密码。不要把终端输出发到聊天、日志或代码库。登录会话采用 30 分钟 HttpOnly Cookie，退出时服务器同步撤销会话。访问写接口需要 X-FlowPilot 请求头，值为 web。所有 API 由同源页面调用。
