@@ -13,6 +13,7 @@ import {
   Network,
 } from 'lucide-react'
 import { arrange } from './layout'
+import { Transfer } from './transfer'
 import {
   detailSchema,
   type DraftDetail,
@@ -155,6 +156,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   }, [dirty])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector('.editor dialog[open]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         submit()
@@ -213,6 +215,16 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             <Network size={16} />
             <span>{layout.isPending ? '布局中' : '自动布局'}</span>
           </button>
+          <Transfer
+            store={store}
+            invalid={!!invalid.length}
+            notify={setNotice}
+            applied={() =>
+              openNode(
+                store.getState().doc.definition.nodes.find((n) => n.type === 'condition')?.id,
+              )
+            }
+          />
           <button
             disabled={validate.isPending}
             onClick={() => {

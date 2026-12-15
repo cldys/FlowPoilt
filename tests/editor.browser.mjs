@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import contracts from '../packages/contracts/dist/index.js'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -181,5 +183,128 @@ test('E05 移动、连续改面额、删除可逐步还原，自动布局只记�
     assert.deepEqual(await saved(), changed)
     await p.keyboard.press('Control+Shift+z')
     assert.deepEqual(await saved(), arranged)
+  })
+})
+
+test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销', async (t) => {
+  await editorTest(t, async ({ p, click, card, detail }) => {
+    const start = async (title) => {
+      await p.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
+      await p.locator('#title').fill(title)
+      await click('保存并编排')
+      await card('coupon').waitFor()
+    }
+    const back = async () => {
+      await click('返回工作台')
+      await p.locator('.examples').waitFor()
+    }
+    const reopen = async (title) => {
+      await p.locator('.draftRow').filter({ hasText: title }).locator('.editGraph').click()
+      await card('coupon').waitFor()
+    }
+    const amount = async () => {
+      await card('coupon').click()
+      return p.getByLabel('券面额（元）')
+    }
+    await start('独立副本')
+    await (await amount()).fill('35')
+    await click('保存')
+    await p.getByText('修订 2 · 已保存').waitFor()
+    await back()
+    await start('会员满额礼')
+    assert.equal(await (await amount()).inputValue(), '20')
+    await click('自动布局')
+    await p.getByText('已自动布局').waitFor()
+    await click('保存')
+    await p.getByText('修订 2 · 已保存').waitFor()
+    const saved = (await detail()).document
+    await back()
+    await reopen('独立副本')
+    assert.equal(await (await amount()).inputValue(), '35')
+    await back()
+    await reopen('会员满额礼')
+    assert.equal(await p.getByLabel('条件变量').first().inputValue(), 'user.isMember')
+    assert.equal(await p.getByLabel('条件变量').last().inputValue(), 'paid.paidAmountFen')
+    assert.equal(await p.getByLabel('判断值').last().inputValue(), '100')
+    assert.equal(await p.getByLabel('比较方式').last().inputValue(), 'gte')
+    assert.equal(await (await amount()).inputValue(), '20')
+    assert.equal(await p.getByLabel('限领规则').inputValue(), 'campaign')
+    const got = p.waitForEvent('download')
+    await click('导出')
+    const file = await (await got).path()
+    const json = JSON.parse(await readFile(file, 'utf8'))
+    assert.deepEqual(json.definition, saved.definition)
+    assert.deepEqual(json.layout, saved.layout)
+    assert.deepEqual(Object.keys(json).sort(), ['definition', 'layout', 'viewport'])
+    await back()
+    await click('新建草稿')
+    await p.locator('#title').fill('导入测试')
+    await click('保存并编排')
+    const input = p.getByLabel('选择流程文件')
+    const upload = async (file) => {
+      const chooser = p.waitForEvent('filechooser')
+      await click('导入')
+      await (await chooser).setFiles(file)
+    }
+    await upload(file)
+    await p.getByText('预览画布变更').waitFor()
+    assert.equal(await card('coupon').count(), 0)
+    await click('应用到画布')
+    await card('coupon').waitFor()
+    await click('撤销')
+    await p.getByText('从一个触发节点开始').waitFor()
+    await click('重做')
+    await click('保存')
+    await p.getByText('修订 2 · 已保存').waitFor()
+    const imported = await detail()
+    assert.deepEqual(imported.document.definition, saved.definition)
+    assert.deepEqual(imported.document.layout, saved.layout)
+    // Check the serialized predicate and campaign limit against the five reference orders.
+    // This independent assertion has no runtime, queue or business ledger.
+    const sample = JSON.parse(
+      await readFile(new URL('../fixtures/five-orders.json', import.meta.url), 'utf8'),
+    )
+    for (const { definition: g } of [saved, imported.document]) {
+      const issued = new Set()
+      const results = {}
+      const yes = g.edges.find((e) => e.source === 'condition' && e.sourcePort === 'yes')
+      const action = g.nodes.find((n) => n.id === yes.target)
+      assert.equal(action.type, 'coupon')
+      assert.equal(action.config.limit, 'campaign')
+      const { when } = g.nodes.find((n) => n.id === 'condition').config
+      for (const event of sample.events) {
+        const user = sample.users.find((u) => u.userId === event.userId)
+        const eligible = contracts.matches(when, {
+          'user.isMember': user.isMember,
+          'paid.paidAmountFen': event.paidAmountFen,
+        })
+        results[event.orderId] = Number(eligible && !issued.has(user.userId))
+        if (eligible) issued.add(user.userId)
+      }
+      assert.deepEqual(results, sample.expected.correct.newCouponsByOrder)
+    }
+    assert.equal(imported.title, '导入测试')
+    for (const change of [
+      (d) => (d.definition.schemaVersion = 99),
+      (d) => (d.definition.nodes[0].type = 'unsupported'),
+    ]) {
+      const invalid = structuredClone(json)
+      change(invalid)
+      await input.setInputFiles({
+        name: 'bad.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(invalid)),
+      })
+      await p.getByText(/导入失败/).waitFor()
+      assert.equal(await p.locator('.react-flow__node').count(), 6)
+      assert.equal(await p.locator('dialog').count(), 0)
+    }
+    await click('使用模板')
+    await click('新用户注册转化')
+    await click('应用到画布')
+    await card('sms').waitFor()
+    await click('撤销')
+    await card('paid').waitFor()
+    assert.equal(await p.locator('.react-flow__node').count(), 6)
   })
 })

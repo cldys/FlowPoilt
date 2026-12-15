@@ -61,13 +61,11 @@ function sample() {
     ],
   }
   nodes[4].config.message = '提醒 {{copy.text}}'
-  const edges = nodes
-    .slice(1, 6)
-    .map(({ id }, i) => ({
-      source: nodes[i].id,
-      sourcePort: i === 2 ? 'yes' : 'next',
-      target: id,
-    }))
+  const edges = nodes.slice(1, 6).map(({ id }, i) => ({
+    source: nodes[i].id,
+    sourcePort: i === 2 ? 'yes' : 'next',
+    target: id,
+  }))
   edges.push({ source: 'condition', sourcePort: 'no', target: 'stop' })
   return {
     definition: { schemaVersion: 1, nodes, edges },
@@ -145,4 +143,28 @@ test('E07 配置类型、协议版本、布局、嵌套上限及连线引用均�
     mutate(d)
     assert(!workflowDocument.safeParse(d).success, String(mutate))
   }
+})
+
+test('A、B、C 模板分别校验通过，多次复制互不影响且分层边界正确', () => {
+  for (const key of Object.keys(c.templateNames)) {
+    const first = c.template(key),
+      second = c.template(key)
+    assert.deepEqual(validateGraph(first.definition), [])
+    first.definition.nodes.find((n) => n.type === 'coupon').config.amountFen = 1
+    assert.deepEqual(second, c.template(key))
+    assert.notDeepEqual(second, first)
+  }
+  const g = c.template('levels').definition
+  assert.deepEqual(
+    [2, 3, 4, 5].map((level) => {
+      let id = 'high'
+      for (let i = 0; i < 3; i++) {
+        const node = g.nodes.find((n) => n.id === id)
+        if (node.type === 'coupon') return node.config.amountFen
+        const port = matches(node.config.when, { 'user.level': level }) ? 'yes' : 'no'
+        id = g.edges.find((e) => e.source === id && e.sourcePort === port).target
+      }
+    }),
+    [1000, 5000, 5000, 10000],
+  )
 })

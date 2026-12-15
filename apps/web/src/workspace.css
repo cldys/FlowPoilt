@@ -293,6 +293,7 @@ time {
   color: var(--muted);
 }
 .actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 14px;
   margin-top: 26px;

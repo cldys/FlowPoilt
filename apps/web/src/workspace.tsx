@@ -3,6 +3,8 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import {
   draftSchema,
   detailSchema,
+  template,
+  templateNames,
   type WorkflowDocument,
   activitySchema,
   type Draft,
@@ -34,7 +36,8 @@ const editorId = () => /^#\/workflows\/([0-9a-f-]{36})$/.exec(location.hash)?.[1
 
 const starters = [
   {
-    title: '新用户注册转化',
+    title: templateNames.welcome,
+    key: 'welcome',
     label: '新客运营',
     tone: 'violet',
     icon: UserRoundPlus,
@@ -42,7 +45,8 @@ const starters = [
       '注册即发一张 20 元优惠券。72 小时后查询新订单，已支付则赠送 100 积分，否则发送一条优惠券提醒。',
   },
   {
-    title: '会员满额礼',
+    title: templateNames.reward,
+    key: 'reward',
     label: '消费激励',
     tone: 'orange',
     icon: Ticket,
@@ -50,14 +54,15 @@ const starters = [
       '订单支付成功后，会员单笔实付满 100 元可获一张 20 元优惠券。每人整个活动期间限领一次。',
   },
   {
-    title: '会员分层营销',
+    title: templateNames.levels,
+    key: 'levels',
     label: '分层运营',
     tone: 'green',
     icon: Layers3,
     brief:
       '按会员等级发券。LV5 及以上发 100 元券，LV3 至 LV4 发 50 元券，其他会员发 10 元券。每人只发一张。',
   },
-]
+] as const
 const eventTitles: Record<string, string> = {
   'auth.login': '登录工作台',
   'auth.logout': '退出登录',
@@ -83,9 +88,10 @@ function DraftDialog({
 }: {
   original: DraftEdit
   close: () => void
-  onSave: (result: Draft) => void
+  onSave: (result: Draft, enter: boolean) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const enter = useRef(false)
   const [title, setTitle] = useState(original.title)
   const [brief, setBrief] = useState(original.brief)
   const save = useMutation({
@@ -101,7 +107,7 @@ function DraftDialog({
           : await api('/workflows', { ...body, document: original.document })
       return detailSchema.parse(response)
     },
-    onSuccess: onSave,
+    onSuccess: (result) => onSave(result, enter.current),
   })
   useEffect(() => {
     const element = dialog.current!
@@ -110,6 +116,7 @@ function DraftDialog({
   }, [])
   function submit(e: FormEvent) {
     e.preventDefault()
+    enter.current = false
     if (title.trim() && !save.isPending) save.mutate(false)
   }
   const conflict = save.error instanceof ApiError && save.error.status === 409
@@ -168,6 +175,19 @@ function DraftDialog({
           <button type="button" className="secondary" disabled={save.isPending} onClick={close}>
             取消
           </button>
+          {!conflict && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={!title.trim() || save.isPending}
+              onClick={() => {
+                enter.current = true
+                save.mutate(false)
+              }}
+            >
+              保存并编排
+            </button>
+          )}
           {conflict ? (
             <button
               className="primary"
@@ -269,14 +289,14 @@ function Drafts({ id }: { id: string }) {
       </div>
       <h2 className="sectionTitle">
         <BookOpen size={17} />
-        从示例开始
+        从模板开始
       </h2>
       <div className="examples">
-        {starters.map(({ icon: Icon, title, brief, label, tone }) => (
+        {starters.map(({ icon: Icon, title, brief, label, tone, key }) => (
           <button
             key={title}
             className={'example ' + tone}
-            onClick={() => setEdit({ title, brief })}
+            onClick={() => setEdit({ title, brief, document: template(key) })}
           >
             <span className="sampleTop">
               <i>
@@ -316,7 +336,7 @@ function Drafts({ id }: { id: string }) {
           <div className="empty">
             <FileText size={26} />
             <b>{search ? '没有匹配的草稿' : '还没有草稿'}</b>
-            <p>{search ? '试试其他关键词。' : '选择上方示例，或新建一份活动草稿。'}</p>
+            <p>{search ? '试试其他关键词。' : '选择上方模板，或新建一份活动草稿。'}</p>
           </div>
         ) : (
           matches.map((d) => (
@@ -353,10 +373,11 @@ function Drafts({ id }: { id: string }) {
         <DraftDialog
           original={edit}
           close={close}
-          onSave={(saved) => {
+          onSave={(saved, enter) => {
             setNotice('已保存「' + saved.title + '」')
             setSearch('')
             close()
+            if (enter) location.hash = '/workflows/' + saved.id
           }}
         />
       )}
