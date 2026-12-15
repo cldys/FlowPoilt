@@ -278,7 +278,7 @@ function Lab({ id, user }: { id: string } & Who) {
               ))}
             </ol>
             {s.code === 'S02' ? (
-              <Levels scene={s} act={act} busy={busy} />
+              <Levels key={s.generation} scene={s} act={act} busy={busy} />
             ) : (
               <button
                 className="primary"
@@ -317,6 +317,15 @@ function Lab({ id, user }: { id: string } & Who) {
                   <p>独立加练，不更改新人流程。次日 10 点整发送一条模拟短信。</p>
                 )}
               </>
+            )}
+            {s.code === 'S06' && (
+              <button
+                className="scBtn"
+                disabled={busy}
+                onClick={() => act({ action: 'start', mode: 'exhaust' })}
+              >
+                模拟重试耗尽
+              </button>
             )}
             {steps.length > 1 && (
               <button className="scBtn" disabled={busy} onClick={() => act({ action: 'all' })}>

@@ -17,6 +17,7 @@ function checkpoints(s: SessionRow, r: SceneRun) {
 }
 async function fresh(tx: EntityManager, s: SessionRow, cmd: SceneAction) {
   const mode = cmd.action === 'start' ? cmd.mode : 'normal'
+  if (mode === 'exhaust' && s.code !== 'S06') throw new BadRequestException()
   let document = s.draft
   const { card, sample } = s.seed
   let { events, expected } = sample
@@ -118,12 +119,17 @@ export async function execute(tx: EntityManager, s: SessionRow, cmd: SceneAction
     target === undefined
       ? { mode: 'all' }
       : { mode: 'until', at: new Date(target).toISOString() },
+    s.code === 'S06' && cmd.action !== 'next'
+      ? { pointTimeouts: run.meta.mode === 'exhaust' ? 3 : 1 }
+      : undefined,
   )
+  if (s.code === 'S06' && cmd.action === 'all') await advanceSimulation(run, { mode: 'all' })
   run.meta.step = extra
     ? 4
     : target === undefined
       ? Math.max(1, times.length)
       : run.meta.step + 1
+  if (s.code === 'S06') run.meta.step = run.state.done ? 2 : 1
   if (extra) run.meta.mode = 'extended'
   const assertions = assess(run.state, run.events, run.expected)
   await tx.query(

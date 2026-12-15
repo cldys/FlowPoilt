@@ -49,7 +49,7 @@ export const sceneWrite = z.strictObject({
 export const sceneAction = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('start'),
-    mode: z.enum(['normal', 'lastTwo', 'scheduled']).default('normal'),
+    mode: z.enum(['normal', 'lastTwo', 'scheduled', 'exhaust']).default('normal'),
   }),
   z.strictObject({
     action: z.literal('levels'),

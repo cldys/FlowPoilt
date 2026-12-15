@@ -63,7 +63,7 @@ const cards: ScenarioCard[] = [
     goal: '依次发券、赠送积分并通知，检查重试是否会重复发放。',
     data: '1 名会员 · 3 个串行动作',
     result: '最终只发一张券、入账 100 分、发送一条通知。',
-    steps: ['执行串行动作'],
+    steps: ['发券并模拟积分超时', '恢复积分并发送通知'],
   },
 ]
 export const catalogue = cards
