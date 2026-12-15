@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import type { NodeType, Port } from './workflow/schema'
+import {
+  workflowDefinition,
+  type NodeType,
+  type Port,
+  type WorkflowDefinition,
+} from './workflow/schema'
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)
 const time = z.iso.datetime({ offset: true }).refine((v) => Number.isFinite(Date.parse(v)))
 const text = z
@@ -67,6 +72,26 @@ export const simulationCommand = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('all') }),
 ])
 export type SimulationCommand = z.infer<typeof simulationCommand>
+export const simulationStart = simulationCase.safeExtend({
+  workflowId: z.uuid(),
+  definitionSnapshot: workflowDefinition,
+  name: text,
+  command: simulationCommand.optional(),
+})
+export const simulationAdvance = z.strictObject({
+  version: z.int().nonnegative(),
+  command: simulationCommand,
+})
+export type SimulationSummary = {
+  id: string
+  workflowId: string
+  version: number
+  name: string
+  createdAt: string
+  done: boolean
+}
+export type SimulationRun = SimulationSummary &
+  SimulationCase & { definitionSnapshot: WorkflowDefinition; state: SimulationState }
 export type SimulationCase = z.infer<typeof simulationCase>
 export type SimulationEvent = SimulationCase['events'][number]
 type Fields = Record<string, string | number | boolean>

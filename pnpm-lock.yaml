@@ -35,6 +35,9 @@ importers:
       '@flowpilot/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@flowpilot/simulation-engine':
+        specifier: workspace:*
+        version: link:../../packages/simulation-engine
       '@nestjs/common':
         specifier: ^11.1.0
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)

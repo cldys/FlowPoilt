@@ -5,6 +5,7 @@ import { WorkflowVersions1797292802000 } from './migrations/1797292802000-workfl
 import { DataSource } from 'typeorm'
 import { RuntimeOutbox1797292804000 } from './migrations/1797292804000-runtime-outbox'
 import { Runtime1797292803000 } from './migrations/1797292803000-runtime'
+import { SimulationRuns1797292805000 } from './migrations/1797292805000-simulation-runs'
 import type { Config } from '@flowpilot/config'
 
 export function createDatabase(config: Config) {
@@ -23,6 +24,7 @@ export function createDatabase(config: Config) {
       WorkflowVersions1797292802000,
       Runtime1797292803000,
       RuntimeOutbox1797292804000,
+      SimulationRuns1797292805000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },
