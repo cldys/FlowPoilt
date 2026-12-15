@@ -34,10 +34,10 @@ pnpm dev
 
 - `GET /api/me/activity` 返回本人最近 50 条审计事件。
 - `GET /api/workflows` 和 `GET /api/workflows/{id}` 返回本人可访问的草稿。
-- `POST /api/workflows` 只接受 title 和 brief，服务端从会话确定归属。
+- `POST /api/workflows` 接受 title、brief 和可选的 document，服务端从会话确定归属。
 - `PUT /api/workflows/{id}/draft` 额外要求 baseRevision。过期修订返回 409。业务更新与审计写入同一事务。
 
-当前草稿保存名称和业务规则。画布定义与运行能力由后续 OpenSpec 变更交付。
+画布协议、修订与回退见[流程编辑器指南](editor.md)。运行能力由后续 OpenSpec 变更交付。
 
 ## 浏览器回归
 

@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import { WorkspaceAccess1797292800000 } from './migrations/1797292800000-workspace-access'
 import { PrivateWorkflows1797292801000 } from './migrations/1797292801000-private-workflows'
+import { WorkflowVersions1797292802000 } from './migrations/1797292802000-workflow-versions'
 import { DataSource } from 'typeorm'
 import type { Config } from '@flowpilot/config'
 
@@ -14,7 +15,11 @@ export function createDatabase(config: Config) {
     database: config.DB_NAME,
     synchronize: false,
     migrationsRun: false,
-    migrations: [WorkspaceAccess1797292800000, PrivateWorkflows1797292801000],
+    migrations: [
+      WorkspaceAccess1797292800000,
+      PrivateWorkflows1797292801000,
+      WorkflowVersions1797292802000,
+    ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },
     logging: false,

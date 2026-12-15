@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { workflowDocument } from './workflow/schema'
 export * from './workflow/schema'
 export * from './workflow/validate'
 
@@ -27,13 +28,16 @@ export type Profile = z.infer<typeof profileSchema>
 export const draftInput = z
   .object({ title: z.string().trim().min(1).max(80), brief: z.string().trim().max(2000) })
   .strict()
-export const draftUpdate = draftInput.extend({ baseRevision: z.number().int().positive() })
+export const draftCreate = draftInput.extend({ document: workflowDocument.optional() })
+export const draftUpdate = draftCreate.extend({ baseRevision: z.number().int().positive() })
 export const draftSchema = draftInput.extend({
   id: z.uuid(),
   revision: z.number().int().positive(),
   updatedAt: z.iso.datetime(),
 })
 export type Draft = z.infer<typeof draftSchema>
+export const detailSchema = draftSchema.extend({ document: workflowDocument })
+export type DraftDetail = z.infer<typeof detailSchema>
 export type DraftInput = z.infer<typeof draftInput>
 export const activitySchema = z.object({
   action: z.string(),
