@@ -39,6 +39,8 @@ pnpm dev
 
 画布协议、修订与回退见[流程编辑器指南](editor.md)。从已保存的画布启动测试，或直接打开[执行中心](http://127.0.0.1:5187/#/executions)，详见[运行时开发与验收](runtime.md)。
 
+选择画布工具栏「仿真预检」可直接调试草稿和预置用例。仿真使用独立账本与虚拟时钟，详见[仿真沙箱与逐单预检](simulation.md)。
+
 ## 浏览器回归
 
 本机有可用 Chromium 时可用 `CHROMIUM_PATH` 指定可执行文件。否则在首次运行前执行 `pnpm exec playwright install chromium`。确保 Compose 依赖已就绪，执行 `pnpm test:browser`。测试在随机本地端口启动接口并加载构建后的工作台。独立的临时数据库和随机口令会与开发账号隔离。

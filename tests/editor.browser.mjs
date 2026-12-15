@@ -37,7 +37,7 @@ async function editorTest(t, run) {
     fileURLToPath(new URL('../apps/web/dist', import.meta.url)),
   )
 }
-test('从空白逐步连接新人转化两条分支，校验字段、重开及修复失效变量', async (t) => {
+test('E01 从空白连接新人转化两条分支，单步仿真两人、重开及修复失效变量', async (t) => {
   await editorTest(t, async ({ p, click, card, detail }) => {
     await click('新建草稿')
     await p.locator('#title').fill('手工新人转化')
@@ -65,6 +65,34 @@ test('从空白逐步连接新人转化两条分支，校验字段、重开及�
     await click('流程结束')
     await click('校验')
     await p.getByText('校验通过').waitFor()
+    await click('仿真预检')
+    await click('单步')
+    await p.locator('.labSteps button').waitFor()
+    assert.equal(await p.locator('.labSteps button').count(), 1)
+    assert.equal(await p.locator('.inTrail').count(), 1)
+    await click('下一时刻')
+    await p.getByText(/等待至 12\/19/).waitFor()
+    const time = p.getByLabel('推进至上海时间')
+    await time.fill('2026-12-19T09:59:59')
+    await click('推进至')
+    await p
+      .locator('.labStatus')
+      .getByText(/上海时间 .*09:59:59/)
+      .waitFor()
+    assert.equal(await p.locator('.labSteps').getByText('查询订单信息').count(), 0)
+    await click('运行至结束')
+    await p.getByText('2 / 2 笔符合预期').waitFor()
+    const rows = p.locator('button.labRow')
+    assert.match(await rows.nth(0).innerText(), /100 分/)
+    assert.match(await rows.nth(1).innerText(), /1 条短信/)
+    await rows.nth(1).click()
+    await p.locator('.labSteps button').filter({ hasText: '发送短信' }).click()
+    await p
+      .locator('.labDetails')
+      .getByText(/您有一张优惠券待使用/)
+      .first()
+      .waitFor()
+    await click('关闭仿真')
     await click('保存')
     await p.getByText('修订 2 · 已保存').waitFor()
     await p.reload()
@@ -231,6 +259,22 @@ test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销',
     assert.equal(await p.getByLabel('比较方式').last().inputValue(), 'gte')
     assert.equal(await (await amount()).inputValue(), '20')
     assert.equal(await p.getByLabel('限领规则').inputValue(), 'campaign')
+    const simulate = async () => {
+      await click('仿真预检')
+      const response = p.waitForResponse(
+        (r) => r.url().endsWith('/api/simulations') && r.request().method() === 'POST',
+      )
+      await click('确认并运行')
+      const run = await (await response).json()
+      await p.getByText('5 / 5 笔符合预期', { exact: true }).waitFor()
+      assert.deepEqual(
+        run.assertions.filter((a) => a.actual.couponsFen.length).map((a) => a.actual.orderId),
+        ['O03', 'O04'],
+      )
+      await click('关闭仿真')
+      return run
+    }
+    const baseline = await simulate()
     const got = p.waitForEvent('download')
     await click('导出')
     const file = await (await got).path()
@@ -261,6 +305,9 @@ test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销',
     const imported = await detail()
     assert.deepEqual(imported.document.definition, saved.definition)
     assert.deepEqual(imported.document.layout, saved.layout)
+    const roundTrip = await simulate()
+    assert.notEqual(baseline.id, roundTrip.id)
+    assert.deepEqual(roundTrip.state, baseline.state)
     // Check the serialized predicate and campaign limit against the five reference orders.
     // This independent assertion has no runtime, queue or business ledger.
     const sample = JSON.parse(
@@ -348,5 +395,156 @@ test('同一草稿旧修订显示两侧差异并另存画布，原修订不变',
       1500,
     )
     await second.close()
+  })
+})
+
+test('T03–T05 从两笔偏差定位画布并重跑，刷新后只读回放不产生写请求', async (t) => {
+  await editorTest(t, async ({ p, click, card, ctx, base, detail }) => {
+    await p.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
+    await click('保存并编排')
+    await p.getByLabel('比较方式').last().selectOption('gt')
+    await card('coupon').click()
+    await p.getByLabel('限领规则').selectOption('day')
+    await click('校验')
+    await p.getByText('校验通过').waitFor()
+    await click('保存')
+    await p.getByText('修订 2 · 已保存').waitFor()
+    const wrong = (await detail()).document.definition
+    assert.equal(
+      wrong.nodes.find((n) => n.type === 'condition').config.when.rules[1].operator,
+      'gt',
+    )
+    assert.equal(wrong.nodes.find((n) => n.type === 'coupon').config.limit, 'day')
+    await click('仿真预检')
+    await click('编辑用例')
+    const json = p.getByLabel('仿真用例 JSON')
+    const original = await json.inputValue()
+    await json.fill('{')
+    await click('使用此用例')
+    await p.getByText('请检查 JSON 格式').waitFor()
+    await json.fill(original)
+    await click('使用此用例')
+    await click('确认并运行')
+    const status = p.locator('.labStatus')
+    await status.getByText('3 / 5 笔符合预期', { exact: true }).waitFor()
+    const lastRow = await p.locator('button.labRow').last().boundingBox()
+    assert(lastRow && lastRow.y + lastRow.height <= p.viewportSize().height)
+    const row = (id) => p.locator('button.labRow').filter({ hasText: id })
+    await row('O03').click()
+    assert.equal(await p.getByLabel('比较方式').last().inputValue(), 'gt')
+    await p.getByLabel('比较方式').last().selectOption('gte')
+    await row('O05').click()
+    assert.equal(await p.getByLabel('限领规则').inputValue(), 'day')
+    await p.getByLabel('限领规则').selectOption('campaign')
+    await click('按当前画布重跑')
+    await status.getByText('5 / 5 笔符合预期', { exact: true }).waitFor()
+    assert.match(await status.innerText(), /上轮 3 \/ 5/)
+    assert.match(await status.innerText(), /剩余 8 张/)
+    await click('保存')
+    await p.getByText('修订 3 · 已保存').waitFor()
+    const workflow = await detail()
+    wrong.nodes.find((n) => n.type === 'condition').config.when.rules[1].operator = 'gte'
+    wrong.nodes.find((n) => n.type === 'coupon').config.limit = 'campaign'
+    assert.deepEqual(workflow.document.definition, wrong)
+    const url = base + '/simulations?workflowId=' + workflow.id
+    const reports = await (await ctx.request.get(url)).json()
+    assert.equal(reports.length, 2)
+    await p.reload()
+    await click('仿真预检')
+    const writes = []
+    p.on('request', (r) => {
+      if (r.method() !== 'GET' && r.url().includes('/simulations')) writes.push(r.url())
+    })
+    await p.getByLabel('历史报告').selectOption(reports[1].id)
+    await p.getByText('只读回放').waitFor()
+    await row('O03').click()
+    await click('回放上一步')
+    await click('回放下一步')
+    assert.equal(await p.getByLabel('比较方式').last().inputValue(), 'gte')
+    assert.match(await p.locator('.labDetails pre').first().innerText(), /"gt"/)
+    await p.setViewportSize({ width: 390, height: 844 })
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert(await p.locator('.lab').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    assert.deepEqual(writes, [])
+    assert.deepEqual(await (await ctx.request.get(url)).json(), reports)
+  })
+})
+test('W05、W07 工作台打开分层和召回模板，查看两次用户查询', async (t) => {
+  await editorTest(t, async ({ p, click }) => {
+    for (const [label, count] of [
+      ['会员分层营销', 4],
+      ['沉睡用户召回', 3],
+    ]) {
+      await p.locator('.examples button').filter({ hasText: label }).click()
+      await click('保存并编排')
+      await click('仿真预检')
+      await click('确认并运行')
+      await p.getByText(count + ' / ' + count + ' 笔符合预期').waitFor()
+      if (count === 4) {
+        const rows = await p.locator('button.labRow').allInnerTexts()
+        assert.deepEqual(
+          rows.map((row) => row.match(/¥(\d+) 券/)[1]),
+          ['10', '50', '50', '100'],
+        )
+      } else {
+        await p.locator('button.labRow').filter({ hasText: 'M-U03' }).click()
+        assert.equal(
+          await p.locator('.labSteps button').filter({ hasText: '查询用户信息' }).count(),
+          2,
+        )
+        await p.locator('.labSteps').getByText('召回成功').waitFor()
+      }
+      await click('返回工作台')
+    }
+  })
+})
+
+test('W03 刷新后从历史续跑，结束后推进一天不重复触达', async (t) => {
+  await editorTest(t, async ({ p, click, ctx, base, detail }) => {
+    await p.locator('.examples button').filter({ hasText: '新用户注册转化' }).click()
+    await click('保存并编排')
+    await click('仿真预检')
+    await click('下一时刻')
+    await p
+      .locator('.labStatus')
+      .getByText(/等待至/)
+      .waitFor()
+    const workflow = await detail()
+    const [r] = await (
+      await ctx.request.get(base + '/simulations?workflowId=' + workflow.id)
+    ).json()
+    assert.equal(r.done, false)
+    const get = async () => await (await ctx.request.get(base + '/simulations/' + r.id)).json()
+    const started = await get()
+    assert.equal(started.state.steps.length, 6)
+    await p.reload()
+    await click('仿真预检')
+    await p.getByLabel('历史报告').selectOption(r.id)
+    await p
+      .locator('.labStatus')
+      .getByText(/等待至/)
+      .waitFor()
+    const time = p.getByLabel('推进至上海时间')
+    await time.fill('2026-12-15T12:00:00')
+    assert(await p.getByRole('button', { name: '推进至', exact: true }).isDisabled())
+    await click('运行至结束')
+    await p.getByText('2 / 2 笔符合预期', { exact: true }).waitFor()
+    const done = await get()
+    assert.deepEqual(done.state.steps.slice(0, 6), started.state.steps)
+    assert.equal(done.state.actions.filter((a) => a.kind === 'sms').length, 1)
+    await time.fill('2026-12-20T10:00:00')
+    await click('推进至')
+    await p
+      .locator('.labStatus')
+      .getByText(/上海时间 12\/20/)
+      .waitFor()
+    const later = await get()
+    assert.equal(later.state.now - done.state.now, 86400000)
+    assert.deepEqual(later.state.actions, done.state.actions)
+    assert.deepEqual(later.state.steps, done.state.steps)
+    assert.deepEqual(later.assertions, done.assertions)
+    await p.getByLabel('历史报告').selectOption(r.id)
+    await p.getByText('只读回放').waitFor()
+    assert.equal(await time.count(), 0)
   })
 })

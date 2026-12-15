@@ -19,6 +19,7 @@ import {
   type WorkflowNode,
   type Port,
   type Problem,
+  type SimulationStep,
 } from '@flowpilot/contracts'
 import { useStore } from 'zustand'
 import { Glyph, colors } from './panels'
@@ -58,15 +59,30 @@ export function Canvas({
   issues,
   select,
   add,
+  trail,
 }: {
   store: EditorStore
   issues: Problem[]
   select: (id?: string) => void
   add: (type: NodeType, at?: Point) => void
+  trail?: SimulationStep[]
 }) {
   const { doc, edit, selected } = useStore(store)
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: Point }>()
+  const visited = useMemo(() => {
+    const current = new Map(doc.definition.nodes.map((n) => [n.id, n.type]))
+    const ids = new Set<string>()
+    const routes = new Map<string, string>()
+    trail?.forEach((step, i) => {
+      if (current.get(step.nodeId) !== step.type) return
+      ids.add(step.nodeId)
+      const next = trail[i + 1]
+      if (next && current.get(next.nodeId) === next.type && step.port)
+        routes.set(step.nodeId + '.' + step.port, next.nodeId)
+    })
+    return { ids, routes }
+  }, [doc.definition.nodes, trail])
   const nodes = useMemo<Card[]>(
     () =>
       doc.definition.nodes.map((node) => ({
@@ -77,24 +93,29 @@ export function Canvas({
         position: drag?.id === node.id ? drag.position : doc.layout[node.id]!,
         data: { node, issue: issues.find((i) => i.nodeId === node.id)?.message },
         selected: node.id === selected,
+        className: visited.ids.has(node.id) ? 'inTrail' : undefined,
         ariaLabel: registry[node.type].label + ' ' + node.id,
       })),
-    [doc, drag, issues, selected],
+    [doc, drag, issues, selected, visited],
   )
   const edges = useMemo(
     () =>
       doc.definition.edges.map((e) => {
-        const color = { yes: '#0eae8c', no: '#e88c49', next: '#99a4c3' }[e.sourcePort]
+        const id = e.source + '.' + e.sourcePort
+        const highlighted = visited.routes.get(id) === e.target
+        const color = highlighted
+          ? '#5848ed'
+          : { yes: '#0eae8c', no: '#e88c49', next: '#99a4c3' }[e.sourcePort]
         return {
-          id: e.source + '.' + e.sourcePort,
+          id,
           source: e.source,
           target: e.target,
           sourceHandle: e.sourcePort,
-          style: { stroke: color, strokeWidth: 1.8 },
+          style: { stroke: color, strokeWidth: highlighted ? 3.5 : 1.8 },
           markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 },
         }
       }),
-    [doc.definition.edges],
+    [doc.definition.edges, visited],
   )
   return (
     <div

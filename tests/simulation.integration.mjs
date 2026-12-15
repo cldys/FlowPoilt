@@ -201,6 +201,19 @@ test('W05–W07 分层独立发券，召回等待期间只有一人重新登录�
       [1000, 5000, 5000, 10000],
     )
     assert(run.assertions.every((a) => !a.differences.length))
+    for (const [i, event] of levels.events.entries()) {
+      const single = await api(path, {
+        ...levels,
+        workflowId: levelFlow.id,
+        definitionSnapshot: levelFlow.document.definition,
+        events: [event],
+        expected: [levels.expected[i]],
+        command: { mode: 'all' },
+      })
+      assert.equal(single.state.jobs.length, 1)
+      assert.deepEqual(single.state.actions, [run.state.actions[i]])
+      assert.equal(single.assertions[0].differences.length, 0)
+    }
     const flow = await draft(c.template('recall'))
     const first = await api(path, {
       ...recall,

@@ -12,6 +12,7 @@ import {
   Redo2,
   Network,
   Play,
+  FlaskConical,
 } from 'lucide-react'
 import { arrange } from './layout'
 import { Transfer, Dialog } from './transfer'
@@ -21,10 +22,12 @@ import {
   type DraftDetail,
   type NodeType,
   type Problem,
+  type SimulationStep,
   type WorkflowDocument,
 } from '@flowpilot/contracts'
 import { api, ApiError, queryClient } from '../api'
 import { Canvas, fitOptions } from './canvas'
+import { SimulationLab } from './simulation'
 import { Palette, Inspector } from './panels'
 import { append, remove, problems, storeFor, type Point } from './model'
 import '@xyflow/react/dist/style.css'
@@ -60,6 +63,8 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [side, setSide] = useState<'palette' | 'inspector' | 'none'>('none')
   const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
   const [notice, setNotice] = useState('')
+  const [lab, setLab] = useState(false)
+  const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
   const node = doc.definition.nodes.find((n) => n.id === selected)
   const dirty = doc !== saved.document
@@ -257,6 +262,20 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             校验{issues.length > 0 && <i>{issues.length}</i>}
           </button>
           <button
+            aria-label="仿真预检"
+            title="仿真预检"
+            aria-pressed={lab}
+            onClick={() => {
+              setLab(!lab)
+              setSide('none')
+              setTrail([])
+              requestAnimationFrame(() => void flow.fitView(fitOptions))
+            }}
+          >
+            <FlaskConical size={16} />
+            <span>仿真预检</span>
+          </button>
+          <button
             aria-label="测试运行"
             title="测试运行"
             disabled={save.isPending}
@@ -294,7 +313,13 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           </button>
         </div>
         <Palette add={add} count={doc.definition.nodes.length} close={() => setSide('none')} />
-        <Canvas store={store} issues={issues} select={openNode} add={add} />
+        <Canvas
+          store={store}
+          issues={issues}
+          select={openNode}
+          add={add}
+          trail={lab ? trail : undefined}
+        />
         <Inspector
           store={store}
           doc={doc}
@@ -307,6 +332,19 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           brief={saved.brief}
         />
       </div>
+      {lab && (
+        <SimulationLab
+          workflowId={saved.id}
+          definition={doc.definition}
+          invalid={issues.length > 0}
+          focus={focus}
+          highlight={setTrail}
+          close={() => {
+            setLab(false)
+            requestAnimationFrame(() => void flow.fitView(fitOptions))
+          }}
+        />
+      )}
       {notice && (
         <div className="toast" role="status">
           {notice}
