@@ -1,0 +1,116 @@
+{
+  "description": "FlowPilot 活动 A 的测试向量，供仿真器和自动化测试映射，非已实现的接口协议。所有人物和事件均为虚构。",
+  "instructions": [
+    "每轮创建独立测试环境，领取历史为空。按 events 顺序推进测试时钟，每笔完成后保留本轮业务状态。",
+    "同一轮不清空领取记录。预期结果仅供测试断言使用，不发送给被测工作流。每个值是当笔新增券数。",
+    "正确版本和故意错版分别使用干净环境。请逐单、逐人核对，不可只比总数。"
+  ],
+  "campaign": {
+    "campaignId": "A",
+    "timezone": "Asia/Shanghai",
+    "name": "会员满额礼",
+    "moneyUnit": "CNY_fen",
+    "openingStock": 10,
+    "rule": "订单支付成功后，查询用户是否为会员。会员单笔实付满 100 元，发一张 20 元券。每人整个活动期间只能领一次。不满足就结束。",
+    "thresholdFen": 10000,
+    "couponValueFen": 2000
+  },
+  "users": [
+    {
+      "userId": "U01",
+      "isMember": false
+    },
+    {
+      "userId": "U02",
+      "isMember": true
+    },
+    {
+      "userId": "U03",
+      "isMember": true
+    },
+    {
+      "userId": "U04",
+      "isMember": true
+    }
+  ],
+  "events": [
+    {
+      "type": "order.paid",
+      "eventId": "E-O01",
+      "orderId": "O01",
+      "userId": "U01",
+      "paidAmountFen": 20000,
+      "occurredAt": "2026-12-16T10:00:00+08:00"
+    },
+    {
+      "type": "order.paid",
+      "eventId": "E-O02",
+      "orderId": "O02",
+      "userId": "U02",
+      "paidAmountFen": 9999,
+      "occurredAt": "2026-12-16T10:01:00+08:00"
+    },
+    {
+      "type": "order.paid",
+      "eventId": "E-O03",
+      "orderId": "O03",
+      "userId": "U03",
+      "paidAmountFen": 10000,
+      "occurredAt": "2026-12-16T10:02:00+08:00"
+    },
+    {
+      "type": "order.paid",
+      "eventId": "E-O04",
+      "orderId": "O04",
+      "userId": "U04",
+      "paidAmountFen": 10001,
+      "occurredAt": "2026-12-16T10:03:00+08:00"
+    },
+    {
+      "type": "order.paid",
+      "eventId": "E-O05",
+      "orderId": "O05",
+      "userId": "U04",
+      "paidAmountFen": 12000,
+      "occurredAt": "2026-12-17T10:03:00+08:00"
+    }
+  ],
+  "expected": {
+    "correct": {
+      "comparison": ">=",
+      "limit": "once_per_campaign_per_user",
+      "newCouponsByOrder": {
+        "O01": 0,
+        "O02": 0,
+        "O03": 1,
+        "O04": 1,
+        "O05": 0
+      },
+      "recipientIds": [
+        "U03",
+        "U04"
+      ],
+      "remainingStock": 8
+    },
+    "deliberatelyFaulty": {
+      "comparison": ">",
+      "limit": "once_per_local_day_per_user",
+      "newCouponsByOrder": {
+        "O01": 0,
+        "O02": 0,
+        "O03": 0,
+        "O04": 1,
+        "O05": 1
+      },
+      "recipientIds": [
+        "U04",
+        "U04"
+      ],
+      "remainingStock": 8,
+      "wrongOrderIds": [
+        "O03",
+        "O05"
+      ]
+    }
+  }
+}
