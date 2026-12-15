@@ -85,6 +85,18 @@ async function fresh(tx: EntityManager, s: SessionRow, cmd: SceneAction) {
   s.runId = row.id
 }
 export async function execute(tx: EntityManager, s: SessionRow, cmd: SceneAction) {
+  if (cmd.action === 'repeat') {
+    if (s.code !== 'S03' || !s.runId) throw new ConflictException()
+    const run = await readRun(tx, s, s.runId)
+    if (!run.events.slice(0, run.state.cursor).some((e) => e.eventId === cmd.eventId))
+      throw new ConflictException()
+    run.meta.duplicateCount = (run.meta.duplicateCount ?? 0) + 1
+    await tx.query(
+      'UPDATE simulation_runs SET scene_meta=$4 WHERE id=$1 AND scene_id=$2 AND generation=$3',
+      [run.id, s.id, s.generation, run.meta],
+    )
+    return
+  }
   if (cmd.action !== 'next' && cmd.action !== 'tomorrow') await fresh(tx, s, cmd)
   if (!s.runId) throw new ConflictException()
   const run = await readRun(tx, s, s.runId)

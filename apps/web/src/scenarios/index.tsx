@@ -25,6 +25,7 @@ import type {
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Brand } from '../brand'
+import { Reward } from './reward'
 import { Levels } from './levels'
 import { Report } from './report'
 import './scenes.css'
@@ -287,7 +288,11 @@ function Lab({ id, user }: { id: string } & Who) {
                 }
               >
                 <Play size={15} />
-                {r?.done ? '从头分步运行' : (steps[step] ?? '继续运行')}
+                {r?.done
+                  ? s.code === 'S05'
+                    ? '重新运行五笔订单'
+                    : '从头分步运行'
+                  : (steps[step] ?? '继续运行')}
               </button>
             )}
             {s.code === 'S01' && (
@@ -367,6 +372,17 @@ function Lab({ id, user }: { id: string } & Who) {
               </b>
             </div>
           </section>
+          {(s.code === 'S05' || s.code === 'S03') && (
+            <Reward
+              key={s.generation + ':' + s.runId + ':' + (s.correction ? 'advice' : 'plain')}
+              s={s}
+              busy={busy}
+              edit={(decision) =>
+                change.mutate({ route: '/reward', body: { ...stamp(s), decision } })
+              }
+              repeat={() => act({ action: 'repeat', eventId: 'E-O03' })}
+            />
+          )}
           <Report scene={s} run={r} />
         </div>
       </div>

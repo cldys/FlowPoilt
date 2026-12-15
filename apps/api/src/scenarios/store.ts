@@ -1,6 +1,7 @@
 import { ConflictException, GoneException, NotFoundException } from '@nestjs/common'
 import type { DataSource, EntityManager } from 'typeorm'
 import type { Scene, SceneProgress, SceneRun, SceneHistory } from '@flowpilot/contracts'
+import { advice } from './correction'
 import { sceneActive } from '@flowpilot/database'
 
 export type SessionRow = Omit<Scene, 'current' | 'history'>
@@ -45,7 +46,8 @@ export async function view(tx: EntityManager, s: SessionRow): Promise<Scene> {
     `SELECT ${runFields} FROM simulation_runs WHERE scene_id=$1 AND generation=$2 ORDER BY created_at DESC,id DESC`,
     [s.id, s.generation],
   )
-  return { ...s, current, history }
+  const correction = (await advice(tx, s, current))?.changes
+  return { ...s, current, history, correction }
 }
 export function mutate(
   db: DataSource,

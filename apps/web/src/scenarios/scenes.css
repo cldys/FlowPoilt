@@ -412,3 +412,43 @@
 .scBox p + .primary {
   margin-top: 12px;
 }
+.scRules,
+.scActions {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.scRules label {
+  margin: 0;
+  flex: 1;
+  min-width: 148px;
+  font-size: 13px;
+  color: #555b75;
+}
+.scAdvice {
+  background: #f3f2ff;
+  border-radius: 11px;
+  padding: 15px 18px;
+  margin-top: 16px;
+}
+.scAdvice strong {
+  color: #5341c9;
+}
+.scAdvice p {
+  margin-top: 8px;
+}
+.scActions {
+  align-items: center;
+  margin-bottom: 0;
+}
+.scBox .scActions button + button {
+  margin: 0;
+}
+.scActions .primary {
+  min-height: 38px;
+}
+.scFix button:disabled {
+  cursor: default;
+}

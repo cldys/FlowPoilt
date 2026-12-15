@@ -24,12 +24,18 @@ export type SceneProgress = {
   revision: number
   runId: string | null
 }
-export type SceneMeta = { step: number; mode: string; layout: WorkflowDocument['layout'] }
+export type SceneMeta = {
+  duplicateCount?: number
+  step: number
+  mode: string
+  layout: WorkflowDocument['layout']
+}
 export type SceneRun = Omit<SimulationRun, 'workflowId'> & { meta: SceneMeta }
 export type SceneHistory = Pick<SceneRun, 'id' | 'createdAt' | 'name' | 'done'>
 export type Scene = SceneProgress & {
   seed: ScenarioSeed
   draft: WorkflowDocument
+  correction?: import('./copilot').Proposal['changes']
   current: SceneRun | null
   history: SceneHistory[]
 }
@@ -54,8 +60,22 @@ export const sceneAction = z.discriminatedUnion('action', [
     cutoff: z.union([z.literal(3), z.literal(4)]),
   }),
   z.strictObject({ action: z.literal('tomorrow') }),
+  z.strictObject({ action: z.literal('repeat'), eventId: z.literal('E-O03') }),
   z.strictObject({ action: z.literal('next') }),
   z.strictObject({ action: z.literal('all') }),
 ])
 export type SceneAction = z.infer<typeof sceneAction>
 export const runScene = sceneWrite.extend({ command: sceneAction })
+
+export const rewardEdit = sceneWrite.extend({
+  decision: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('accept') }),
+    z.strictObject({ kind: z.literal('reject') }),
+    z.strictObject({
+      kind: z.literal('manual'),
+      operator: z.enum(['gt', 'gte']),
+      limit: z.enum(['day', 'campaign']),
+    }),
+  ]),
+})
+export type RewardDecision = z.infer<typeof rewardEdit>['decision']

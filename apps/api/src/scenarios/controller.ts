@@ -16,12 +16,13 @@ import {
 import { JwtService } from '@nestjs/jwt'
 import { randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
-import { beginScene, runScene, scenarioCode } from '@flowpilot/contracts'
+import { correct } from './correction'
+import { beginScene, runScene, scenarioCode, rewardEdit } from '@flowpilot/contracts'
 import { sceneActive } from '@flowpilot/database'
 import { SessionGuard } from '../auth'
 import { Services } from '../services'
 import { catalogue, seedFor } from './catalog'
-import { identity, locked, own, view, mutate } from './store'
+import { identity, locked, own, view, mutate, readRun } from './store'
 import { execute } from './run'
 const policy = { issuer: 'flowpilot-api', audience: 'scenario-guest' } as const
 const Owner = createParamDecorator(
@@ -116,6 +117,24 @@ export class ScenariosController {
   async read(@Owner() owner: string, @Param('id', ParseUUIDPipe) id: string) {
     return locked(await this.services.connect(), owner, async (tx) =>
       view(tx, await own(tx, owner, id)),
+    )
+  }
+  @Post('scenario-sessions/:id/reward')
+  async edit(
+    @Owner() owner: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: unknown,
+  ) {
+    const parsed = rewardEdit.safeParse(input)
+    if (!parsed.success) throw new BadRequestException()
+    return mutate(
+      await this.services.connect(),
+      owner,
+      id,
+      parsed.data,
+      'edit',
+      async (tx, s) =>
+        correct(tx, s, s.runId ? await readRun(tx, s, s.runId) : null, parsed.data.decision),
     )
   }
   @Post('scenario-sessions/:id/runs')
