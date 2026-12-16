@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+<title id="title">FlowPilot · 部署架构图</title>
+<desc id="desc">浏览器经 127.0.0.1 的 58179 端口访问 Web，Web 代理到 API。API 与 Worker 通过共享 Unix 套接字连接数据库，通过内部网络使用 Redis。迁移和知识表空间调整为一次性任务。</desc>
+<style>
+  text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
+  .code { font-family: "SFMono-Regular", Consolas, monospace }
+</style>
+<defs>
+<marker id="a657895" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#657895" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a5848DA" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#5848DA" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a235DB0" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#235DB0" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a007967" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#007967" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aA1540A" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#A1540A" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aAF4146" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#AF4146" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a495D78" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#495D78" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.6"/>
+<g id="heading">
+<g transform="translate(60 40) scale(1.25)"><rect width="36" height="36" rx="11" fill="#5848ed"/><path fill="white" d="M8 10.2Q8 8 10.2 8H29L24 14H14v4h8l-5 6h-3v4H8z"/><circle cx="25" cy="24.5" r="3.3" fill="#b7fcdf"/></g>
+<text x="120" y="74" font-size="32" text-anchor="start" font-weight="700" fill="#182746">FlowPilot</text>
+<path d="M293 41L293 83" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="321" y="77" font-size="40" text-anchor="start" font-weight="700" fill="#182746">部署架构图</text>
+<text x="61" y="128" font-size="25" text-anchor="start" font-weight="450" fill="#495D78">单机演示版由 Docker Compose 启动。只有 Nginx 绑定本机回环端口，API、Worker 和存储服务留在内部网络。</text>
+<text x="1538" y="76" font-size="23" text-anchor="end" font-weight="600" fill="#495D78" class="code">06 / 06</text>
+<rect x="1348" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1380" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1412" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1444" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1476" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1508" y="109" width="25" height="6" rx="3" fill="#5848DA" stroke="none" stroke-width="1.6"/>
+</g>
+<g id="network">
+<rect x="382" y="169" width="1158" height="455" rx="18" fill="#F6F8FC" stroke="#D5DFEC" stroke-width="1.6" stroke-dasharray="7 6"/>
+<g transform="translate(408 190) scale(1.0417)"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5" fill="none" stroke="#495D78" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="445" y="212" font-size="23" text-anchor="start" font-weight="650" fill="#495D78">Compose 内部网络</text>
+<text x="1512" y="211" font-size="19" text-anchor="end" font-weight="500" fill="#495D78" class="code">delivery/compose.yaml</text>
+<rect x="60" y="261" width="249" height="202" rx="16" fill="#F1F0FF" stroke="#C6C0F8" stroke-width="1.6"/>
+<g transform="translate(158 284) scale(2.0833)"><path d="M2 4H22V20H2Z M2 9H22 M5 6.5h.4m2.6 0h.4 M6 13h4v4H6z M13 13h5m-5 4h4" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="185" y="378" font-size="24" text-anchor="middle" font-weight="650" fill="#5848DA">本机浏览器</text>
+<text x="185" y="422" font-size="21" text-anchor="middle" font-weight="600" fill="#182746">127.0.0.1:58179</text>
+<path d="M319 360H403" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)"/>
+<text x="348" y="343" font-size="18" text-anchor="middle" font-weight="550" fill="#5848DA">HTTP</text>
+<rect x="413" y="270" width="272" height="181" rx="13" fill="#FFFFFF" stroke="#C6C0F8" stroke-width="1.6"/>
+<text x="549.0" y="354.5" font-size="23" text-anchor="middle" font-weight="650" fill="#5848DA">web · Nginx 1.28</text>
+<text x="549.0" y="385.5" font-size="20" text-anchor="middle" font-weight="500" fill="#495D78">静态页面与反向代理</text>
+<text x="549" y="313" font-size="18" text-anchor="middle" font-weight="600" fill="#5848DA">入口网络 + 内网</text>
+<text x="549" y="426" font-size="18" text-anchor="middle" font-weight="500" fill="#495D78">容器端口 8080</text>
+<path d="M695 360H813" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)"/>
+<text x="754" y="341" font-size="20" text-anchor="middle" font-weight="550" fill="#5848DA">/api/</text>
+<text x="754" y="392" font-size="17" text-anchor="middle" font-weight="600" fill="#495D78">REST / SSE</text>
+<rect x="823" y="246" width="274" height="129" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(842 283.5) scale(1.0417)"><path d="M12 2L21 5V11Q21 18 12 22Q3 18 3 11V5Z M8 12l3 3 5-6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="879" y="305.5" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">api · NestJS</text>
+<text x="842" y="336.5" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">内部端口 4187</text>
+<rect x="823" y="461" width="274" height="129" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(842 499.5) scale(1.0000)"><path d="M3 3h18v6H3z M3 15h18v6H3z M6 6h1m-1 12h1 M11 6h6m-6 12h6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="878" y="520.5" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">worker · NestJS</text>
+<text x="842" y="551.5" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">消费队列、索引与清理</text>
+<rect x="1238" y="236" width="274" height="157" rx="16" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
+<g transform="translate(1256 259) scale(1.0000)"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1292" y="280" font-size="22" text-anchor="start" font-weight="650" fill="#007967">db · PostgreSQL</text>
+<text x="1256" y="319" font-size="21" text-anchor="start" font-weight="600" fill="#182746">17 + pgvector</text>
+<text x="1256" y="357" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">关闭 TCP，使用套接字</text>
+<rect x="1238" y="447" width="274" height="143" rx="16" fill="#FFFFFF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(1256 469) scale(1.0000)"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1292" y="490" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">redis · Redis 7.4</text>
+<text x="1256" y="530" font-size="20" text-anchor="start" font-weight="500" fill="#182746">BullMQ、限流与心跳</text>
+<text x="1256" y="563" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">内部端口 6379</text>
+<path d="M1107 289H1228" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<text x="1168" y="271" font-size="18" text-anchor="middle" font-weight="600" fill="#007967">Unix</text>
+<path d="M1107 348H1143V547H1228" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M1107 576H1228" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M1107 493H1190V358H1228" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1107 493H1190V358H1228" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<text x="413" y="505" font-size="22" text-anchor="start" font-weight="650" fill="#495D78">持久化卷</text>
+<text x="413" y="543" font-size="18" text-anchor="start" font-weight="550" fill="#182746" class="code">data + documents</text>
+<text x="637" y="543" font-size="18" text-anchor="start" font-weight="500" fill="#495D78">数据库与知识表空间</text>
+<text x="413" y="579" font-size="18" text-anchor="start" font-weight="550" fill="#182746" class="code">queue</text>
+<text x="637" y="579" font-size="18" text-anchor="start" font-weight="500" fill="#495D78">Redis AOF 日志</text>
+<g transform="translate(72 515) scale(1.0000)"><path d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3" fill="none" stroke="#A1540A" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="108" y="536" font-size="20" text-anchor="start" font-weight="600" fill="#A1540A">演示版关闭外部模型</text>
+<text x="72" y="577" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">仅供本机隔离体验</text>
+</g>
+<g id="startup">
+<g transform="translate(60 662) scale(1.0417)"><path d="M2 6h13M11 2l4 4-4 4 M22 18H9m4-4-4 4 4 4 M5 18H2 M19 6h3" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="97" y="684" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">启动依赖</text>
+<text x="233" y="684" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">迁移与表空间调整各执行一次，常驻服务通过健康检查后再启动下游</text>
+<rect x="60" y="712" width="171" height="62" rx="11" fill="#E6F7F2" stroke="none" stroke-width="1.6"/>
+<text x="145.5" y="751" font-size="20" text-anchor="middle" font-weight="600" fill="#007967">db 就绪</text>
+<rect x="283" y="712" width="192" height="62" rx="11" fill="#F1F5F9" stroke="none" stroke-width="1.6"/>
+<text x="379.0" y="751" font-size="20" text-anchor="middle" font-weight="600" fill="#495D78">migrate 迁移</text>
+<rect x="527" y="712" width="267" height="62" rx="11" fill="#F1F5F9" stroke="none" stroke-width="1.6"/>
+<text x="660.5" y="751" font-size="20" text-anchor="middle" font-weight="600" fill="#495D78">documents 调整表空间</text>
+<rect x="846" y="712" width="315" height="62" rx="11" fill="#EBF3FF" stroke="none" stroke-width="1.6"/>
+<text x="1003.5" y="751" font-size="20" text-anchor="middle" font-weight="600" fill="#235DB0">Redis 就绪后启动 Worker</text>
+<rect x="1213" y="712" width="139" height="62" rx="11" fill="#EBF3FF" stroke="none" stroke-width="1.6"/>
+<text x="1282.5" y="751" font-size="20" text-anchor="middle" font-weight="600" fill="#235DB0">API 就绪</text>
+<rect x="1404" y="712" width="136" height="62" rx="11" fill="#F1F0FF" stroke="none" stroke-width="1.6"/>
+<text x="1472.0" y="751" font-size="20" text-anchor="middle" font-weight="600" fill="#5848DA">Web</text>
+<path d="M238 743H276" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M482 743H520" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M801 743H839" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M1168 743H1206" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M1359 743H1397" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+</g>
+<g id="note">
+<path d="M60 809L1540 809" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="61" y="861" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">开发环境</text>
+<path d="M182 839L182 866" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="210" y="861" font-size="22" text-anchor="start" font-weight="500" fill="#495D78">根目录 Compose 只启动 PostgreSQL（15437）和 Redis（16387）。Web（5187）、API（4187）和 Worker 在宿主机运行。</text>
+</g>
+</svg>

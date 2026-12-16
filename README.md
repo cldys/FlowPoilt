@@ -103,6 +103,10 @@ pnpm dev
 
 ## 4. 最终应用架构
 
+[六张架构图](docs/architecture/README.md)　[本地离线阅读页](docs/architecture/index.html)
+
+从系统总体图看两条运行路径，再分别查看技术、应用、AI Agent、RAG 检索与部署。下载仓库后用浏览器打开离线阅读页，可用左右方向键切图。
+
 采用 React 前端、NestJS 模块化单体与独立 Worker。Web、API、Worker 是三个应用。编辑器、AI 工具、仿真和执行共享一套领域协议，避免分别解释相同业务规则。
 
 ```mermaid

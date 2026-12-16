@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+<title id="title">FlowPilot · RAG 知识检索架构图</title>
+<desc id="desc">管理员上传文档，Worker 事务分块后存入 PostgreSQL。每个可见文档集内并用全文和向量检索。仅授权的云端候选进入百炼重排和可选的 DeepSeek 选句。</desc>
+<style>
+  text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
+  .code { font-family: "SFMono-Regular", Consolas, monospace }
+</style>
+<defs>
+<marker id="a657895" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#657895" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a5848DA" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#5848DA" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a235DB0" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#235DB0" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a007967" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#007967" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aA1540A" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#A1540A" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aAF4146" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#AF4146" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a495D78" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#495D78" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.6"/>
+<g id="heading">
+<g transform="translate(60 40) scale(1.25)"><rect width="36" height="36" rx="11" fill="#5848ed"/><path fill="white" d="M8 10.2Q8 8 10.2 8H29L24 14H14v4h8l-5 6h-3v4H8z"/><circle cx="25" cy="24.5" r="3.3" fill="#b7fcdf"/></g>
+<text x="120" y="74" font-size="32" text-anchor="start" font-weight="700" fill="#182746">FlowPilot</text>
+<path d="M293 41L293 83" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="321" y="77" font-size="40" text-anchor="start" font-weight="700" fill="#182746">RAG 知识检索架构图</text>
+<text x="61" y="128" font-size="25" text-anchor="start" font-weight="450" fill="#495D78">先检查文档可见性，再做全文和向量检索。只有单独获准的内容能送往云端，最终答案保留原句与出处。</text>
+<text x="1538" y="76" font-size="23" text-anchor="end" font-weight="600" fill="#495D78" class="code">05 / 06</text>
+<rect x="1348" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1380" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1412" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1444" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1476" y="109" width="25" height="6" rx="3" fill="#5848DA" stroke="none" stroke-width="1.6"/>
+<rect x="1508" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+</g>
+<g id="index">
+<g transform="translate(60 171) scale(1.0833)"><path d="M5 2h10l5 5v15H5z M15 2v6h5 M9 12h7m-7 5h5" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="98" y="194" font-size="24" text-anchor="start" font-weight="650" fill="#235DB0">文档索引</text>
+<text x="230" y="194" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">管理员上传，Worker 异步处理</text>
+<rect x="60" y="221" width="301" height="100" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(79 245.0) scale(1.0000)"><path d="M5 2h10l5 5v15H5z M15 2v6h5 M9 12h7m-7 5h5" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="115" y="266.0" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">录入原文</text>
+<text x="79" y="297.0" font-size="18" text-anchor="start" font-weight="500" fill="#495D78">粘贴文本、TXT 或 Markdown</text>
+<rect x="418" y="221" width="290" height="100" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(437 245.0) scale(1.0000)"><path d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="473" y="266.0" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">设置两项权限</text>
+<text x="437" y="297.0" font-size="18" text-anchor="start" font-weight="500" fill="#495D78">阅读范围与外发授权</text>
+<rect x="765" y="221" width="310" height="100" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(784 245.0) scale(1.0000)"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="820" y="266.0" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">按段落与句子分块</text>
+<text x="784" y="297.0" font-size="18" text-anchor="start" font-weight="500" fill="#495D78">每篇最多 300 块</text>
+<rect x="1132" y="221" width="408" height="100" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(1151 245.0) scale(1.0000)"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1187" y="266.0" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">PostgreSQL + pgvector</text>
+<text x="1151" y="297.0" font-size="18" text-anchor="start" font-weight="500" fill="#495D78">全文词项、本地向量与可选的百炼向量</text>
+<path d="M369 271H410" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M716 271H757" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M1083 271H1124" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+</g>
+<g id="search">
+<g transform="translate(60 360) scale(1.0833)"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="98" y="383" font-size="24" text-anchor="start" font-weight="650" fill="#007967">问题检索</text>
+<text x="230" y="383" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">API 按问题分别检索本地及获准的云端文档</text>
+<path d="M1336 329V373H962V401H204V439" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<text x="1040" y="361" font-size="18" text-anchor="start" font-weight="600" fill="#235DB0">仅检索状态为 ready 的文档</text>
+<rect x="60" y="449" width="288" height="144" rx="13" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
+<text x="204.0" y="515.0" font-size="23" text-anchor="middle" font-weight="650" fill="#007967">按身份过滤文档</text>
+<text x="204.0" y="546.0" font-size="18" text-anchor="middle" font-weight="500" fill="#495D78">工作区公开或管理员本人上传</text>
+<path d="M358 521H397V463M397 521V579" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M397 463H433" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<rect x="443" y="420" width="292" height="86" rx="13" fill="#FFFFFF" stroke="#9BD8CA" stroke-width="1.6"/>
+<text x="589.0" y="457.0" font-size="22" text-anchor="middle" font-weight="650" fill="#007967">全文检索</text>
+<text x="589.0" y="488.0" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">ts_rank 前 20 条</text>
+<path d="M397 579H433" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<rect x="443" y="536" width="292" height="86" rx="13" fill="#FFFFFF" stroke="#9BD8CA" stroke-width="1.6"/>
+<text x="589.0" y="573.0" font-size="22" text-anchor="middle" font-weight="650" fill="#007967">向量检索</text>
+<text x="589.0" y="604.0" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">余弦距离前 20 条</text>
+<path d="M745 463H781V579H745" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M781 521H827" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<rect x="837" y="449" width="302" height="144" rx="13" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
+<text x="988.0" y="515.0" font-size="23" text-anchor="middle" font-weight="650" fill="#007967">候选合并与排序</text>
+<text x="988.0" y="546.0" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">全文命中或相似度 &gt; 0.15</text>
+<path d="M1149 521H1209" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<rect x="1219" y="429" width="321" height="184" rx="16" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
+<g transform="translate(1242 451) scale(1.0833)"><path d="M3 6h7v8l-4 5H3l3-6H3z M14 6h7v8l-4 5h-3l3-6h-3z" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1280" y="474" font-size="24" text-anchor="start" font-weight="650" fill="#007967">核对原句</text>
+<text x="1242" y="513" font-size="20" text-anchor="start" font-weight="500" fill="#182746">最多保留三条匹配证据</text>
+<text x="1242" y="551" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">展示原句与文档出处</text>
+<text x="1242" y="584" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">无依据时提示补充原文</text>
+</g>
+<g id="providers">
+<rect x="60" y="651" width="464" height="129" rx="14" fill="#F1F5F9" stroke="none" stroke-width="1.6"/>
+<g transform="translate(84 675) scale(1.0000)"><path d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3" fill="none" stroke="#495D78" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="120" y="696" font-size="22" text-anchor="start" font-weight="650" fill="#495D78">本地路径</text>
+<text x="84" y="733" font-size="20" text-anchor="start" font-weight="500" fill="#182746">384 维字词特征哈希，原文留在本机</text>
+<text x="84" y="762" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">关闭云检索后仍可查已索引的文档</text>
+<rect x="551" y="651" width="989" height="129" rx="16" fill="#FFF3E2" stroke="#F4C889" stroke-width="1.6" stroke-dasharray="7 6"/>
+<g transform="translate(576 674) scale(1.0000)"><path d="M7 19h11a4 4 0 0 0 .8-8 7 7 0 0 0-13.6-1A4.6 4.6 0 0 0 7 19Z" fill="none" stroke="#A1540A" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="612" y="695" font-size="22" text-anchor="start" font-weight="650" fill="#A1540A">可选云端路径</text>
+<text x="788" y="694" font-size="20" text-anchor="start" font-weight="550" fill="#A1540A">需启用百炼且文档授权外发，本地候选不参与重排或模型选句</text>
+<text x="577" y="748" font-size="20" text-anchor="start" font-weight="550" fill="#182746">text-embedding-v4 · 512 维</text>
+<text x="944" y="748" font-size="20" text-anchor="start" font-weight="550" fill="#182746">qwen3-rerank 重排</text>
+<text x="1239" y="748" font-size="20" text-anchor="start" font-weight="550" fill="#182746">可选 DeepSeek 按编号选句</text>
+<path d="M862 741H920" fill="none" stroke="#A1540A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aA1540A)"/>
+<path d="M1162 741H1216" fill="none" stroke="#A1540A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aA1540A)"/>
+</g>
+<g id="note">
+<path d="M60 809L1540 809" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="61" y="861" font-size="22" text-anchor="start" font-weight="650" fill="#007967">失败处理</text>
+<path d="M182 839L182 866" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="210" y="861" font-size="22" text-anchor="start" font-weight="500" fill="#495D78">任一批索引失败，整篇回滚。引用阶段只允许模型选择已有证据的编号，服务端按原文展示，知识内容不进入普通对话历史。</text>
+</g>
+</svg>

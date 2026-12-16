@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+<title id="title">FlowPilot · 技术架构图</title>
+<desc id="desc">前端依赖 contracts。API 引入仿真包和数据库包，Worker 依赖数据库包。仿真和数据库运行时都使用 workflow-engine。数据库包负责 Outbox 和执行记录。</desc>
+<style>
+  text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
+  .code { font-family: "SFMono-Regular", Consolas, monospace }
+</style>
+<defs>
+<marker id="a657895" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#657895" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a5848DA" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#5848DA" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a235DB0" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#235DB0" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a007967" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#007967" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aA1540A" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#A1540A" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aAF4146" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#AF4146" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a495D78" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#495D78" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.6"/>
+<g id="heading">
+<g transform="translate(60 40) scale(1.25)"><rect width="36" height="36" rx="11" fill="#5848ed"/><path fill="white" d="M8 10.2Q8 8 10.2 8H29L24 14H14v4h8l-5 6h-3v4H8z"/><circle cx="25" cy="24.5" r="3.3" fill="#b7fcdf"/></g>
+<text x="120" y="74" font-size="32" text-anchor="start" font-weight="700" fill="#182746">FlowPilot</text>
+<path d="M293 41L293 83" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="321" y="77" font-size="40" text-anchor="start" font-weight="700" fill="#182746">技术架构图</text>
+<text x="61" y="128" font-size="25" text-anchor="start" font-weight="450" fill="#495D78">三个应用和五个共享包组成一个 TypeScript 工作区。流程引擎只负责解释流程，时钟和存储由调用方提供。</text>
+<text x="1538" y="76" font-size="23" text-anchor="end" font-weight="600" fill="#495D78" class="code">02 / 06</text>
+<rect x="1348" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1380" y="109" width="25" height="6" rx="3" fill="#5848DA" stroke="none" stroke-width="1.6"/>
+<rect x="1412" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1444" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1476" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1508" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+</g>
+<g id="workspace">
+<rect x="60" y="169" width="1480" height="64" rx="12" fill="#F1F5F9" stroke="none" stroke-width="1.6"/>
+<g transform="translate(83 188) scale(1.0417)"><path d="M7 6l-5 6 5 6 M17 6l5 6-5 6 M14 3l-4 18" fill="none" stroke="#495D78" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="120" y="210" font-size="23" text-anchor="start" font-weight="650" fill="#495D78">工程环境</text>
+<text x="315" y="210" font-size="22" text-anchor="start" font-weight="550" fill="#182746">Node.js ≥ 24</text>
+<text x="576" y="210" font-size="22" text-anchor="start" font-weight="550" fill="#182746">pnpm 11 工作区</text>
+<text x="864" y="210" font-size="22" text-anchor="start" font-weight="550" fill="#182746">Turborepo</text>
+<text x="1100" y="210" font-size="22" text-anchor="start" font-weight="550" fill="#182746">TypeScript 5.9</text>
+<text x="1370" y="210" font-size="22" text-anchor="start" font-weight="550" fill="#182746">Playwright</text>
+</g>
+<g id="apps">
+<rect x="60" y="264" width="456" height="155" rx="16" fill="#F1F0FF" stroke="#C6C0F8" stroke-width="1.6"/>
+<g transform="translate(84 284) scale(1.2083)"><path d="M2 4H22V20H2Z M2 9H22 M5 6.5h.4m2.6 0h.4 M6 13h4v4H6z M13 13h5m-5 4h4" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="125" y="310" font-size="27" text-anchor="start" font-weight="650" fill="#5848DA">Web</text>
+<text x="490" y="309" font-size="19" text-anchor="end" font-weight="550" fill="#5848DA" class="code">apps/web</text>
+<text x="84" y="356" font-size="21" text-anchor="start" font-weight="550" fill="#182746">React 19 · Vite 7 · React Flow · ELK</text>
+<text x="84" y="392" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">TanStack Query · Zustand</text>
+<rect x="572" y="264" width="456" height="155" rx="16" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(596 284) scale(1.2083)"><path d="M12 2L21 5V11Q21 18 12 22Q3 18 3 11V5Z M8 12l3 3 5-6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="637" y="310" font-size="27" text-anchor="start" font-weight="650" fill="#235DB0">API</text>
+<text x="1002" y="309" font-size="19" text-anchor="end" font-weight="550" fill="#235DB0" class="code">apps/api</text>
+<text x="596" y="356" font-size="21" text-anchor="start" font-weight="550" fill="#182746">NestJS 11 · Express · JWT · RBAC</text>
+<text x="596" y="392" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">REST 命令与查询 · SSE 事件流</text>
+<rect x="1084" y="264" width="456" height="155" rx="16" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(1108 284) scale(1.2083)"><path d="M3 3h18v6H3z M3 15h18v6H3z M6 6h1m-1 12h1 M11 6h6m-6 12h6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1149" y="310" font-size="27" text-anchor="start" font-weight="650" fill="#235DB0">Worker</text>
+<text x="1514" y="309" font-size="19" text-anchor="end" font-weight="550" fill="#235DB0" class="code">apps/worker</text>
+<text x="1108" y="356" font-size="21" text-anchor="start" font-weight="550" fill="#182746">NestJS 11 · BullMQ 5 · ioredis</text>
+<text x="1108" y="392" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">任务投递与消费、索引和会话清理</text>
+<path d="M524 341H564" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)" marker-start="url(#a5848DA)"/>
+</g>
+<g id="packages">
+<path d="M287 428V467" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)"/>
+<path d="M800 428V467" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<path d="M1312 428V467" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M990 426V446H1143V467" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<rect x="60" y="476" width="456" height="95" rx="13" fill="#FFFFFF" stroke="#C6C0F8" stroke-width="1.6"/>
+<g transform="translate(79 494.5) scale(1.1250)"><path d="M7 6l-5 6 5 6 M17 6l5 6-5 6 M14 3l-4 18" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="118" y="518.5" font-size="25" text-anchor="start" font-weight="650" fill="#5848DA">contracts</text>
+<text x="79" y="549.5" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">Zod 4 校验节点、端口、变量和接口</text>
+<rect x="572" y="476" width="456" height="95" rx="13" fill="#FFFFFF" stroke="#9BD8CA" stroke-width="1.6"/>
+<g transform="translate(591 494.5) scale(1.1250)"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="630" y="518.5" font-size="25" text-anchor="start" font-weight="650" fill="#007967">simulation-engine</text>
+<text x="591" y="549.5" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">虚拟时钟、轮次状态和独立断言</text>
+<rect x="1084" y="476" width="456" height="95" rx="13" fill="#FFFFFF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(1103 494.5) scale(1.1250)"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1142" y="518.5" font-size="25" text-anchor="start" font-weight="650" fill="#235DB0">database</text>
+<text x="1103" y="549.5" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">TypeORM · pg · 运行时和模型适配</text>
+<rect x="60" y="609" width="456" height="83" rx="13" fill="#F1F5F9" stroke="#D5DFEC" stroke-width="1.6"/>
+<g transform="translate(79 623.5) scale(1.0417)"><path d="M8 5H4v17h16V5h-4 M8 2h8v5H8z M8 14l3 3 5-6" fill="none" stroke="#495D78" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="116" y="645.5" font-size="23" text-anchor="start" font-weight="650" fill="#495D78">config</text>
+<text x="79" y="676.5" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">API、Worker 和数据库包读取配置</text>
+<path d="M800 579V601" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<path d="M1312 579V601" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<rect x="572" y="609" width="968" height="83" rx="13" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
+<g transform="translate(591 623.5) scale(1.0417)"><path d="M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h4m4-6h-4v12h4" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="628" y="645.5" font-size="23" text-anchor="start" font-weight="650" fill="#007967">workflow-engine</text>
+<text x="591" y="676.5" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">校验并编译流程图，按节点输入选择出口或请求业务动作。仅依赖 contracts。</text>
+</g>
+<g id="dependencies">
+<text x="60" y="749" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">任务投递</text>
+<rect x="210" y="711" width="270" height="58" rx="10" fill="#EBF3FF" stroke="none" stroke-width="1.6"/>
+<text x="345.0" y="749" font-size="21" text-anchor="middle" font-weight="600" fill="#235DB0">PostgreSQL 事务</text>
+<rect x="543" y="711" width="274" height="58" rx="10" fill="#EBF3FF" stroke="none" stroke-width="1.6"/>
+<text x="680.0" y="749" font-size="21" text-anchor="middle" font-weight="600" fill="#235DB0">Outbox 到期记录</text>
+<rect x="880" y="711" width="267" height="58" rx="10" fill="#EBF3FF" stroke="none" stroke-width="1.6"/>
+<text x="1013.5" y="749" font-size="21" text-anchor="middle" font-weight="600" fill="#235DB0">Worker 认领并投递</text>
+<rect x="1210" y="711" width="330" height="58" rx="10" fill="#EBF3FF" stroke="none" stroke-width="1.6"/>
+<text x="1375.0" y="749" font-size="21" text-anchor="middle" font-weight="600" fill="#235DB0">BullMQ 消费并推进一步</text>
+<path d="M489 740H534" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M826 740H871" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<path d="M1156 740H1201" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+</g>
+<g id="note">
+<path d="M60 809L1540 809" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="61" y="861" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">依赖方向</text>
+<path d="M182 839L182 866" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="210" y="861" font-size="22" text-anchor="start" font-weight="500" fill="#495D78">图中标出主要调用。三个应用都依赖 contracts，只有服务端能连接存储和模型。队列消息只携带执行编号与版本。</text>
+</g>
+</svg>

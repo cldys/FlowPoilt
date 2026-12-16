@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+<title id="title">FlowPilot · 系统总体架构图</title>
+<desc id="desc">访客和工作台账号通过 React 访问 API。API 内完成隔离仿真，测试和已发布版本的事件经数据库和队列交给 Worker。两条路径都加载共享流程引擎。</desc>
+<style>
+  text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
+  .code { font-family: "SFMono-Regular", Consolas, monospace }
+</style>
+<defs>
+<marker id="a657895" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#657895" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a5848DA" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#5848DA" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a235DB0" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#235DB0" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a007967" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#007967" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aA1540A" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#A1540A" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="aAF4146" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#AF4146" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+<marker id="a495D78" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="10" refY="6" markerWidth="13" markerHeight="12"><path d="M1 1L10 6L1 11" stroke="#495D78" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.6"/>
+<g id="heading">
+<g transform="translate(60 40) scale(1.25)"><rect width="36" height="36" rx="11" fill="#5848ed"/><path fill="white" d="M8 10.2Q8 8 10.2 8H29L24 14H14v4h8l-5 6h-3v4H8z"/><circle cx="25" cy="24.5" r="3.3" fill="#b7fcdf"/></g>
+<text x="120" y="74" font-size="32" text-anchor="start" font-weight="700" fill="#182746">FlowPilot</text>
+<path d="M293 41L293 83" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="321" y="77" font-size="40" text-anchor="start" font-weight="700" fill="#182746">系统总体架构图</text>
+<text x="61" y="128" font-size="25" text-anchor="start" font-weight="450" fill="#495D78">同一份流程定义有两条运行路径。沙箱用虚拟时间验证规则，Worker 按实际时间推进演示任务。</text>
+<text x="1538" y="76" font-size="23" text-anchor="end" font-weight="600" fill="#495D78" class="code">01 / 06</text>
+<rect x="1348" y="109" width="25" height="6" rx="3" fill="#5848DA" stroke="none" stroke-width="1.6"/>
+<rect x="1380" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1412" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1444" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1476" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="1508" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+</g>
+<g id="web">
+<rect x="60" y="176" width="306" height="447" rx="16" fill="#F1F0FF" stroke="#C6C0F8" stroke-width="1.6"/>
+<g transform="translate(89 202) scale(1.2083)"><path d="M2 4H22V20H2Z M2 9H22 M5 6.5h.4m2.6 0h.4 M6 13h4v4H6z M13 13h5m-5 4h4" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="130" y="228" font-size="27" text-anchor="start" font-weight="650" fill="#5848DA">React 前端</text>
+<rect x="94" y="255" width="238" height="108" rx="10" fill="#FFFFFF" stroke="#C6C0F8" stroke-width="1.6"/>
+<path d="M94 277L332 277" fill="none" stroke="#C6C0F8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M143 277L143 363" fill="none" stroke="#C6C0F8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="108" cy="266" r="3" fill="#5848DA"/>
+<circle cx="119" cy="266" r="3" fill="#C6C0F8"/>
+<circle cx="130" cy="266" r="3" fill="#C6C0F8"/>
+<rect x="104" y="291" width="28" height="5" rx="2" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="104" y="307" width="28" height="5" rx="2" fill="#5848DA" stroke="none" stroke-width="1.6"/>
+<rect x="104" y="323" width="28" height="5" rx="2" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<rect x="104" y="339" width="28" height="5" rx="2" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
+<path d="M184 320h33m25 0h18v-20h19m-19 20v20h19" fill="none" stroke="#5848DA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="161" y="309" width="24" height="22" rx="5" fill="#F1F0FF" stroke="#5848DA" stroke-width="1.6"/>
+<circle cx="173" cy="320" r="3" fill="#5848DA"/>
+<rect x="217" y="309" width="24" height="22" rx="5" fill="#F1F0FF" stroke="#5848DA" stroke-width="1.6"/>
+<circle cx="229" cy="320" r="3" fill="#5848DA"/>
+<rect x="279" y="289" width="24" height="22" rx="5" fill="#E6F7F2" stroke="#007967" stroke-width="1.6"/>
+<circle cx="291" cy="300" r="3" fill="#007967"/>
+<rect x="279" y="329" width="24" height="22" rx="5" fill="#FFF3E2" stroke="#A1540A" stroke-width="1.6"/>
+<circle cx="291" cy="340" r="3" fill="#A1540A"/>
+<text x="86" y="417" font-size="21" text-anchor="start" font-weight="650" fill="#182746">访客</text>
+<text x="171" y="417" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">体验六个场景</text>
+<text x="86" y="470" font-size="21" text-anchor="start" font-weight="650" fill="#182746">运营</text>
+<text x="171" y="470" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">编排、仿真、发布</text>
+<text x="86" y="523" font-size="21" text-anchor="start" font-weight="650" fill="#182746">审批人</text>
+<text x="171" y="523" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">复核送审快照</text>
+<text x="86" y="576" font-size="21" text-anchor="start" font-weight="650" fill="#182746">管理员</text>
+<text x="171" y="576" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">角色与知识管理</text>
+</g>
+<g id="access">
+<path d="M377 371H487" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)"/>
+<text x="432" y="351" font-size="20" text-anchor="middle" font-weight="600" fill="#5848DA">REST</text>
+<path d="M487 433H377" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)"/>
+<text x="432" y="469" font-size="20" text-anchor="middle" font-weight="600" fill="#5848DA">SSE</text>
+<rect x="498" y="176" width="360" height="447" rx="16" fill="#FFFFFF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(526 202) scale(1.2500)"><path d="M12 2L21 5V11Q21 18 12 22Q3 18 3 11V5Z M8 12l3 3 5-6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="568" y="229" font-size="28" text-anchor="start" font-weight="650" fill="#235DB0">NestJS API</text>
+<text x="527" y="269" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">身份、角色与资源归属校验</text>
+<path d="M526 298L830 298" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(526 323) scale(1.0417)"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="563" y="345" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">测试场景中心</text>
+<text x="527" y="381" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">个人副本、进度与重置</text>
+<g transform="translate(526 426) scale(1.0417)"><path d="M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h4m4-6h-4v12h4" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="563" y="448" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">流程管理</text>
+<text x="527" y="484" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">草稿修订、审批与发布</text>
+<g transform="translate(526 529) scale(1.0417)"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3Z M19 2v6m-3-3h6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="563" y="551" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">Copilot 与知识库</text>
+<text x="527" y="587" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">提案预览、规则预审与引用</text>
+</g>
+<g id="execution">
+<path d="M869 265H997" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
+<text x="933" y="246" font-size="20" text-anchor="middle" font-weight="600" fill="#007967">画布快照</text>
+<path d="M869 529H997" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
+<text x="933" y="510" font-size="20" text-anchor="middle" font-weight="600" fill="#235DB0">事件入库</text>
+<rect x="1008" y="176" width="532" height="174" rx="16" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
+<g transform="translate(1036 197) scale(1.1667)"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1076" y="222" font-size="26" text-anchor="start" font-weight="650" fill="#007967">隔离仿真</text>
+<text x="1512" y="221" font-size="20" text-anchor="end" font-weight="600" fill="#007967">API 进程内</text>
+<text x="1036" y="273" font-size="22" text-anchor="start" font-weight="500" fill="#182746">虚拟时钟推进事件，每轮独立计算权益</text>
+<text x="1036" y="314" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">逐单核对预期，生成差异报告和回放</text>
+<path d="M1274 350L1274 372" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1274 425L1274 449" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1029" y="372" width="490" height="53" rx="10" fill="#F1F5F9" stroke="none" stroke-width="1.6"/>
+<text x="1274" y="406" font-size="22" text-anchor="middle" font-weight="600" fill="#495D78">两端各自加载  workflow-engine</text>
+<rect x="1008" y="449" width="532" height="174" rx="16" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
+<g transform="translate(1036 470) scale(1.1667)"><path d="M3 3h18v6H3z M3 15h18v6H3z M6 6h1m-1 12h1 M11 6h6m-6 12h6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1076" y="495" font-size="26" text-anchor="start" font-weight="650" fill="#235DB0">持久化执行</text>
+<text x="1512" y="494" font-size="20" text-anchor="end" font-weight="600" fill="#235DB0">Worker 进程</text>
+<text x="1036" y="546" font-size="22" text-anchor="start" font-weight="500" fill="#182746">领取到期任务，通过 BullMQ 投递和消费</text>
+<text x="1036" y="587" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">等待、重试、恢复，按动作键防止重复入账</text>
+</g>
+<g id="dependencies">
+<rect x="60" y="663" width="1480" height="111" rx="14" fill="#F6F8FC" stroke="none" stroke-width="1.6"/>
+<g transform="translate(88 687) scale(1.0417)"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="125" y="709" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">PostgreSQL 17 + pgvector</text>
+<text x="88" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">流程快照、执行流水、仿真报告与知识</text>
+<g transform="translate(618 687) scale(1.0417)"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="655" y="709" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">Redis 7.4</text>
+<text x="618" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">任务队列、心跳与访客限流</text>
+<g transform="translate(1053 687) scale(1.0417)"><path d="M7 19h11a4 4 0 0 0 .8-8 7 7 0 0 0-13.6-1A4.6 4.6 0 0 0 7 19Z" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="1090" y="709" font-size="23" text-anchor="start" font-weight="650" fill="#5848DA">可选模型服务</text>
+<text x="1053" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">本地网关、DeepSeek 对话、百炼检索</text>
+<path d="M586 685L586 751" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1021 685L1021 751" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="note">
+<path d="M60 809L1540 809" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="61" y="861" font-size="22" text-anchor="start" font-weight="650" fill="#5848DA">业务边界</text>
+<path d="M182 839L182 866" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="210" y="861" font-size="22" text-anchor="start" font-weight="500" fill="#495D78">测试执行和发布演示共用个人演示账本。沙箱结果单独保存，所有路径均不向真实客户发券、加分或发送短信。</text>
+</g>
+</svg>
