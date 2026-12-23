@@ -1,75 +1,28 @@
-# FlowPilot 项目协作约定
+<!-- ordo:init:v1:start -->
+## Codex 协作约定
 
-本项目使用 OpenSpec 和 Git。产品是营销流程编排、仿真和测试场景中心。以下规则约束开发项目的 AI。产品内的 Copilot 只处理营销流程，没有 Git、部署或审批权限。
+开始任务先读 `.ordo/rules/common.md`，按实际影响加载专项规则。用户决定产品方向并按效果验收。Codex 负责分析、按需规划、设计、实现、验证修复、独立审查和本地交付。
 
-## 自主拆分和推进
+### 按用户意图选择流程
 
-1. 确认用户本次授权范围。只有方案请求时可完成规格、任务和文档提交。实现需要实现授权。获得功能实现授权后，在该范围内自行分阶段、验证和本地提交，不要求用户逐个确认任务或 commit。推送、上线和破坏性操作遵循各自的授权边界。
-2. 首先读取当前目录指令，运行 `git status --short --branch`、`openspec list` 和 `openspec list --specs`，再检查相关代码、测试、已生效规格和活动变更。保留用户未提交的修改，明确每个文件的归属。
-3. 按用户能观察和验收的结果划分阶段。标明前置依赖、输入输出、失败行为、验收示例、迁移及回退。已有变更继续使用原 ID，新能力才使用 `openspec new change <change-id>`。不为每个页面、层次或文件建立一个变更。
-4. 在变更目录维护 `proposal.md`、`design.md`、`specs/<capability>/spec.md` 和 `tasks.md`。每个要求至少给一组 WHEN / THEN。用 `- [ ] 1.1 ...` 表示可验证任务。提交规格前执行 `openspec validate <change-id> --strict --no-interactive`。更新已有能力时基于当前已生效规格编写完整增量。
-5. 优先选依赖已满足、可独立验证的任务。发现任务过大就按行为继续细分，发现任务不可分割就合并到同一提交。可独立上线或回退的两个结果优先拆开。一个变更可对应多次提交，任务数不决定提交数。
-6. 为每个行为补齐实现、必要测试和文档。执行针对该结果的验证，检查关联回归、`git diff --check` 和差异。确认完成后在同一次提交勾选任务。失败或受阻的任务保留未完成，记录阻塞原因，继续其他可验证工作。
-7. 用 `git add -- <明确路径>` 或交互暂存选定改动，核查 `git diff --cached --stat`、`git diff --cached` 和 `git diff --cached --check`。只提交自己的范围，不夹带已暂存的其他内容。提交后查看实际哈希、涉及文件和剩余状态。
-8. 阶段结束执行关联集成测试、全量严格校验和适用的端到端验收。实现、测试、迁移说明、文档和交付条件均满足后，才可按授权归档。归档前核对规格差异，执行 `openspec archive <change-id>` 后再次运行 `openspec validate --all --strict --no-interactive`，核对主规格及归档目录。归档记录使用相同 ID。
-9. 交付报告按结果列出变更 ID、完成和未完成任务、验证命令及实际结果、提交哈希、风险和下一步。提交 ID 仅放在报告里，避免为记录刚产生的哈希再修改项目状态页。区分规格验证、实现测试、人工验收和发布。
+- 只问现状或讨论时保持只读。简单问题直接回答，项目探索使用 `.agents/skills/openspec-explore/SKILL.md`。
+- 只要求正式方案时，查重并使用 `.agents/skills/openspec-propose/SKILL.md`。提出推荐、影响及验收场景后停在规划阶段。称赞方案不算授权实施。
+- 已授权的常规提案修订，按 OpenSpec CLI 的状态和指引核对关联工件，仅更新方案。用户明确选用 `.agents/skills/openspec-update-change/SKILL.md` 时按该交互流程逐项确认。
+- 明确要求开发、修复或交付时，在授权范围内自主推进到本地提交。常规技术选型、实现步骤、任务分工和代码审查由 Codex 决定。仅在重大设计分歧、影响业务方向的决策、不可逆高风险操作或确实无法自行解决的阻塞处询问用户。
+- 实施前自主判断行为契约是否变化并简述理由。恢复既有行为或契约不变的维护直接开发和验证。契约变化时优先更新已有规格，独立新能力才新建规格，按复杂度规划。独立审查复核判断。
+- 涉及 OpenSpec 时先读项目版 `.agents/skills/openspec/SKILL.md`。已授权实施已有变更时参考 `.agents/skills/openspec-apply-change/SKILL.md` 的状态和任务规则，按证据恢复。若宿主选中用户级同名技能，报告实际来源并核对项目版。
+- 验证和独立审查通过后，仅对已完成的正式变更同步规格并归档。参考 `.agents/skills/openspec-archive-change/SKILL.md` 和 `.agents/skills/openspec-sync-specs/SKILL.md`，只同步一次。技术归档不代表用户验收。
+- 按独立任务将实现、测试和相关规格一起提交，遵循 Conventional Commits，默认不推送。大型需求需要提前评审时，可按通用规则单独提交提案。
 
-## 提交消息
+### 工程与交付
 
-采用 [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)。FlowPilot 沿用用户提供的 MarketFlow 项目约定，包括类型集合、中文摘要、长度限制和 OpenSpec 引用。
+使用机器级 Superpowers。故障先用 `superpowers:systematic-debugging` 查根因，行为变化用 `superpowers:test-driven-development` 做回归。主 Agent 使用 `superpowers:requesting-code-review` 发起新上下文只读审查，用 `superpowers:receiving-code-review` 核实并处理意见。审查者不再派发。
 
-```text
-type(scope): 中文摘要
+完成前用 `superpowers:verification-before-completion` 实测当前版本。交付或请求验收报告时读取 `.agents/skills/ordo-acceptance-report/SKILL.md`。跳过重复的 `brainstorming`、`writing-plans`、`executing-plans` 和 `finishing-a-development-branch` 默认流程。
 
-可选正文，说明动机、影响和必要的迁移步骤。
+涉及界面、交互或客户端数据消费时读 `.ordo/rules/frontend.md`。纯样式变化只验证受影响的界面。
 
-Refs: change-id
-```
+涉及服务端行为、权限、数据或对外契约时读 `.ordo/rules/backend.md`。核对响应和实际业务结果。
 
-- 标题使用小写英文类型。范围可省略，填写时匹配 `[a-z][a-z0-9]*(?:-[a-z0-9]+)*`。英文冒号后一个空格。摘要包含中文，用动词说明具体结果，不以中文或英文句号、空格结束。整行最多 72 个 Unicode 码点，按码点而非字节或 UTF-16 单元计数。
-- 正文与标题空一行。复杂修改说明动机、影响、行为变化或兼容性。避免只写“更新”“修复问题”。
-- 尾注与前文空一行，多个尾注连续书写。直接对应 OpenSpec 变更时，每个变更独占一行 `Refs: <change-id>`，使用实际小写变更名。提案、实现、修复和归档均沿用该 ID。无关联省略，禁止引用碰巧活跃的变更。
-- 不兼容变更在冒号前加 `!` 或使用 `BREAKING CHANGE: 影响说明` 尾注。涉及数据或 API 迁移时建议两者都写，并说明迁移与回退办法。
-- 优先使用业务范围。同一功能跨前后端无需拆分。AI 预审统一用 `ai-review`。新能力可以增加范围词汇。
-
-| 类型 | 适用改动 | 常用范围 |
-|---|---|---|
-| `feat` | 新增用户可见能力 | campaign、agent、retrieval、scenario |
-| `fix` | 修正错误行为 | approval、auth |
-| `refactor` | 保持外部行为的结构改进 | server、shared |
-| `perf` | 有测量依据的性能改进 | knowledge、db |
-| `docs` | 文档、提案、规格、归档 | openspec、product、architecture |
-| `test` | 独立测试、回归用例 | chat、customer、simulation |
-| `style` | 仅格式或空白 | web |
-| `build` | 依赖、构建及打包 | infra、server |
-| `ci` | 持续集成流程 | repo 或省略 |
-| `chore` | 仓库维护、AI 开发工具 | repo、skills |
-| `revert` | 撤销既有修改，正文写明原提交与原因 | 原模块 |
-
-## 提交边界与示例
-
-一个提交对应能独立说明、验证和回退的结果。代码、必要类型、迁移、回归测试、关联文档和状态更新一起提交。互不依赖的修复和重构分开。独立完成的规格和文档可单独提交。提交规划文件不表示实现、验收或批准发布。
-
-不提交半成品、未解决的验证失败、空变更、临时输出、凭证、真实客户资料或归属不清的内容。功能新增时所含的必要回归测试跟随功能，独立增加的回归用例可用 `test`。
-
-```text
-docs(openspec): 定义六个测试场景及隔离重置规则
-
-Refs: add-scenario-center
-```
-
-```text
-feat(scenario): 支持重置当前场景并隔离迟到任务
-
-Refs: add-scenario-center
-```
-
-```text
-feat(campaign)!: 将优惠金额单位切换为分
-
-存量金额转换为整数分，客户端同步转换显示值。回退时停止写入并恢复旧字段与备份。
-
-BREAKING CHANGE: 活动金额接口只接收整数分
-```
-
-例如“重置当前场景”应包含入口、后端作用域校验、旧任务隔离、回归测试和任务勾选。“批量重置我的全部场景”可另行验收。此处仅为粒度示例。
+变更跨端流程或接口契约时读 `.ordo/rules/fullstack.md`，同时使用前端和后端规则，核对提供方、消费方和联调结果。
+<!-- ordo:init:v1:end -->
