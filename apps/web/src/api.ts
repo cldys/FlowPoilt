@@ -20,12 +20,18 @@ export class ApiError extends Error {
   }
 }
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-export async function api(path: string, body?: unknown, method = body ? 'POST' : 'GET') {
+export async function api(
+  path: string,
+  body?: unknown,
+  method = body ? 'POST' : 'GET',
+  signal?: AbortSignal,
+) {
+  const timeout = AbortSignal.timeout(8000)
   const result = await fetch('/api' + path, {
     method,
     headers: { 'X-FlowPilot': 'web', 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(8000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   if (!result.ok) {
     if (result.status === 401 && path !== '/auth/login') {

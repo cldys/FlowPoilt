@@ -48,6 +48,7 @@ import {
   type Campaign,
 } from './campaign-actions'
 import { ReviewTasks } from './review-tasks'
+import { useSessionActivity } from './session-activity'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
@@ -566,6 +567,7 @@ export function Workspace({
   exiting: boolean
   exitFailed: boolean
 }) {
+  useSessionActivity(!exiting)
   const canEdit = who.permissions.includes('workflow:manage-own')
   const [{ route, entry }, setNavigation] = useState({ route: location.hash, entry: 0 })
   const id = /^#\/workflows\/([0-9a-f-]{36})$/.exec(route)?.[1]

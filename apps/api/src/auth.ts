@@ -25,7 +25,7 @@ import { matchesPassword } from '@flowpilot/database'
 import { loginSchema, profileSchema, type Profile } from '@flowpilot/contracts'
 import { Services } from './services'
 
-const ttl = 30 * 60
+const idleSeconds = 2 * 60 * 60
 const cookieName = 'fp_session'
 const jwtPolicy = { issuer: 'flowpilot-api', audience: 'flowpilot-web' } as const
 export type Session = { profile: Profile; sessionId: string }
@@ -109,6 +109,20 @@ export class AuthController {
       secure: this.services.config.NODE_ENV === 'production',
     }
   }
+  private signSession(sessionId: string) {
+    return this.jwt.signAsync(
+      { sid: sessionId },
+      {
+        ...jwtPolicy,
+        algorithm: 'HS256',
+        secret: this.services.config.JWT_SECRET,
+        expiresIn: idleSeconds,
+      },
+    )
+  }
+  private setSessionCookie(res: Response, token: string) {
+    res.cookie(cookieName, token, { ...this.cookieOptions, maxAge: idleSeconds * 1000 })
+  }
   @Post('auth/login')
   @HttpCode(200)
   async login(
@@ -145,25 +159,35 @@ export class AuthController {
       const [session] = await tx.query(
         `INSERT INTO auth_sessions(user_id,expires_at)
          SELECT id,now()+ $2 * interval '1 second' FROM users WHERE id=$1 AND active RETURNING id`,
-        [user.id, ttl],
+        [user.id, idleSeconds],
       )
       if (!session) throw new UnauthorizedException()
       await tx.query(
         "INSERT INTO audit_events(actor_id,action,resource_type) VALUES($1,'auth.login','session')",
         [user.id],
       )
-      return this.jwt.signAsync(
-        { sid: session.id },
-        {
-          ...jwtPolicy,
-          algorithm: 'HS256',
-          secret: this.services.config.JWT_SECRET,
-          expiresIn: ttl,
-        },
-      )
+      return this.signSession(session.id)
     })
-    res.cookie(cookieName, token, { ...this.cookieOptions, maxAge: ttl * 1000 })
+    this.setSessionCookie(res, token)
     return { authenticated: true }
+  }
+
+  @Post('auth/activity')
+  @UseGuards(SessionGuard)
+  @HttpCode(204)
+  async activity(@Actor() session: Session, @Res({ passthrough: true }) res: Response) {
+    const db = await this.services.connect()
+    const token = await this.signSession(session.sessionId)
+    // A concurrent logout or expiry between the guard and this write must win.
+    const [, affected] = await db.query(
+      `UPDATE auth_sessions s
+       SET expires_at=GREATEST(s.expires_at, now() + $2 * interval '1 second')
+       WHERE s.id=$1 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+         AND EXISTS (SELECT 1 FROM users u WHERE u.id=s.user_id AND u.active)`,
+      [session.sessionId, idleSeconds],
+    )
+    if (!affected) throw new UnauthorizedException()
+    this.setSessionCookie(res, token)
   }
 
   @Get('me')

@@ -208,6 +208,8 @@ test(
       assert.equal((await http(search + '0')).status, 400)
       const writes = []
       page.on('request', (req) => {
+        if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/auth/activity')
+          return
         if (req.method() !== 'GET') writes.push(req.method())
       })
       for (const i of [2, 4]) {

@@ -112,6 +112,7 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
   app.setGlobalPrefix('api')
   app.useBodyParser('json', { limit: '2mb' })
   app.use('/api/me', (req, res) => res.json(actors[req.headers['x-lab-actor'] ?? 'operator']))
+  app.use('/api/auth/activity', (_req, res) => res.status(204).end())
   app.useStaticAssets(resolve('apps/web/dist'))
   await app.listen(0, '127.0.0.1')
   t.after(() => app.close())
