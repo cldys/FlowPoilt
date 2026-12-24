@@ -23,6 +23,7 @@ test('DeepSeek 显式启用，密钥只发往固定端点，本地模型不携�
       assert.equal(url, 'https://api.deepseek.com/chat/completions')
       assert.ok(init.headers.Authorization === 'Bearer synthetic-test-only')
       assert.equal(JSON.parse(init.body).thinking.type, 'disabled')
+      assert.ok(JSON.parse(init.body).max_tokens >= 2048)
     } else {
       assert.ok(url.startsWith('http://127.0.0.1:'))
       assert.equal(init.headers.Authorization, undefined)
@@ -35,7 +36,7 @@ test('DeepSeek 显式启用，密钥只发往固定端点，本地模型不携�
   for (const gateway of [cloud, { port: 1234, model: 'lab' }]) {
     await database.requestModel(gateway, {
       messages: [],
-      promptVersion: 'test',
+      promptVersion: 'review-v2',
       attempt: 1,
       log: async (c) => logs.push(c),
     })

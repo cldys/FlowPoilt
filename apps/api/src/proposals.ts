@@ -3,16 +3,18 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import {
   workflowDocument,
   template,
-  validateGraph,
   proposalCommand,
   decideProposal,
   type AiInput,
-  type Proposal,
   type Command,
   type Comparison,
   type WorkflowDocument,
 } from '@flowpilot/contracts'
 import type { DataSource } from 'typeorm'
+import type { Proposal } from '@flowpilot/contracts'
+import { createGraphProposal } from './copilot-graph'
+import { checkedPatch, configProposal } from './config-proposal'
+export { checkedPatch }
 function fen(raw: string) {
   return Math.round(Number(raw) * 100)
 }
@@ -58,24 +60,36 @@ export function targets(doc: WorkflowDocument) {
     coupon: coupons.length === 1 ? coupons[0] : undefined,
   }
 }
-export function checkedPatch(
-  input: AiInput,
-  after: WorkflowDocument,
-  changes: Proposal['changes'],
-): Proposal {
-  const doc = workflowDocument.parse(after)
-  if (
-    validateGraph(doc.definition).length ||
-    !changes.length ||
-    isDeepStrictEqual(doc, input.document)
-  )
-    throw new BadRequestException('提案无效')
-  return { before: input.document, revision: input.revision, after: doc, changes }
-}
 export function propose(input: AiInput, raw: unknown) {
+  const parsed = proposalCommand.safeParse(raw)
+  if (!parsed.success) throw new BadRequestException('提案格式或字段无效，请重新生成。')
+  const { edit } = parsed.data
+  if (edit.kind === 'create') return createGraphProposal(input, edit.definition)
+  if (edit.kind === 'configure') return configProposal(input, edit.updates)
+  // Older model tools used a single unnamed coupon or payment condition.
+  if (input.source === 'model' && edit.kind !== 'reward') {
+    const { amount, coupon } = targets(input.document)
+    if (edit.kind === 'face' && coupon)
+      return configProposal(input, [
+        { nodeId: coupon.id, field: 'amountFen', value: edit.couponFen, reason: '调整券面额' },
+      ])
+    if (edit.kind === 'threshold' && amount) {
+      const node = input.document.definition.nodes.find((n) => n.id === amount.nodeId)
+      if (node?.type === 'condition')
+        return configProposal(input, [
+          {
+            nodeId: node.id,
+            field: 'when.rules.' + node.config.when.rules.indexOf(amount.rule) + '.value',
+            value: edit.thresholdFen,
+            reason: '调整实付门槛',
+          },
+        ])
+    }
+    throw new BadRequestException('无法唯一定位修改目标，请指定节点。')
+  }
   const expected = intent(input.instruction, !input.document.definition.nodes.length)
-  const { edit } = proposalCommand.parse(raw)
-  if (!isDeepStrictEqual(expected, edit)) throw Error('编辑范围不匹配')
+  if (!isDeepStrictEqual(expected, edit))
+    throw new BadRequestException('编辑范围不匹配，请明确要调整的节点和数值。')
   const create = edit.kind === 'reward'
   const after = create ? template('reward') : structuredClone(input.document)
   const { amount, coupon } = targets(after)
@@ -88,7 +102,7 @@ export function propose(input: AiInput, raw: unknown) {
       to: '支付后查询会员，仅达标会员发券，否则结束',
     })
   if ('thresholdFen' in edit) {
-    if (!amount) throw Error('无法唯一定位金额条件')
+    if (!amount) throw new BadRequestException('无法唯一定位实付条件，请指定节点。')
     changes.push({
       nodeId: amount.nodeId,
       label: '实付门槛',
@@ -98,7 +112,7 @@ export function propose(input: AiInput, raw: unknown) {
     amount.rule.value = edit.thresholdFen
   }
   if ('couponFen' in edit) {
-    if (!coupon) throw Error('无法唯一定位发券节点')
+    if (!coupon) throw new BadRequestException('无法唯一定位发券节点，请指定节点。')
     changes.push({
       nodeId: coupon.id,
       label: '券面额',

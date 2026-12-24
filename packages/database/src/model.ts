@@ -94,7 +94,9 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     status: 'failed',
     elapsedMs: 0,
   }
-  const timeout = AbortSignal.timeout(15000)
+  const composing = request.promptVersion === 'copilot-v3'
+  const reviewing = request.promptVersion === 'review-v2'
+  const timeout = AbortSignal.timeout(composing || reviewing ? 45000 : 15000)
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout
   let content = '',
     args = '',
@@ -126,7 +128,10 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
         messages: request.messages,
         temperature: 0,
         ...(cloud
-          ? { thinking: { type: 'disabled' }, max_tokens: request.tool ? 2048 : 512 }
+          ? {
+              thinking: { type: 'disabled' },
+              max_tokens: composing ? 8192 : request.tool || reviewing ? 2048 : 512,
+            }
           : {}),
         stream: true,
         stream_options: { include_usage: true },

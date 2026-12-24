@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Sparkles, X, ArrowUp, Square } from 'lucide-react'
+import { Sparkles, X, ArrowUp, Square, Check, LoaderCircle } from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
 import { Knowledge, Reference } from './knowledge'
 import { fitOptions } from './canvas'
@@ -22,14 +22,71 @@ type Turn = {
   instruction: string
   source: AiInput['source']
   answer: string
-  tool?: string
+  steps: string[]
   call?: AiCall
   messageId?: string
   patch?: Proposal
   sample?: SimulationExample
   citations?: Citation[]
-  state: 'active' | 'done' | 'error'
+  state: 'active' | 'done' | 'error' | 'stopped'
 }
+
+// Selecting a model does not guarantee a call. A local check may have ended the turn.
+function originLabel({ citations, source, call, state }: Turn) {
+  if (citations || source === 'knowledge') return '知识库检索'
+  if (source === 'cases') return '规则生成'
+  if (source === 'demo') return '预置演示'
+  if (!call && state === 'done') return '未调用模型'
+}
+
+function Progress({ turn }: { turn: Turn }) {
+  const { steps, state, call } = turn
+  if (state === 'active') {
+    const current = steps.at(-1) ?? '正在发送请求'
+    return (
+      <div role="status" className="aiProgress">
+        {steps.slice(0, -1).map((step, i) => (
+          <span key={i}>
+            <Check size={14} aria-hidden />
+            {step}
+          </span>
+        ))}
+        <strong aria-current="step">
+          <LoaderCircle size={15} aria-hidden />
+          {current}
+        </strong>
+      </div>
+    )
+  }
+  const origin = originLabel(turn)
+  const status =
+    state === 'stopped'
+      ? '已停止'
+      : state === 'error'
+        ? '未完成'
+        : turn.patch
+          ? '已生成提案'
+          : '已完成'
+  const summary = (
+    <>
+      {origin && <span>{origin}</span>}
+      {call && <span>{call.model}</span>}
+      <span>{status}</span>
+    </>
+  )
+  if (!steps.length) return <small className="aiTrace">{summary}</small>
+  return (
+    <details className="aiTrace">
+      <summary>{summary}</summary>
+      <ol aria-label="处理记录">
+        {steps.map((step, i) => (
+          <li key={i}>{step}</li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
 async function messages(
   id: string,
   input: AiInput,
@@ -111,15 +168,24 @@ export function Copilot({
   }, [open, session, store])
   useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [turns, open])
+    const panel = log.current
+    if (!open || library || !panel) return
+    // Follow the active step, then start at the result so long reviews don't hide their findings.
+    const result = panel.querySelector('article:last-child .aiTrace')
+    if (result) {
+      panel.scrollTop +=
+        result.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8
+    } else {
+      panel.scrollTop = panel.scrollHeight
+    }
+  }, [turns, open, library])
   function update(fn: (turn: Turn) => Turn) {
     setTurns((list) => [...list.slice(0, -1), fn(list.at(-1)!)])
   }
   function stop() {
     active.current?.abort()
     active.current = null
-    update((t) => ({ ...t, state: 'error', answer: '已停止，未修改画布。' }))
+    update((t) => ({ ...t, state: 'stopped', answer: '已停止，未修改画布。' }))
   }
   async function send() {
     if (!session || !input.trim() || active.current) return
@@ -129,7 +195,10 @@ export function Copilot({
     const instruction = input.trim()
     setReview(undefined)
     setInput('')
-    setTurns((list) => [...list, { instruction, source, answer: '', state: 'active' }])
+    setTurns((list) => [
+      ...list,
+      { instruction, source, answer: '', steps: [], state: 'active' },
+    ])
     try {
       await messages(
         session.id,
@@ -139,11 +208,15 @@ export function Copilot({
           update((t) => {
             switch (event.type) {
               case 'tool':
-                return { ...t, tool: event.text }
+                return { ...t, steps: [...t.steps, event.text] }
               case 'text':
-                return { ...t, answer: t.answer + event.text }
+                return {
+                  ...t,
+                  answer: t.answer + event.text,
+                  steps: t.answer ? t.steps : [...t.steps, '接收回复'],
+                }
               case 'error':
-                return { ...t, state: 'error', answer: event.text }
+                return { ...t, state: 'error', answer: event.text, call: event.call }
               case 'done':
                 return {
                   ...t,
@@ -172,9 +245,13 @@ export function Copilot({
       if (active.current === controller) active.current = null
     }
   }
+  const nodes = store.getState().doc.definition.nodes
+  const model = source === 'model'
+  const canChangeCoupon = nodes.filter((n) => n.type === 'coupon').length === 1
   return (
     <aside
       style={open ? undefined : { display: 'none' }}
+      data-open={open}
       className="inspector copilot"
       aria-label="编排助手"
     >
@@ -184,7 +261,9 @@ export function Copilot({
         <button disabled={busy} onClick={() => startReview({})}>
           规则预审
         </button>
-        <button onClick={() => setLibrary(!library)}>{library ? '返回对话' : '知识库'}</button>
+        <button disabled={busy} onClick={() => setLibrary(!library)}>
+          {library ? '返回对话' : '知识库'}
+        </button>
         <button aria-label="关闭助手" onClick={close}>
           <X size={16} />
         </button>
@@ -209,9 +288,11 @@ export function Copilot({
           {error ||
             (!session
               ? '正在建立会话…'
-              : session.available
-                ? '可切换至' + session.modelLabel + '。'
-                : '模型不可用，可使用预置演示。')}{' '}
+              : model
+                ? '发送后，模型将读取你的指令和当前流程。'
+                : session.available
+                  ? '可切换至' + session.modelLabel + '，按当前画布编排或预审。'
+                  : '模型不可用，可使用预置演示。')}{' '}
           助手无权审批、发布或发放权益。
           {session?.cloudSearch && ' 云端问答会将问题与获准原句交给已启用的模型。'}
         </p>
@@ -220,20 +301,36 @@ export function Copilot({
             检查当前画布的流程结构
           </button>
         )}
-        {!turns.length && !review && (source === 'demo' || source === 'model') && (
-          <button
-            className="aiHint"
-            onClick={() =>
-              setInput(
-                store.getState().doc.definition.nodes.length
-                  ? '只把金额门槛调到 150 元'
-                  : rewardBrief,
-              )
-            }
-          >
-            {store.getState().doc.definition.nodes.length ? '修改实付门槛' : '生成会员满额礼'}
-          </button>
-        )}
+        {!turns.length &&
+          !review &&
+          (source === 'demo' || model) &&
+          (!nodes.length ? (
+            <button
+              className="aiHint"
+              onClick={() =>
+                setInput(
+                  model
+                    ? '用户注册后赠送 100 积分，等待 24 小时后发送一条欢迎短信，然后结束。'
+                    : rewardBrief,
+                )
+              }
+            >
+              {model ? '生成注册奖励流程' : '生成会员满额礼'}
+            </button>
+          ) : model ? (
+            <button
+              className="aiHint"
+              onClick={() => setInput('请逐条解释当前流程的触发条件、分支和最终结果。')}
+            >
+              解释当前流程
+            </button>
+          ) : (
+            canChangeCoupon && (
+              <button className="aiHint" onClick={() => setInput('把券面额改为 30 元')}>
+                修改券面额
+              </button>
+            )
+          ))}
         {!turns.length && !review && (
           <button
             className="aiHint"
@@ -242,23 +339,15 @@ export function Copilot({
               setInput(store.getState().saved.brief)
             }}
           >
-            生成边界用例
+            生成边界用例 · 会员满额礼
           </button>
         )}
         {turns.map((t, i) => (
           <article key={i}>
             <p className="aiQuestion">{t.instruction}</p>
-            <small>
-              {t.source === 'cases'
-                ? '规则生成'
-                : t.citations || t.source === 'knowledge'
-                  ? '知识库原文'
-                  : t.source === 'demo'
-                    ? '预置演示'
-                    : session?.modelLabel}{' '}
-              · {t.tool ?? '准备中'}
-            </small>
-            <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer || '正在处理…'}</p>
+            {t.state !== 'active' && <Progress turn={t} />}
+            {t.answer && <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer}</p>}
+            {t.state === 'active' && <Progress turn={t} />}
             {t.sample && (
               <button
                 className="aiHint"
@@ -294,6 +383,14 @@ export function Copilot({
           void send()
         }}
       >
+        {!busy && source === 'demo' && session?.available && (
+          <div className="aiMode">
+            <small>{review ? '演示仅预审会员满额礼' : '更多活动可用模型编排'}</small>
+            <button type="button" onClick={() => setSource('model')}>
+              切换到模型
+            </button>
+          </div>
+        )}
         {review && (
           <div>
             <small>
@@ -315,9 +412,11 @@ export function Copilot({
           aria-label="给助手的指令"
           rows={3}
           placeholder={
-            review || source === 'cases'
-              ? '请粘贴独立的活动规则原文…'
-              : '描述活动规则或想调整的条件…'
+            source === 'cases'
+              ? '请粘贴会员满额礼的规则原文…'
+              : review
+                ? '请粘贴独立的活动规则原文…'
+                : '描述活动规则或想调整的条件…'
           }
           maxLength={2000}
           value={input}
@@ -332,7 +431,7 @@ export function Copilot({
           >
             <option value="demo">预置演示</option>
             {!review && <option value="knowledge">知识库问答</option>}
-            {!review && <option value="cases">生成边界用例</option>}
+            {!review && <option value="cases">生成边界用例 · 会员满额礼</option>}
             <option value="model" disabled={!session?.available}>
               {session?.modelLabel ?? '模型服务'}
             </option>
@@ -406,6 +505,7 @@ function Preview({
   return (
     <section className="aiProposal">
       <strong>变更预览 · 修订 {patch.revision}</strong>
+      {!result && <span className="aiPending">{busy ? '确认中' : '待确认'}</span>}
       {patch.changes.map((item, i) => (
         <div key={i}>
           <button

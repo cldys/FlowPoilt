@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { SimulationExample } from './simulation'
-import { workflowDocument } from './workflow/schema'
+import { nodeTypes, workflowDocument } from './workflow/schema'
 export const aiSession = z.strictObject({ workflowId: z.uuid() })
 export const aiInput = z.strictObject({
   instruction: z
@@ -27,7 +27,8 @@ export type AiCall = {
   elapsedMs: number
 }
 export type AiEvent =
-  | { type: 'tool' | 'text' | 'error'; text: string }
+  | { type: 'tool' | 'text'; text: string }
+  | { type: 'error'; text: string; call?: AiCall }
   | {
       type: 'done'
       messageId: string
@@ -79,19 +80,64 @@ export const reviewResult = z.strictObject({
     .max(4),
 })
 const money = z.int().positive().max(999999999)
+export const configUpdate = z.strictObject({
+  nodeId: plain(64),
+  field: plain(100),
+  value: z.union([
+    z.int().nonnegative(),
+    z.string().min(1).max(1000),
+    z.boolean(),
+    z.array(plain(30)).min(2).max(10),
+  ]),
+  reason: plain(500),
+})
+export type ConfigUpdate = z.infer<typeof configUpdate>
+export const configUpdates = z.array(configUpdate).min(1).max(100)
+// Keep the model tool compact. The server parses the complete graph with workflowDefinition.
+const creation = z.strictObject({
+  kind: z.literal('create'),
+  definition: z.strictObject({
+    schemaVersion: z.literal(1).optional(),
+    nodes: z
+      .array(
+        z.strictObject({
+          id: plain(64),
+          type: z.enum(nodeTypes),
+          config: z.record(z.string(), z.unknown()),
+        }),
+      )
+      .min(1)
+      .max(100),
+    edges: z
+      .array(
+        z.strictObject({
+          source: plain(64),
+          sourcePort: z.enum(['next', 'yes', 'no']),
+          target: plain(64),
+        }),
+      )
+      .max(200),
+  }),
+})
+const configuration = z.strictObject({ kind: z.literal('configure'), updates: configUpdates })
 export const proposalCommand = z.strictObject({
   edit: z.discriminatedUnion('kind', [
+    creation,
+    configuration,
     z.strictObject({ kind: z.literal('reward'), thresholdFen: money, couponFen: money }),
     z.strictObject({ kind: z.literal('threshold'), thresholdFen: money }),
     z.strictObject({ kind: z.literal('face'), couponFen: money }),
   ]),
 })
 export type Command = z.infer<typeof proposalCommand>['edit']
-export const proposalTool = {
-  name: 'propose',
-  description:
-    '只生成预览。空画布 reward 表示会员单笔实付满额发券，活动期间每人一次。threshold 只调门槛，face 只调面额。金额用分。缺少信息时先询问。',
-  parameters: z.toJSONSchema(proposalCommand),
+export function proposalToolFor(empty: boolean) {
+  return {
+    name: 'propose',
+    description: empty
+      ? '为当前空白画布编排完整流程。返回 edit.kind=create 和 edit.definition，包含 nodes 与 edges。'
+      : '仅生成修改预览。edit.kind=configure，updates 每项只改一个 config 叶字段，field 不含 config 前缀。金额用分，节点标识用原值。',
+    parameters: z.toJSONSchema(z.strictObject({ edit: empty ? creation : configuration })),
+  }
 }
 export const decideProposal = z.discriminatedUnion('decision', [
   z.strictObject({ decision: z.literal('reject') }),

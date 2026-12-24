@@ -39,6 +39,7 @@ test('T05 · 错单定位、拒绝后确认两项修复，独立重跑才改变�
   const { draft, browser, api, db } = await lab(t)
   const saved = await draft(broken(), c.rewardBrief)
   const page = await browser(saved.id)
+  await page.setViewportSize({ width: 1280, height: 800 })
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('仿真预检').click()
   await button('确认并运行').click()
@@ -50,13 +51,25 @@ test('T05 · 错单定位、拒绝后确认两项修复，独立重跑才改变�
     await button(decision).waitFor()
     const patch = page.locator('.aiProposal').last()
     assert.equal(await patch.locator('div').count(), 2)
-    if (decision === '拒绝') {
-      await page.setViewportSize({ width: 390, height: 844 })
-      const panel = page.locator('.copilot [role="log"]')
-      assert.ok(
-        await panel.evaluate((el) => el.clientHeight > 360 && el.scrollWidth <= el.clientWidth),
-      )
-      await page.setViewportSize({ width: 1440, height: 900 })
+    const panel = page.locator('.copilot [role="log"]')
+    const [log, preview, report] = await Promise.all([
+      panel.boundingBox(),
+      patch.boundingBox(),
+      page.locator('.lab').boundingBox(),
+    ])
+    assert.ok(log.height > 360 && log.x >= report.x + report.width)
+    assert.ok(preview.y >= log.y && preview.y + preview.height <= log.y + log.height + 1)
+    for (const section of [panel, page.locator('.lab')])
+      assert.ok(await section.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    if (decision === '确认应用') {
+      const scrollable = await panel.evaluate((el) => {
+        const bottom = el.scrollTop
+        el.scrollTop = 0
+        const moved = el.scrollTop < bottom
+        el.scrollTop = bottom
+        return moved
+      })
+      assert.ok(scrollable)
     }
     assert.match(await patch.innerText(), /O03 · 原文要求满额/)
     assert.match(await patch.innerText(), /O05 · 原文限制整个活动/)

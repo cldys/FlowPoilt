@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lab, database, send } from './fixture.mjs'
+import { lab, database, send, contracts } from './fixture.mjs'
 const k1 = {
   title: 'K1',
   body: '会员满额礼规则。仅会员单笔实付满 100 元时赠送一张 20 元券。每人整个活动期间限领一次。',
@@ -45,6 +45,42 @@ test('A05 A06 · 索引、原文引用、权限先于召回、无依据与角色
   actors.admin.permissions = ['workflow:manage-own']
   assert.deepEqual(await search(question, 'admin'), [])
   assert.equal((await http('knowledge/' + b.id, undefined, 'admin')).status, 404)
+})
+test('模型模式的知识问答仍要原文依据，咨询画布、创建及改券走模型', async (t) => {
+  const { api, draft, ask, gateway } = await lab(t)
+  const saved = await draft(contracts.template('welcome'))
+  const session = await api('ai/sessions', { workflowId: saved.id })
+  let calls = 0
+  await gateway((body, frame) => {
+    calls++
+    frame({ choices: [{ delta: { content: '生日奖励为999元。' }, finish_reason: 'stop' }] })
+  })
+  const run = async (instruction) =>
+    (
+      await ask(session, {
+        source: 'model',
+        instruction,
+        revision: saved.revision,
+        document: saved.document,
+      })
+    )
+      .map((e) => e.text)
+      .join('')
+  for (const question of [
+    '知识库文档里的生日奖励是什么',
+    '内部测试标记是什么',
+    '会员生日有什么奖励',
+    '赠券金额是多少',
+  ]) {
+    const answer = await run(question)
+    assert.match(answer, /未找到依据/)
+    assert.doesNotMatch(answer, /999/)
+  }
+  assert.equal(calls, 0)
+  for (const instruction of ['生成生日活动', '修改赠券金额到30元', '当前画布券面额是多少']) {
+    assert.match(await run(instruction), /等待模型/)
+  }
+  assert.equal(calls, 3)
 })
 test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', async (t) => {
   const { api, db, browser } = await lab(t)
