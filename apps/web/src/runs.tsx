@@ -20,7 +20,6 @@ import {
 import {
   demoSchema,
   detailSchema,
-  draftSchema,
   executionDetail,
   type DemoOrder,
   executionSummary,
@@ -30,7 +29,7 @@ import {
   type ExecutionDetail,
   type NodeType,
 } from '@flowpilot/contracts'
-import { api, ApiError, queryClient } from './api'
+import { api, ApiError, queryClient, useCampaigns } from './api'
 import './runs.css'
 
 const labels = {
@@ -92,10 +91,7 @@ function Overview({ user }: { user: string }) {
   const [activity, setActivity] = useState('')
   const [revision, setRevision] = useState('')
   const [source, setSource] = useState('')
-  const list = useQuery({
-    queryKey: ['drafts', user],
-    queryFn: async () => draftSchema.array().parse(await api('/workflows')),
-  })
+  const list = useCampaigns(user)
   const params = new URLSearchParams()
   if (activity) params.set('workflowId', activity)
   if (revision) params.set('revision', revision)
@@ -254,10 +250,7 @@ function Start({
     queryFn: async () => (await api('/demo/payment-examples')) as Sample[],
   })
   const sample = examples.data?.find((s) => s.eventId === example)
-  const list = useQuery({
-    queryKey: ['drafts', user],
-    queryFn: async () => draftSchema.array().parse(await api('/workflows')),
-  })
+  const list = useCampaigns(user)
   const demo = useQuery({
     queryKey: ['demo', user],
     queryFn: async () => demoSchema.parse(await api('/demo')),

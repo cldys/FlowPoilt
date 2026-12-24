@@ -1,5 +1,5 @@
-import { QueryClient } from '@tanstack/react-query'
-import { profileSchema, type LoginInput } from '@flowpilot/contracts'
+import { QueryClient, useQuery } from '@tanstack/react-query'
+import { campaignSummary, profileSchema, type LoginInput } from '@flowpilot/contracts'
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -30,6 +30,13 @@ export async function api(path: string, body?: unknown, method = body ? 'POST' :
     throw new ApiError(result.status)
   }
   return result.status === 204 ? null : result.json()
+}
+export function useCampaigns(user: string) {
+  return useQuery({
+    queryKey: ['drafts', user],
+    queryFn: async () => campaignSummary.array().parse(await api('/workflows?includeStatus=1')),
+    gcTime: 0,
+  })
 }
 export async function me() {
   try {

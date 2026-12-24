@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import {
-  draftSchema,
   detailSchema,
   template,
   templateNames,
@@ -28,7 +27,7 @@ import {
   ChevronRight,
   ShieldCheck,
 } from 'lucide-react'
-import { api, ApiError, queryClient } from './api'
+import { api, ApiError, queryClient, useCampaigns } from './api'
 import { Brand } from './brand'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
@@ -282,24 +281,29 @@ function Activity({ id }: { id: string }) {
   )
 }
 
-function Drafts({ id }: { id: string }) {
+const statusLabels = {
+  DRAFT: '草稿',
+  PENDING: '待审批',
+  APPROVED: '待发布',
+  REJECTED: '已驳回',
+  PUBLISHED: '已发布',
+}
+
+function Campaigns({ id }: { id: string }) {
   const [edit, setEdit] = useState<DraftEdit | null>(null)
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState('')
-  const drafts = useQuery({
-    queryKey: ['drafts', id],
-    queryFn: async () => draftSchema.array().parse(await api('/workflows')),
-  })
+  const campaigns = useCampaigns(id)
   const open = useMutation({
     mutationFn: async (key: string) => detailSchema.parse(await api('/workflows/' + key)),
     onSuccess: setEdit,
   })
-  const matches = (drafts.data ?? []).filter((d) =>
+  const matches = (campaigns.data ?? []).filter((d) =>
     (d.title + ' ' + d.brief).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   )
   const close = () => {
     setEdit(null)
-    void drafts.refetch()
+    void campaigns.refetch()
   }
   useEffect(() => {
     if (!notice) return
@@ -344,7 +348,7 @@ function Drafts({ id }: { id: string }) {
       <div className="toolbar">
         <h2 className="sectionTitle">
           <Workflow size={18} />
-          我的草稿<span>{drafts.data?.length ?? 0}</span>
+          我的营销活动<span>{campaigns.data?.length ?? 0}</span>
         </h2>
         <div className="field">
           <Search size={16} />
@@ -352,22 +356,22 @@ function Drafts({ id }: { id: string }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索名称或规则"
-            aria-label="搜索草稿"
+            aria-label="搜索营销活动"
           />
         </div>
       </div>
-      <section className="list" aria-label="草稿列表">
-        {drafts.isPending ? (
+      <section className="list" aria-label="营销活动列表">
+        {campaigns.isPending ? (
           <div className="empty">正在加载…</div>
-        ) : drafts.isError ? (
-          <button className="empty" onClick={() => void drafts.refetch()}>
+        ) : campaigns.isError ? (
+          <button className="empty" onClick={() => void campaigns.refetch()}>
             加载失败，点击重试
           </button>
         ) : !matches.length ? (
           <div className="empty">
             <FileText size={26} />
-            <b>{search ? '没有匹配的草稿' : '还没有草稿'}</b>
-            <p>{search ? '试试其他关键词。' : '选择上方模板，或新建一份活动草稿。'}</p>
+            <b>{search ? '没有匹配的营销活动' : '还没有营销活动'}</b>
+            <p>{search ? '试试其他关键词。' : '选择上方模板，或点击「新建草稿」创建活动。'}</p>
           </div>
         ) : (
           matches.map((d) => (
@@ -385,8 +389,13 @@ function Drafts({ id }: { id: string }) {
                   <p>{d.brief || '暂无活动规则'}</p>
                 </div>
                 <span className="rev">
-                  修订 {d.revision}
-                  {d.publishedRevision ? ' · 已发布 ' + d.publishedRevision : ''}
+                  <span className="campaignBadge" data-status={d.revisionStatus}>
+                    {statusLabels[d.revisionStatus]}
+                  </span>
+                  <span>修订 {d.revision}</span>
+                  {d.publishedRevision && d.publishedRevision !== d.revision && (
+                    <span className="activeRevision">修订 {d.publishedRevision} 生效中</span>
+                  )}
                 </span>
                 <time>{timestamp(d.updatedAt)}</time>
                 <ChevronRight size={16} />
@@ -550,7 +559,7 @@ export function Workspace({
             <Runs user={who.id} route={route} key={route} />
           </Suspense>
         ) : canEdit && tab === 'drafts' ? (
-          <Drafts id={who.id} />
+          <Campaigns id={who.id} />
         ) : (
           <Activity id={who.id} />
         )}

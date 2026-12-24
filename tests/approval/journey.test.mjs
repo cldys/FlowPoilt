@@ -225,7 +225,8 @@ test(
         assert.deepEqual(await api('executions/' + run.id), run)
       }
       await click(page, '工作台')
-      await visible(page, '修订 4 · 已发布 4')
+      await visible(page, '修订 4')
+      await visible(page, '已发布')
       assert.deepEqual(writes, [])
       assert.deepEqual(await ledger(db), before)
       assert.deepEqual(errors, [])

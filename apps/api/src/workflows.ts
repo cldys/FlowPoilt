@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Query,
   Param,
   Body,
   UseGuards,
@@ -86,12 +87,22 @@ export class WorkflowController {
   constructor(private readonly services: Services) {}
 
   @Get()
-  async list(@Actor() user: Session) {
+  async list(@Actor() user: Session, @Query('includeStatus') includeStatus?: string) {
     const db = await this.services.connect()
+    // Older clients reject unknown fields in the list response.
+    const statusColumn =
+      includeStatus === '1'
+        ? `CASE WHEN w.revision = w.published_revision THEN 'PUBLISHED'
+                ELSE COALESCE(a.status, 'DRAFT') END AS "revisionStatus",`
+        : ''
     return db.query(
-      `SELECT ${columns},published_revision AS "publishedRevision",
-         (SELECT v.title FROM workflow_versions v WHERE v.workflow_id=workflows.id AND v.revision=workflows.published_revision) AS "publishedTitle"
-       FROM workflows WHERE owner_id=$1 ORDER BY updated_at DESC,id DESC`,
+      `SELECT w.id, w.title, w.brief, w.revision, w.updated_at AS "updatedAt",
+              ${statusColumn}
+              w.published_revision AS "publishedRevision", v.title AS "publishedTitle"
+       FROM workflows w
+       LEFT JOIN approvals a ON a.workflow_id = w.id AND a.revision = w.revision
+       LEFT JOIN workflow_versions v ON v.workflow_id = w.id AND v.revision = w.published_revision
+       WHERE w.owner_id = $1 ORDER BY w.updated_at DESC, w.id DESC`,
       [user.profile.id],
     )
   }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { approvalSummary } from './approval'
 import { workflowDocument } from './workflow/schema'
 export * from './workflow/schema'
 export * from './workflow/validate'
@@ -44,6 +45,9 @@ export const draftSchema = draftInput.extend({
   publishedTitle: z.string().nullable().optional(),
 })
 export type Draft = z.infer<typeof draftSchema>
+export const campaignSummary = draftSchema.extend({
+  revisionStatus: z.enum(['DRAFT', ...approvalSummary.shape.status.options, 'PUBLISHED']),
+})
 export const detailSchema = draftSchema.extend({ document: workflowDocument })
 export type DraftDetail = z.infer<typeof detailSchema>
 export type DraftInput = z.infer<typeof draftInput>
