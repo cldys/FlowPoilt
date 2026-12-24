@@ -1,8 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { CheckCircle2, Clock3, FileCheck2, RefreshCw, Undo2 } from 'lucide-react'
 import {
-  approvalSummary,
   releaseSchema,
   approvalDetail,
   approverSchema,
@@ -14,7 +13,8 @@ import {
   type Approval,
   type Profile,
 } from '@flowpilot/contracts'
-import { api, ApiError, queryClient } from './api'
+import { api, ApiError, queryClient, useApprovals } from './api'
+import { approvalLabels as labels, approvalTime as stamp } from './approval-display'
 import { Difference } from './editor/comparison'
 import { describe, opLabel, portLabel } from './editor/model'
 import './approvals.css'
@@ -44,9 +44,6 @@ function conditions(group: Condition, variables: Variables): string {
     })
     .join(group.logic === 'and' ? ' 且 ' : ' 或 ')
 }
-const labels = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }
-const stamp = (date: string) =>
-  new Date(date).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 function errorText(e: Error) {
   if (e instanceof ApiError) {
     if (e.status === 409) return '状态已变化，请刷新后核对最新修订和审批记录。'
@@ -95,11 +92,13 @@ function Releases({
   user,
   refresh,
   base,
+  showHistory,
 }: {
   a: Approval
   user: string
   refresh: () => void
   base?: number
+  showHistory: boolean
 }) {
   const path = '/workflows/' + a.workflowId
   const history = useQuery({
@@ -145,7 +144,7 @@ function Releases({
         </button>
       )}
       {history.data.length > 0 && (
-        <details>
+        <details open={showHistory}>
           <summary>发布历史 · {history.data.length}</summary>
           {history.data.map((r) => (
             <div className="releaseRow" key={r.revision}>
@@ -201,11 +200,13 @@ function Snapshot({
   who,
   refresh,
   base,
+  showHistory,
 }: {
   id: string
   who: Profile
   refresh: () => void
   base?: number
+  showHistory: boolean
 }) {
   const [comment, setComment] = useState('')
   const detail = useQuery({
@@ -247,7 +248,9 @@ function Snapshot({
         )}
         {a.comment && <blockquote>{a.comment}</blockquote>}
       </div>
-      {mine && <Releases a={a} user={who.id} refresh={refresh} base={base} />}
+      {mine && (
+        <Releases a={a} user={who.id} refresh={refresh} base={base} showHistory={showHistory} />
+      )}
       <p className="reportLine">
         {a.report
           ? a.report.name + ' · ' + a.report.total + ' 笔断言，' + a.report.failed + ' 笔不符'
@@ -335,14 +338,14 @@ function Snapshot({
     </article>
   )
 }
-export default function Approvals({ who, workflow }: { who: Profile; workflow?: string }) {
-  const [selected, select] = useState('')
+export default function Approvals({ who, route }: { who: Profile; route: string }) {
+  const [, , scope, target, view] = route.split('/')
+  const review = scope === 'review'
+  const workflow =
+    !review && who.permissions.includes('workflow:manage-own') ? scope : undefined
+  const [selected, select] = useState<string>()
   const [filter, setFilter] = useState('all')
-  const list = useQuery({
-    queryKey: ['approvals', who.id],
-    queryFn: async () => approvalSummary.array().parse(await api('/approvals')),
-    gcTime: 0,
-  })
+  const list = useApprovals(who.id)
   const draft = useQuery({
     queryKey: ['reviewDraft', who.id, workflow],
     enabled: !!workflow,
@@ -373,7 +376,19 @@ export default function Approvals({ who, workflow }: { who: Profile; workflow?: 
         ? a.submitterId === who.id
         : a.status === 'PENDING' && a.submitterId !== who.id),
   )
-  const chosen = rows.find((a) => a.id === selected) ?? rows[0]
+  // A workbench link refers to one submission, even when older pending items sort first.
+  const linked = selected === undefined && (review || !!target)
+  const chosen = linked
+    ? rows.find((a) =>
+        review ? a.id === target : a.workflowId === scope && a.revision === Number(target),
+      )
+    : (rows.find((a) => a.id === selected) ?? rows[0])
+  // Keep an opened workbench link on the visible snapshot without resetting the active filter.
+  useEffect(() => {
+    if (!target || linked || !chosen) return
+    const path = workflow ? workflow + '/' + chosen.revision : 'review/' + chosen.id
+    window.history.replaceState(null, '', '#/approvals/' + path)
+  }, [target, linked, chosen, workflow])
   const current = draft.data
   const submitted = current && history.find((a) => a.revision === current.revision)
   return (
@@ -426,7 +441,10 @@ export default function Approvals({ who, workflow }: { who: Profile; workflow?: 
                     <button
                       key={key}
                       aria-pressed={key === filter}
-                      onClick={() => setFilter(key)}
+                      onClick={() => {
+                        select(chosen?.id ?? '')
+                        setFilter(key)
+                      }}
                     >
                       {label}
                     </button>
@@ -461,11 +479,16 @@ export default function Approvals({ who, workflow }: { who: Profile; workflow?: 
               who={who}
               refresh={refresh}
               base={current?.revision}
+              showHistory={linked && view === 'history'}
             />
+          ) : linked ? (
+            <div className="list empty" role="alert">
+              未找到指定的审批申请，请刷新或检查权限。
+            </div>
           ) : (
             <div className="list empty">
               <FileCheck2 size={26} />
-              <b>还没有送审快照</b>
+              <b>{filter === 'pending' ? '暂无待我审批的申请' : '还没有送审快照'}</b>
               <p>
                 {workflow
                   ? '提交后，由另一位审批人核对当前修订。'

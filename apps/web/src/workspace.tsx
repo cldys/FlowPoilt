@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import {
   detailSchema,
@@ -28,10 +36,18 @@ import {
   ArrowUp,
   ChevronDown,
   ListFilter,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
 import { api, ApiError, queryClient, useCampaigns } from './api'
 import { Brand } from './brand'
+import {
+  CampaignActions,
+  CampaignDialog,
+  showSubmission,
+  type Campaign,
+} from './campaign-actions'
+import { ReviewTasks } from './review-tasks'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
@@ -137,7 +153,7 @@ function DraftDialog({
     },
     onSuccess: (result) => onSave(result, enter.current),
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current!
     element.showModal()
     return () => element.close()
@@ -295,6 +311,7 @@ const statusLabels = {
 
 function Campaigns({ id }: { id: string }) {
   const [edit, setEdit] = useState<DraftEdit | null>(null)
+  const [action, setAction] = useState<Campaign | null>(null)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [ascending, setAscending] = useState(false)
@@ -372,6 +389,15 @@ function Campaigns({ id }: { id: string }) {
           </span>
         </h2>
         <div className="campaignFilters">
+          <button
+            className="refreshCampaigns"
+            aria-label="刷新活动"
+            title="刷新活动"
+            disabled={campaigns.isFetching}
+            onClick={() => void campaigns.refetch()}
+          >
+            <RefreshCw size={16} />
+          </button>
           <div className="field statusFilter">
             <ListFilter size={16} aria-hidden="true" />
             <select
@@ -439,7 +465,9 @@ function Campaigns({ id }: { id: string }) {
                   <td>
                     <button
                       className="campaignName"
-                      onClick={() => open.mutate(d.id)}
+                      onClick={() =>
+                        d.revisionStatus === 'DRAFT' ? open.mutate(d.id) : showSubmission(d)
+                      }
                       disabled={open.isPending}
                     >
                       <b title={d.title}>{d.title}</b>
@@ -464,19 +492,12 @@ function Campaigns({ id }: { id: string }) {
                   </td>
                   <td>
                     <div className="campaignActions">
-                      <button onClick={() => open.mutate(d.id)} disabled={open.isPending}>
-                        编辑
-                      </button>
-                      <button onClick={() => (location.hash = '/approvals/' + d.id)}>
-                        审批
-                      </button>
-                      <button
-                        className="editGraph"
-                        onClick={() => (location.hash = '/workflows/' + d.id)}
-                      >
-                        <Workflow size={15} />
-                        编排流程
-                      </button>
+                      <CampaignActions
+                        campaign={d}
+                        edit={() => open.mutate(d.id)}
+                        busy={open.isPending}
+                        inspect={() => setAction(d)}
+                      />
                     </div>
                   </td>
                 </tr>
@@ -498,6 +519,21 @@ function Campaigns({ id }: { id: string }) {
         )}
       </section>
       {open.isError && <p role="alert">无法读取草稿，请刷新后重试。</p>}
+      {action && (
+        <CampaignDialog
+          campaign={action}
+          user={id}
+          close={(message) => {
+            setAction(null)
+            if (message) {
+              setNotice(message)
+              void queryClient.invalidateQueries({ queryKey: ['approvals', id] })
+              void queryClient.invalidateQueries({ queryKey: ['activity', id] })
+            }
+            void campaigns.refetch()
+          }}
+        />
+      )}
       {edit && (
         <DraftDialog
           original={edit}
@@ -531,21 +567,23 @@ export function Workspace({
   exitFailed: boolean
 }) {
   const canEdit = who.permissions.includes('workflow:manage-own')
-  const [route, setRoute] = useState(location.hash)
+  const [{ route, entry }, setNavigation] = useState({ route: location.hash, entry: 0 })
   const id = /^#\/workflows\/([0-9a-f-]{36})$/.exec(route)?.[1]
-  const canAccess = canEdit || who.permissions.includes('approval:review')
+  const canReview = who.permissions.includes('approval:review')
+  const canAccess = canEdit || canReview
   const tab =
     canAccess && route.startsWith('#/approvals')
       ? 'approvals'
-      : route.startsWith('#/executions')
+      : canEdit && route.startsWith('#/executions')
         ? 'runs'
-        : route === '#/activity'
+        : route === '#/activity' || !canAccess
           ? 'history'
           : 'drafts'
   useEffect(() => {
     function navigate() {
       const next = location.hash
-      if (next === route) return
+      // Selecting a snapshot replaces the URL in place. Reopening the original link is a new visit.
+      if (next === route && !next.startsWith('#/approvals')) return
       if (
         id &&
         document.querySelector('[data-dirty="true"]') &&
@@ -554,7 +592,7 @@ export function Workspace({
         history.replaceState(null, '', '#/workflows/' + id)
         return
       }
-      setRoute(next)
+      setNavigation((current) => ({ route: next, entry: current.entry + 1 }))
     }
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
@@ -577,7 +615,7 @@ export function Workspace({
         <Brand />
         <nav>
           <button onClick={() => (location.hash = '/scenarios')}>测试场景中心</button>
-          {canEdit && (
+          {canAccess && (
             <button aria-pressed={tab === 'drafts'} onClick={() => (location.hash = '')}>
               工作台
             </button>
@@ -599,7 +637,7 @@ export function Workspace({
             </button>
           )}
           <button
-            aria-pressed={tab === 'history' || (!canEdit && tab !== 'approvals')}
+            aria-pressed={tab === 'history'}
             onClick={() => (location.hash = '/activity')}
           >
             操作记录
@@ -628,18 +666,17 @@ export function Workspace({
         {exitFailed && <div role="alert">退出失败，请重试。</div>}
         {tab === 'approvals' ? (
           <Suspense fallback={<div className="empty">读取申请…</div>}>
-            <Approvals
-              key={route}
-              who={who}
-              workflow={canEdit ? route.split('/')[2] : undefined}
-            />
+            <Approvals key={entry} who={who} route={route} />
           </Suspense>
         ) : canEdit && tab === 'runs' ? (
           <Suspense fallback={<div className="empty">读取执行记录…</div>}>
             <Runs user={who.id} route={route} key={route} />
           </Suspense>
-        ) : canEdit && tab === 'drafts' ? (
-          <Campaigns id={who.id} />
+        ) : tab === 'drafts' ? (
+          <>
+            {canEdit && <Campaigns id={who.id} />}
+            {canReview && <ReviewTasks user={who.id} standalone={!canEdit} />}
+          </>
         ) : (
           <Activity id={who.id} />
         )}

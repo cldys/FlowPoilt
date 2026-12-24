@@ -67,9 +67,123 @@ test('实际浏览器验证编辑、冲突、个人记录和不同账号的工�
         await visible('还没有营销活动')
         await click('退出登录')
         await login('approver-b')
-        await visible('当前账号最近的 50 次操作')
+        await page.getByRole('button', { name: '工作台', exact: true }).waitFor()
+        await page
+          .getByText(/待我审批/)
+          .first()
+          .waitFor()
         assert.equal(await page.getByRole('button', { name: '新建草稿' }).count(), 0)
+        await click('操作记录')
+        await visible('当前账号最近的 50 次操作')
         assert.deepEqual(errors, [])
+      } finally {
+        await browser.close()
+      }
+    },
+    fileURLToPath(new URL('../apps/web/dist', import.meta.url)),
+  )
+})
+
+test('工作台按修订处理驳回、发布与再次编辑，失败不产生新申请', async (t) => {
+  await withHttp(
+    t,
+    async ({ base, login, request }) => {
+      const owner = await login('operator-a')
+      const reviewer = await login('approver-b')
+      async function send(path, body, token = owner, method) {
+        const res = await request(path, token, body, method)
+        assert.ok(res.ok, path + ' ' + res.status)
+        return res.json()
+      }
+      const { id } = await send('/workflows', { title: '会员满额礼', brief: '' })
+      const path = '/workflows/' + id
+      const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+      try {
+        const page = await browser.newPage({ viewport: { width: 1024, height: 768 } })
+        page.setDefaultTimeout(5500)
+        const url = new URL('/', base).href
+        const [name, value] = owner.split('=')
+        await page.context().addCookies([{ url, name, value }])
+        const click = (name) => page.getByRole('button', { name, exact: true }).click()
+        const dialog = page.getByRole('dialog')
+        const table = page.getByRole('table', { name: '我的营销活动' })
+        await page.goto(url)
+        await click('提交审批')
+        await click('确认提交')
+        await dialog.getByRole('alert').filter({ hasText: '编排流程' }).waitFor()
+        assert.deepEqual(await send('/approvals'), [])
+        await page.keyboard.press('Escape')
+
+        const update = (baseRevision) =>
+          send(
+            path + '/draft',
+            {
+              baseRevision,
+              title: '会员满额礼',
+              brief: '当前版本 ' + (baseRevision + 1),
+              document: contracts.template('reward'),
+            },
+            owner,
+            'PUT',
+          )
+        await update(1)
+        await click('刷新活动')
+        await table.getByText('V2').waitFor()
+        await click('提交审批')
+        await send(path + '/submissions', { revision: 2 })
+        await click('确认提交')
+        await dialog.getByRole('alert').filter({ hasText: '状态已变化' }).waitFor()
+        await page.keyboard.press('Escape')
+        await table.getByText('待审批').waitFor()
+
+        // V2 仍在待审列表首位，V3 才是本次要查看的驳回记录。
+        await update(2)
+        const rejected = await send(path + '/submissions', { revision: 3 })
+        await send(
+          '/approvals/' + rejected.id + '/decision',
+          { decision: 'REJECTED', comment: '请核对新门槛' },
+          reviewer,
+        )
+        await click('刷新活动')
+        await click('查看驳回原因')
+        await dialog.getByText('请核对新门槛').waitFor()
+        await page.keyboard.press('Escape')
+        await click('修改活动')
+        await page.locator('#brief').fill('实付满 100 元')
+        await click('保存草稿')
+        await table.getByText('V4').waitFor()
+        await click('提交审批')
+        await click('确认提交')
+        await table.getByText('待审批').waitFor()
+        const approvals = await send('/approvals')
+        assert.equal(approvals.length, 3)
+        const approved = approvals.find((a) => a.revision === 4)
+        await send(
+          '/approvals/' + approved.id + '/decision',
+          { decision: 'APPROVED' },
+          reviewer,
+        )
+        await click('刷新活动')
+        await table.getByText('待发布').waitFor()
+        await click('查看详情')
+        await page.getByText('送审快照 · 修订 4').waitFor()
+        await click('工作台')
+        await click('发布活动')
+        await click('取消')
+        assert.deepEqual(await send(path + '/releases'), [])
+        await click('发布活动')
+        await click('确认发布')
+        await table.getByText('已发布').waitFor()
+        assert.deepEqual(
+          (await send(path + '/releases')).map((r) => r.approvalId),
+          [approved.id],
+        )
+        await click('修改活动')
+        await page.locator('#brief').fill('实付满 120 元')
+        await click('保存草稿')
+        await table.getByText('V5').waitFor()
+        await table.getByText('草稿').waitFor()
+        await table.getByText('V4').waitFor()
       } finally {
         await browser.close()
       }
@@ -157,6 +271,13 @@ test('活动表格按最新状态筛选，搜索与更新时间排序可组合�
         const latest = ['元旦满额礼', ...tied, '春季满额礼', '会员周年庆', '冬季满额礼']
         assert.equal(await sort.getAttribute('aria-sort'), 'descending')
         assert.deepEqual(await titles(), latest)
+        const actions = {
+          草稿: ['编辑', '编排流程', '提交审批'],
+          待审批: ['查看详情', '查看审批进度'],
+          已驳回: ['查看驳回原因', '修改活动'],
+          待发布: ['查看详情', '发布活动'],
+          已发布: ['查看详情', '修改活动', '版本历史'],
+        }
         for (const [title, status] of cases) {
           const cells = rows.filter({ hasText: title }).getByRole('cell')
           assert.equal(await cells.nth(1).textContent(), status)
@@ -165,7 +286,12 @@ test('活动表格按最新状态筛选，搜索与更新时间排序可组合�
             await cells.nth(3).textContent(),
             ['草稿', '已发布'].includes(status) ? 'V1' : '—',
           )
+          assert.deepEqual(
+            await cells.last().getByRole('button').allTextContents(),
+            actions[status],
+          )
         }
+        assert.equal(await page.getByText('待我审批', { exact: true }).count(), 0)
         for (const [title, status] of cases.slice(1, 5)) {
           await filter.selectOption({ label: status })
           assert.deepEqual(await titles(), [title])
@@ -197,13 +323,16 @@ test('活动表格按最新状态筛选，搜索与更新时间排序可组合�
         await search.fill('仅限周年')
         await rows.getByText('会员周年庆').waitFor()
         assert.equal(await rows.count(), 1)
-        for (const label of ['草稿', 'V2', 'V1', '编辑', '审批', '编排流程']) {
+        for (const label of ['草稿', 'V2', 'V1', '编辑', '提交审批', '编排流程']) {
           assert.ok(await rows.getByText(label, { exact: true }).isVisible(), label)
         }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        await rows.getByRole('button', { name: '审批', exact: true }).click()
-        await page.getByRole('button', { name: '提交审批' }).waitFor()
-        await page.getByRole('button', { name: '工作台', exact: true }).click()
+        const submit = rows.getByRole('button', { name: '提交审批', exact: true })
+        await submit.press('Enter')
+        await page.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+        assert.ok(await submit.evaluate((button) => button === document.activeElement))
+        assert.equal((await send('/approvals')).length, cases.length)
+        assert.equal(await search.inputValue(), '仅限周年')
         await rows.filter({ hasText: '会员周年庆' }).getByText('编排流程').click()
         await page.getByText('修订 2 · 已保存').waitFor()
       } finally {

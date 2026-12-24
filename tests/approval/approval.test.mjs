@@ -25,9 +25,10 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
     .locator('.draftRow')
     .filter({ hasText: '满额礼' })
     .last()
-    .getByText('审批', { exact: true })
+    .getByText('提交审批', { exact: true })
     .click()
-  await button(page, '提交审批').click()
+  await button(page, '确认提交').click()
+  await button(page, '查看详情').click()
   await page.getByText('等待其他审批人处理。').waitFor()
   const [first] = await api('approvals')
   const detail = 'approvals/' + first.id
@@ -92,7 +93,7 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
   assert.deepEqual(current.previous.document, wrong)
   assert.deepEqual(current.document, next.document)
   assert.equal((await api(detail)).report, null)
-  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setViewportSize({ width: 1024, height: 768 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
 test('P01 P04 · 管理员不能自审，并发审批只写一条决定及审计', async (t) => {

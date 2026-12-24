@@ -1,5 +1,10 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
-import { campaignSummary, profileSchema, type LoginInput } from '@flowpilot/contracts'
+import {
+  approvalSummary,
+  campaignSummary,
+  profileSchema,
+  type LoginInput,
+} from '@flowpilot/contracts'
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -35,6 +40,14 @@ export function useCampaigns(user: string) {
   return useQuery({
     queryKey: ['drafts', user],
     queryFn: async () => campaignSummary.array().parse(await api('/workflows?includeStatus=1')),
+    gcTime: 0,
+  })
+}
+export function useApprovals(user: string, enabled = true) {
+  return useQuery({
+    queryKey: ['approvals', user],
+    queryFn: async () => approvalSummary.array().parse(await api('/approvals')),
+    enabled,
     gcTime: 0,
   })
 }

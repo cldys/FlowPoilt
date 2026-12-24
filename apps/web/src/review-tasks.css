@@ -1,0 +1,24 @@
+.campaignList ~ .reviewTasks {
+  margin-top: 40px;
+}
+.reviewTasks .toggle {
+  margin-top: 0;
+}
+.reviewTasks .campaignList th:nth-child(2) {
+  width: 144px;
+}
+.reviewTasks .campaignList th:nth-last-child(2) {
+  width: 192px;
+}
+.reviewTasks .campaignList th:last-child {
+  width: 108px;
+}
+.reviewTasks td:nth-child(-n + 2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 20px;
+}
+.reviewTasks td b {
+  font-size: 14px;
+  color: #20263f;
+}
