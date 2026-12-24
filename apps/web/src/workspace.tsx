@@ -24,7 +24,10 @@ import {
   BellRing,
   LogOut,
   FileText,
-  ChevronRight,
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ListFilter,
   ShieldCheck,
 } from 'lucide-react'
 import { api, ApiError, queryClient, useCampaigns } from './api'
@@ -93,8 +96,9 @@ const eventTitles: Record<string, string> = {
   'ai.apply': '确认编排建议',
   'ai.reject': '拒绝编排建议',
 }
-const timestamp = (v: string) =>
+const timestamp = (v: string, includeYear = false) =>
   new Date(v).toLocaleString('zh-CN', {
+    year: includeYear ? 'numeric' : undefined,
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -292,15 +296,28 @@ const statusLabels = {
 function Campaigns({ id }: { id: string }) {
   const [edit, setEdit] = useState<DraftEdit | null>(null)
   const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [ascending, setAscending] = useState(false)
   const [notice, setNotice] = useState('')
   const campaigns = useCampaigns(id)
   const open = useMutation({
     mutationFn: async (key: string) => detailSchema.parse(await api('/workflows/' + key)),
     onSuccess: setEdit,
   })
-  const matches = (campaigns.data ?? []).filter((d) =>
-    (d.title + ' ' + d.brief).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-  )
+  const keyword = search.trim().toLocaleLowerCase()
+  const activities = campaigns.data ?? []
+  const matches = activities
+    .filter(
+      (d) =>
+        (!status || d.revisionStatus === status) &&
+        (d.title + ' ' + d.brief).toLocaleLowerCase().includes(keyword),
+    )
+    .sort((a, b) => (ascending ? 1 : -1) * (Date.parse(a.updatedAt) - Date.parse(b.updatedAt)))
+  const SortArrow = ascending ? ArrowUp : ArrowDown
+  const clearFilters = () => {
+    setSearch('')
+    setStatus('')
+  }
   const close = () => {
     setEdit(null)
     void campaigns.refetch()
@@ -348,73 +365,136 @@ function Campaigns({ id }: { id: string }) {
       <div className="toolbar">
         <h2 className="sectionTitle">
           <Workflow size={18} />
-          我的营销活动<span>{campaigns.data?.length ?? 0}</span>
+          我的营销活动
+          <span aria-live="polite">
+            {status || keyword ? matches.length + ' / ' : ''}
+            {activities.length}
+          </span>
         </h2>
-        <div className="field">
-          <Search size={16} />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索名称或规则"
-            aria-label="搜索营销活动"
-          />
+        <div className="campaignFilters">
+          <div className="field statusFilter">
+            <ListFilter size={16} aria-hidden="true" />
+            <select
+              aria-label="筛选活动状态"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="">全部状态</option>
+              {Object.entries(statusLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={15} aria-hidden="true" />
+          </div>
+          <div className="field">
+            <Search size={16} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索名称或规则"
+              aria-label="搜索营销活动"
+            />
+          </div>
         </div>
       </div>
-      <section className="list" aria-label="营销活动列表">
+      <section className="list campaignList" aria-label="营销活动列表">
         {campaigns.isPending ? (
           <div className="empty">正在加载…</div>
         ) : campaigns.isError ? (
           <button className="empty" onClick={() => void campaigns.refetch()}>
             加载失败，点击重试
           </button>
-        ) : !matches.length ? (
+        ) : !activities.length ? (
           <div className="empty">
             <FileText size={26} />
-            <b>{search ? '没有匹配的营销活动' : '还没有营销活动'}</b>
-            <p>{search ? '试试其他关键词。' : '选择上方模板，或点击「新建草稿」创建活动。'}</p>
+            <b>还没有营销活动</b>
+            <p>选择上方模板，或点击「新建草稿」创建活动。</p>
           </div>
         ) : (
-          matches.map((d) => (
-            <div key={d.id} className="draftRow">
-              <button
-                className="row"
-                onClick={() => open.mutate(d.id)}
-                disabled={open.isPending}
-              >
-                <span className="itemIcon">
-                  <FileText size={19} />
-                </span>
-                <div className="info">
-                  <b>{d.title}</b>
-                  <p>{d.brief || '暂无活动规则'}</p>
-                </div>
-                <span className="rev">
-                  <span className="campaignBadge" data-status={d.revisionStatus}>
-                    {statusLabels[d.revisionStatus]}
-                  </span>
-                  <span>修订 {d.revision}</span>
-                  {d.publishedRevision && d.publishedRevision !== d.revision && (
-                    <span className="activeRevision">修订 {d.publishedRevision} 生效中</span>
-                  )}
-                </span>
-                <time>{timestamp(d.updatedAt)}</time>
-                <ChevronRight size={16} />
-              </button>
-              <button
-                className="submitLink"
-                onClick={() => (location.hash = '/approvals/' + d.id)}
-              >
-                审批
-              </button>
-              <button
-                className="editGraph"
-                onClick={() => (location.hash = '/workflows/' + d.id)}
-              >
-                <Workflow size={15} />
-                编排流程
-              </button>
-            </div>
-          ))
+          <table aria-label="我的营销活动">
+            <thead>
+              <tr>
+                <th scope="col">活动名称</th>
+                <th scope="col">当前状态</th>
+                <th scope="col">最新版本</th>
+                <th scope="col">生效版本</th>
+                <th scope="col" aria-sort={ascending ? 'ascending' : 'descending'}>
+                  <button
+                    className="timeSort"
+                    onClick={() => setAscending(!ascending)}
+                    title={ascending ? '切换为从新到旧' : '切换为从旧到新'}
+                  >
+                    更新时间
+                    <SortArrow size={15} aria-hidden="true" />
+                  </button>
+                </th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matches.map((d) => (
+                <tr key={d.id} className="draftRow">
+                  <td>
+                    <button
+                      className="campaignName"
+                      onClick={() => open.mutate(d.id)}
+                      disabled={open.isPending}
+                    >
+                      <b title={d.title}>{d.title}</b>
+                      <span title={d.brief}>{d.brief || '暂无活动规则'}</span>
+                    </button>
+                  </td>
+                  <td>
+                    <span className="campaignBadge" data-status={d.revisionStatus}>
+                      {statusLabels[d.revisionStatus]}
+                    </span>
+                  </td>
+                  <td>V{d.revision}</td>
+                  <td>
+                    {d.publishedRevision ? (
+                      <span className="activeRevision">V{d.publishedRevision}</span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td>
+                    <time dateTime={d.updatedAt}>{timestamp(d.updatedAt, true)}</time>
+                  </td>
+                  <td>
+                    <div className="campaignActions">
+                      <button onClick={() => open.mutate(d.id)} disabled={open.isPending}>
+                        编辑
+                      </button>
+                      <button onClick={() => (location.hash = '/approvals/' + d.id)}>
+                        审批
+                      </button>
+                      <button
+                        className="editGraph"
+                        onClick={() => (location.hash = '/workflows/' + d.id)}
+                      >
+                        <Workflow size={15} />
+                        编排流程
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!matches.length && (
+                <tr>
+                  <td colSpan={6}>
+                    <div className="empty">
+                      <b>没有匹配的营销活动</b>
+                      <button className="clearFilters" onClick={clearFilters}>
+                        清空筛选
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         )}
       </section>
       {open.isError && <p role="alert">无法读取草稿，请刷新后重试。</p>}
@@ -424,7 +504,7 @@ function Campaigns({ id }: { id: string }) {
           close={close}
           onSave={(saved, enter) => {
             setNotice('已保存「' + saved.title + '」')
-            setSearch('')
+            clearFilters()
             close()
             if (enter) location.hash = '/workflows/' + saved.id
           }}

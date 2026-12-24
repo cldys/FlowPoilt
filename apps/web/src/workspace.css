@@ -168,6 +168,36 @@
 .toolbar .field input {
   font-size: 13px;
 }
+.campaignFilters {
+  display: flex;
+  gap: 12px;
+}
+.toolbar .statusFilter {
+  position: relative;
+  padding: 0;
+}
+.statusFilter svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  color: #59617b;
+}
+.statusFilter svg:last-child {
+  left: auto;
+  right: 10px;
+}
+.statusFilter select {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  outline: none;
+  padding: 0 32px 0 36px;
+  height: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: #353c56;
+  cursor: pointer;
+}
 .list {
   background: white;
   border-radius: 16px;
@@ -188,24 +218,96 @@
 button.row:hover {
   background: #fafaff;
 }
-.draftRow {
+.campaignList {
+  overflow-x: auto;
+}
+.campaignList table {
+  width: 100%;
+  min-width: 880px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.campaignList th {
+  background: #f9fafe;
+  color: #59617b;
+  font-weight: 600;
+  height: 46px;
+  width: 96px;
+}
+.campaignList th:first-child {
+  width: auto;
+}
+.campaignList th[aria-sort] {
+  width: 178px;
+}
+.campaignList th:last-child {
+  width: 214px;
+}
+.campaignList td {
+  padding: 14px 0;
+  border-top: 1px solid #eeeff5;
+  color: #414960;
+}
+.campaignList :is(th, td):first-child {
+  padding-left: 22px;
+  padding-right: 24px;
+}
+.draftRow:hover,
+.draftRow:focus-within {
+  background: #fafaff;
+}
+.timeSort,
+.campaignActions {
   display: flex;
   align-items: center;
-  padding-right: clamp(8px, 2vw, 24px);
-}
-.draftRow + .draftRow {
-  border-top: 1px solid #eeeff5;
-}
-.draftRow .row {
-  flex: 1;
-  min-width: 0;
-}
-.submitLink {
-  font-size: 14px;
+  gap: 5px;
   color: var(--accent);
-  margin-right: clamp(10px, 2vw, 22px);
 }
-.editGraph {
+.timeSort,
+.campaignActions button {
+  padding: 8px 0;
+}
+.campaignName {
+  display: block;
+  text-align: left;
+  width: 100%;
+}
+.campaignName b,
+.campaignName span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaignName b {
+  font-size: 14px;
+  color: #20263f;
+}
+.campaignName span {
+  margin-top: 5px;
+  color: #646c83;
+}
+.campaignName:hover b,
+.clearFilters {
+  color: var(--accent);
+}
+.campaignList time {
+  color: #59617b;
+  font-size: 13px;
+}
+.campaignActions {
+  gap: 17px;
+}
+.campaignActions button:not(.editGraph):hover,
+.clearFilters:hover,
+.timeSort:hover {
+  text-decoration: underline;
+}
+.campaignActions .editGraph {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -218,12 +320,6 @@ button.row:hover {
 }
 .editGraph:hover {
   background: #e3dfff;
-}
-@media (max-width: 540px) {
-  .draftRow .rev,
-  .editGraph svg {
-    display: none;
-  }
 }
 .row .itemIcon {
   background: #f2f1ff;
@@ -250,19 +346,9 @@ time {
   font-size: 12px;
   color: var(--muted);
 }
-.rev {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 9px;
-  align-items: center;
-  flex: none;
-  min-width: 116px;
-  white-space: nowrap;
-  font-size: 12px;
-  color: #59617b;
-  font-variant-numeric: tabular-nums;
-}
 .campaignBadge {
+  display: inline-block;
+  font-size: 12px;
   min-width: 54px;
   padding: 3px 9px;
   text-align: center;
@@ -288,7 +374,6 @@ time {
   color: #086849;
 }
 .activeRevision {
-  grid-column: 1 / -1;
   color: #086849;
 }
 .empty {

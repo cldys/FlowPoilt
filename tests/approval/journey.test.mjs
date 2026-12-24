@@ -225,8 +225,12 @@ test(
         assert.deepEqual(await api('executions/' + run.id), run)
       }
       await click(page, '工作台')
-      await visible(page, '修订 4')
-      await visible(page, '已发布')
+      const table = page.getByRole('table', { name: '我的营销活动' })
+      await table.getByRole('cell', { name: '已发布' }).waitFor()
+      assert.deepEqual(await table.getByRole('cell', { name: 'V4' }).allTextContents(), [
+        'V4',
+        'V4',
+      ])
       assert.deepEqual(writes, [])
       assert.deepEqual(await ledger(db), before)
       assert.deepEqual(errors, [])
