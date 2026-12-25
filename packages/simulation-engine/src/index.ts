@@ -82,11 +82,9 @@ export function newSimulation(definition: unknown, input: unknown): Simulation {
   }
 }
 
-class PointsTimeout extends Error {}
 function sandbox(
   state: SimulationState,
   event: TriggerEvent & { occurredAt: string },
-  timeoutPoints: boolean,
 ): NodeServices {
   const { userId, eventId } = event
   const user = state.users.find((u) => u.userId === userId)!
@@ -139,7 +137,6 @@ function sandbox(
         return outcome
       }
       if (node.type === 'points') {
-        if (timeoutPoints) throw new PointsTimeout()
         user.points += node.config.points
         state.actions.push({
           ...base,
@@ -187,7 +184,6 @@ async function step(
   sim: Simulation,
   graph: ReturnType<typeof compileWorkflow>,
   job: SimulationState['jobs'][number],
-  timeoutPoints: boolean,
 ) {
   const { state, definitionSnapshot } = sim
   const nodeId = job.nodeId!
@@ -206,7 +202,7 @@ async function step(
     trace.variables = result.variables
     let reply: ServiceReply | undefined
     if (result.status === 'request') {
-      reply = await performRequest(result.node, event, sandbox(state, event, timeoutPoints))
+      reply = await performRequest(result.node, event, sandbox(state, event))
       result = graph.step(nodeId, job.outputs, { nodeId, output: reply.output })
     }
     if (result.status === 'request') throw new SimulationError('节点未完成')
@@ -228,11 +224,6 @@ async function step(
     job.nodeId = result.nextNodeId
     job.readyAt = trace.wake ?? state.now
   } catch (e) {
-    if (e instanceof PointsTimeout) {
-      trace.error = '模拟积分超时 · 未入账'
-      state.steps.push(trace)
-      return 'timeout'
-    }
     if (!(e instanceof EngineError)) throw e
     job.error = trace.error = e.message
     job.nodeId = null
@@ -254,13 +245,7 @@ export function nextTime({ state, events }: Simulation) {
   )
 }
 // Only the caller's private run state changes. No wall clock, queue or database access.
-export async function advanceSimulation(
-  sim: Simulation,
-  command: unknown,
-  options?: { pointTimeouts: 1 | 3 },
-) {
-  // Only the scenario adapter can opt in. Leave the job on the failed node until resumed.
-  let failures = 0
+export async function advanceSimulation(sim: Simulation, command: unknown) {
   const cmd = simulationCommand.parse(command)
   const { state, events } = sim
   const graph = compileWorkflow(sim.definitionSnapshot)
@@ -276,12 +261,7 @@ export async function advanceSimulation(
       accept(state, events[state.cursor++]!, graph)
     const job = firstPending(state)
     if (job && job.readyAt === at) {
-      const outcome = await step(sim, graph, job, !!options)
-      if (outcome === 'timeout') {
-        failures++
-        job.readyAt = state.now + 1000 * 2 ** (failures - 1)
-        if (failures === options?.pointTimeouts) break
-      }
+      await step(sim, graph, job)
       if (cmd.mode === 'step') break
     }
   }

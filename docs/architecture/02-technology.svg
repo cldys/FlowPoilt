@@ -57,7 +57,7 @@
 <text x="1149" y="310" font-size="27" text-anchor="start" font-weight="650" fill="#235DB0">Worker</text>
 <text x="1514" y="309" font-size="19" text-anchor="end" font-weight="550" fill="#235DB0" class="code">apps/worker</text>
 <text x="1108" y="356" font-size="21" text-anchor="start" font-weight="550" fill="#182746">NestJS 11 · BullMQ 5 · ioredis</text>
-<text x="1108" y="392" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">任务投递与消费、索引和会话清理</text>
+<text x="1108" y="392" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">任务投递与消费、知识索引和心跳</text>
 <path d="M524 341H564" fill="none" stroke="#5848DA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a5848DA)" marker-start="url(#a5848DA)"/>
 </g>
 <g id="packages">

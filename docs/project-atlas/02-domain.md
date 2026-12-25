@@ -10,11 +10,10 @@
 
 ```mermaid
 flowchart TB
-  Scene["个人场景副本"] -->|运行| Run["一轮仿真"]
-  Scene -->|另存为新活动| Campaign["营销活动"]
+  Template["业务模板"] -->|创建草稿| Campaign["营销活动"]
   Campaign -->|打开编辑| Canvas["当前画布"]
   Copilot["编排或预审提案"] -->|本人确认| Canvas
-  Canvas -->|按当前定义预检| Run
+  Canvas -->|按当前定义预检| Run["一轮仿真"]
   Run -->|实际流水与独立预期逐项比较| Report["仿真报告"]
   Canvas -->|保存| Revision["活动修订"]
   Revision -->|提交| Review["指定修订的审批申请"]
@@ -31,13 +30,12 @@ flowchart TB
 
 | 称呼 | 在业务中的含义 | 权限与归属边界 |
 | --- | --- | --- |
-| 访客 | 使用 S01 至 S06 的体验者 | 按当前访客身份保留个人副本。登录后可凭原访客身份和本人活动管理权限另存一份草稿 |
 | 运营人员 | 活动所有者，拥有 `workflow:manage-own` | 编辑、测试、送审、发布自己的活动，查看自己的执行和账本 |
 | 审批人员 | 具有 `approval:review` 的决策者 | 可读取送审材料、对比上次送审版本。只能决定他人的待审申请，审批身份本身不授予草稿访问权 |
 | 管理员 | 初始角色同时具备上述两项权限及 `admin:manage` | 可上传知识文档、撤销审批人员角色。个人活动仍受所有权约束，不能自审 |
 | 模拟客户 | 事件中的 `userId`，如 U04 | 可以有会员等级、支付订单、积分、领券历史。两个运营各自账本中的 U04 相互独立 |
 
-权限随请求按现状核对，角色名只描述默认配置。依据见[角色授权](../../packages/database/src/migrations/1797292800000-workspace-access.ts)、[SessionGuard](../../apps/api/src/auth.ts)、[审批材料与决定](../../apps/api/src/approvals.ts)和[访客复制测试](../../tests/scenarios/copy.test.mjs)。
+权限随请求按现状核对，角色名只描述默认配置。依据见[角色授权](../../packages/database/src/migrations/1797292800000-workspace-access.ts)、[SessionGuard](../../apps/api/src/auth.ts)、[审批材料与决定](../../apps/api/src/approvals.ts)和[登录与权限测试](../../tests/auth.integration.mjs)。
 
 ## 把一句营销需求拆成可执行的规则
 
@@ -63,16 +61,16 @@ flowchart TB
 - **修订**固定保存时的标题、规则说明与画布。即使只改名称也会产生新修订。草稿可以从空画布开始，送审需要最新保存且通过图校验的修订。[保存逻辑](../../apps/api/src/workflows.ts) · [送审逻辑](../../apps/api/src/approvals.ts)
 - **批准**只对指定修订有效。**发布**由所有者单独确认，使该修订成为新演示事件的入口。例如 v1 已发布、v2 被驳回、v3 刚保存，此时工作台按「草稿」展示 v3，新演示事件仍跑 v1。历史执行继续使用触发时锁定的修订。[发布规格](../../openspec/specs/campaign-release/spec.md) · [跨版本测试](../../tests/approval/release.test.mjs)
 
-### 场景、仿真与执行
+### 模板、仿真与执行
 
 | 对象 | 以什么为单位 | 边界 |
 | --- | --- | --- |
-| [场景会话](../../apps/api/src/scenarios/store.ts) | 当前身份下的一个场景编号，如 S05 | 可有多轮报告。重跑保留旧报告，重置清理旧代次，回到模板起点 |
-| [仿真轮次](../../packages/simulation-engine/src/index.ts) | 一份定义、一个初始状态、一批按虚拟时间推进的事件 | 可以来自体验副本或工作台未保存的有效定义。每轮独立建账，同一轮内共享历史 |
+| [业务模板](../../packages/contracts/src/workflow/templates.ts) | 可复用的流程定义和布局 | 创建独立草稿或替换当前画布。修改活动不影响模板，模板升级也不会重写旧活动 |
+| [仿真轮次](../../packages/simulation-engine/src/index.ts) | 一份定义、一个初始状态、一批按虚拟时间推进的事件 | 可以使用工作台未保存的有效定义。每轮独立建账，同一轮内共享历史 |
 | [持久化执行](../../packages/database/src/runtime/start.ts) | 一个活动下的一个触发事件 | 测试指定已存修订，发布演示使用生效修订。一次执行包含多步节点尝试，可能等待、失败或恢复 |
 | [演示账本](../../packages/database/src/runtime/ledger.ts) | 同一运营的客户和订单，同一活动的券库存与限领记录 | 测试执行与发布演示共用。仿真仅在自己的轮次内更新模拟状态 |
 
-由此可以解释一个常见现象。仿真全部通过后，演示事件却提示「已领取」。先查同一活动是否做过测试发券，再看限领周期。单独重跑仿真不会清空演示账本。场景另存草稿只带经过校验的定义与布局，场景客户、奖励记录、报告及故障配置都留在体验侧。[另存规则](../../apps/api/src/scenarios/copy.ts) · [工作台仿真](../../apps/api/src/simulations.ts)
+由此可以解释一个常见现象。仿真全部通过后，演示事件却提示「已领取」。先查同一活动是否做过测试发券，再看限领周期。单独重跑仿真不会清空演示账本。详见[工作台仿真](../../apps/api/src/simulations.ts)。
 
 ### 独立预期、AI 预审与人工审批
 

@@ -4,12 +4,7 @@ import { NestFactory } from '@nestjs/core'
 import Redis from 'ioredis'
 import { Worker } from 'bullmq'
 import { heartbeatKey, readConfig, redisOptions } from '@flowpilot/config'
-import {
-  createDatabase,
-  indexNextDocument,
-  retrievalProvider,
-  expireScenes,
-} from '@flowpilot/database'
+import { createDatabase, indexNextDocument, retrievalProvider } from '@flowpilot/database'
 import { runtimeQueue } from './runtime'
 
 @Injectable()
@@ -36,7 +31,6 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
   private stopped = false
   private runtime?: ReturnType<typeof runtimeQueue>
   private lastError = 0
-  private cleanupAt = 0
   private readonly retrieval = retrievalProvider()
   private indexing?: Promise<void>
 
@@ -54,12 +48,8 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
     try {
       if (!this.db.isInitialized) await this.db.initialize()
       const [schema] = await this.db.query(
-        "SELECT to_regclass('public.execution_outbox') AS outbox,to_regclass('public.knowledge_docs') AS knowledge,to_regclass('public.scenario_sessions') AS scenes",
+        "SELECT to_regclass('public.execution_outbox') AS outbox,to_regclass('public.knowledge_docs') AS knowledge",
       )
-      if (schema.scenes && Date.now() >= this.cleanupAt && !this.stopped) {
-        this.cleanupAt = Date.now() + 60000
-        await expireScenes(this.db)
-      }
       // Remote embedding batches must not starve the independent readiness heartbeat.
       if (schema.knowledge && !this.stopped && !this.indexing) {
         this.indexing = indexNextDocument(this.db, this.retrieval)

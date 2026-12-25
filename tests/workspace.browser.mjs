@@ -27,12 +27,19 @@ test('实际浏览器验证编辑、冲突、个人记录和不同账号的工�
           await page.locator('#password').fill(cfg.DEMO_PASSWORD)
           await click('登录')
         }
-        await page.goto(url)
-        await click('登录工作台')
+        for (const path of ['', '#/scenarios', '#/login/copy']) {
+          await page.goto(url + path)
+          await page.getByRole('heading', { name: '登录工作台' }).waitFor()
+          assert.equal(await page.getByRole('button', { name: '测试场景中心' }).count(), 0)
+        }
         await click('已下单')
         await visible('已下单用户会获得 100 积分。')
         await login('operator-a')
         await visible('还没有营销活动')
+        await page.goto(url + '#/scenarios')
+        await page.reload()
+        await visible('还没有营销活动')
+        assert.equal(await page.getByRole('button', { name: '测试场景中心' }).count(), 0)
         await page.getByRole('heading', { name: /我的营销活动/ }).waitFor()
         await page.getByLabel('筛选活动状态').selectOption({ label: '已发布' })
         await page.getByLabel('搜索营销活动').fill('旧活动')

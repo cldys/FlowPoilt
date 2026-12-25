@@ -97,6 +97,102 @@ test('W04 上海次日 10 点只唤醒一次，单步可序列化续跑', async 
   assert.deepEqual(run.state, state)
 })
 
+test('会员分层先核对资格，低等级和高等级非会员都不发券或消耗库存', async () => {
+  const users = [0, 2, 3, 5].map((level) => ({ userId: 'N' + level, level, isMember: false }))
+  const run = sim.newSimulation(c.template('levels').definition, {
+    initialState: { startAt, users, openingStock: 10 },
+    events: users.map(({ userId }) => ({
+      eventId: 'manual-' + userId,
+      userId,
+      type: 'manual',
+      occurredAt: startAt,
+    })),
+  })
+  const state = await sim.advanceSimulation(run, { mode: 'all' })
+  assert.deepEqual(state.actions, [])
+  assert.equal(state.inventory[0].remaining, 10)
+  for (const job of state.jobs) {
+    assert.deepEqual(
+      state.steps.filter((s) => s.eventId === job.eventId).map((s) => s.type),
+      ['manual', 'user', 'condition', 'end'],
+    )
+  }
+})
+
+async function bundleExample() {
+  const { simulationExamples } = await import('../apps/api/dist/examples.js')
+  const sample = simulationExamples().find((item) => item.name.startsWith('组合权益'))
+  assert.ok(sample)
+  return sample
+}
+
+test('组合权益独立样例向同一人依次发券、赠分和通知，修改面额后能检出偏差', async () => {
+  const { initialState, events, expected } = await bundleExample()
+  assert.equal(events.length, 1)
+  const definition = c.template('bundle').definition
+  const run = sim.newSimulation(definition, { initialState, events })
+  const state = await sim.advanceSimulation(run, { mode: 'all' })
+  assert.deepEqual(
+    state.actions.map((a) => [a.userId, a.kind]),
+    [
+      [events[0].userId, 'coupon'],
+      [events[0].userId, 'points'],
+      [events[0].userId, 'sms'],
+    ],
+  )
+  assert.equal(state.actions[0].amountFen, 2000)
+  assert.equal(state.actions[1].points, 100)
+  assert.deepEqual(sim.assess(state, events, expected)[0].differences, [])
+  definition.nodes.find((n) => n.type === 'coupon').config.amountFen = 1000
+  const changed = sim.newSimulation(definition, { initialState, events })
+  const after = await sim.advanceSimulation(changed, { mode: 'all' })
+  assert.deepEqual(
+    sim.assess(after, events, expected)[0].differences.map((d) => d.field),
+    ['couponsFen'],
+  )
+})
+
+test('组合权益在数量不变但短信先于积分时报告路径偏差', async () => {
+  const { initialState, events, expected } = await bundleExample()
+  const definition = c.template('bundle').definition
+  const points = definition.nodes.find((n) => n.type === 'points')
+  const sms = definition.nodes.find((n) => n.type === 'sms')
+  const swap = (id) => (id === points.id ? sms.id : id === sms.id ? points.id : id)
+  for (const edge of definition.edges) {
+    edge.source = swap(edge.source)
+    edge.target = swap(edge.target)
+  }
+  const run = sim.newSimulation(definition, { initialState, events })
+  const state = await sim.advanceSimulation(run, { mode: 'all' })
+  assert.deepEqual(
+    state.actions.map((a) => a.kind),
+    ['coupon', 'sms', 'points'],
+  )
+  assert.deepEqual(
+    sim.assess(state, events, expected)[0].differences.map((d) => d.field),
+    ['path'],
+  )
+})
+
+for (const outcome of ['库存不足', '已领取']) {
+  test('组合权益遇到' + outcome + '时不再赠分或通知', async () => {
+    const { initialState, events } = await bundleExample()
+    const prior = outcome === '已领取'
+    if (prior) events.push({ ...events[0], eventId: 'again', occurredAt: at(1) })
+    else initialState.openingStock = 0
+    const run = sim.newSimulation(c.template('bundle').definition, { initialState, events })
+    const state = await sim.advanceSimulation(run, { mode: 'all' })
+    const last = state.actions.filter((a) => a.eventId === events.at(-1).eventId)
+    assert.deepEqual(
+      last.map((a) => [a.kind, a.outcome]),
+      [['coupon', outcome]],
+    )
+    assert.equal(state.users[0].points, prior ? 100 : 0)
+    assert.equal(state.inventory[0].remaining, prior ? 9 : 0)
+    assert.match(state.jobs.at(-1).reason, /未发券/)
+  })
+}
+
 test('W06 沉睡恰好 30 天不触达，多一秒才触达，最近 90 天频率由沙箱计算', async () => {
   const { simulationExamples } = await import('../apps/api/dist/examples.js')
   const { initialState, events } = simulationExamples()[3]

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
 <title id="title">FlowPilot · 系统总体架构图</title>
-<desc id="desc">访客和工作台账号通过 React 访问 API。API 内完成隔离仿真，测试和已发布版本的事件经数据库和队列交给 Worker。两条路径都加载共享流程引擎。</desc>
+<desc id="desc">工作台账号通过 React 访问 API。API 内完成隔离仿真，测试和已发布版本的事件经数据库和队列交给 Worker。两条路径都加载共享流程引擎。</desc>
 <style>
   text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
   .code { font-family: "SFMono-Regular", Consolas, monospace }
@@ -52,8 +52,8 @@
 <circle cx="291" cy="300" r="3" fill="#007967"/>
 <rect x="279" y="329" width="24" height="22" rx="5" fill="#FFF3E2" stroke="#A1540A" stroke-width="1.6"/>
 <circle cx="291" cy="340" r="3" fill="#A1540A"/>
-<text x="86" y="417" font-size="21" text-anchor="start" font-weight="650" fill="#182746">访客</text>
-<text x="171" y="417" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">体验六个场景</text>
+<text x="86" y="417" font-size="21" text-anchor="start" font-weight="650" fill="#182746">登录</text>
+<text x="171" y="417" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">按权限进入工作台</text>
 <text x="86" y="470" font-size="21" text-anchor="start" font-weight="650" fill="#182746">运营</text>
 <text x="171" y="470" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">编排、仿真、发布</text>
 <text x="86" y="523" font-size="21" text-anchor="start" font-weight="650" fill="#182746">审批人</text>
@@ -72,8 +72,8 @@
 <text x="527" y="269" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">身份、角色与资源归属校验</text>
 <path d="M526 298L830 298" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <g transform="translate(526 323) scale(1.0417)"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
-<text x="563" y="345" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">测试场景中心</text>
-<text x="527" y="381" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">个人副本、进度与重置</text>
+<text x="563" y="345" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">仿真预检</text>
+<text x="527" y="381" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">预置用例、进度与报告</text>
 <g transform="translate(526 426) scale(1.0417)"><path d="M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h4m4-6h-4v12h4" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="563" y="448" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">流程管理</text>
 <text x="527" y="484" font-size="21" text-anchor="start" font-weight="500" fill="#495D78">草稿修订、审批与发布</text>
@@ -110,7 +110,7 @@
 <text x="88" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">流程快照、执行流水、仿真报告与知识</text>
 <g transform="translate(618 687) scale(1.0417)"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="655" y="709" font-size="23" text-anchor="start" font-weight="650" fill="#235DB0">Redis 7.4</text>
-<text x="618" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">任务队列、心跳与访客限流</text>
+<text x="618" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">任务队列、心跳与登录限流</text>
 <g transform="translate(1053 687) scale(1.0417)"><path d="M7 19h11a4 4 0 0 0 .8-8 7 7 0 0 0-13.6-1A4.6 4.6 0 0 0 7 19Z" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="1090" y="709" font-size="23" text-anchor="start" font-weight="650" fill="#5848DA">可选模型服务</text>
 <text x="1053" y="749" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">本地网关、DeepSeek 对话、百炼检索</text>

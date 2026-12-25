@@ -75,13 +75,6 @@ export class SessionGuard implements CanActivate {
     if (!profile) throw new UnauthorizedException()
     return { profile: profileSchema.parse(profile), sessionId }
   }
-  async optional(req: Request) {
-    try {
-      return await this.resolveSession(req)
-    } catch (e) {
-      if (!(e instanceof UnauthorizedException)) throw e
-    }
-  }
   async canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest<AuthorizedRequest>()
     req.auth = await this.resolveSession(req)

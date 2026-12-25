@@ -6,8 +6,8 @@
 
 | 从浏览器观察到的现象 | 先记录 | 对应小节 |
 | --- | --- | --- |
-| 登录后入口变化，或空闲后退回访客页 | `/me` 返回的权限、`/auth/activity` 的状态码 | 1 |
-| S05 还是错版，或另存后报告消失 | 场景会话 ID、`generation`、`revision`、`runId` | 2 |
+| 登录后入口变化，或空闲后退回登录页 | `/me` 返回的权限、`/auth/activity` 的状态码 | 1 |
+| 模板选错用例，或结果与活动规则不符 | 模板名称、画布节点、预置用例与活动原文 | 2 |
 | 保存冲突，或预检分数与预期不符 | 活动 ID、保存修订、仿真 ID 与进度版本 | 3 |
 | 助手回复了，画布却没变 | `sessionId`、`messageId`、最后一帧、提案决定 | 4 |
 | 审批人看到另一版，发布后没有发券 | 申请 ID、送审修订、`publishedRevision` | 5 |
@@ -16,29 +16,19 @@
 
 ## 1. 从登录页到工作台权限
 
-1. [App 与 Visitor](../../apps/web/src/main.tsx) 通过 [me](../../apps/web/src/api.ts) 查询 `GET /me`。未登录时，根路径和场景地址进入访客场景，其他地址显示登录页。网络错误有独立的重新连接入口。
+1. [App](../../apps/web/src/main.tsx) 通过 [me](../../apps/web/src/api.ts) 查询 `GET /me`。没有有效会话时显示登录页。网络错误有独立的重新连接入口。
 2. [Login](../../apps/web/src/login.tsx) 调用 `login`，先 `POST /auth/login`，成功后再取 `/me`。[AuthController.login](../../apps/api/src/auth.ts) 使用 Redis 做登录频率控制，核对账号后在同一事务写 `auth_sessions` 和 `audit_events`，设置会话 Cookie。登录响应只表示认证成功，角色与权限由后一个请求返回。
 3. [Workspace](../../apps/web/src/workspace.tsx) 按权限和地址选择视图。服务端 [SessionGuard.resolveSession / canActivate](../../apps/api/src/auth.ts) 每次查会话、有效用户与当前角色权限，再判断 `@Needs`。普通接口由 [api](../../apps/web/src/api.ts) 封装，[createApp](../../apps/api/src/bootstrap.ts) 为非 GET、HEAD 的请求检查 `X-FlowPilot` 标记。
 4. [useSessionActivity](../../apps/web/src/session-activity.ts) 合并前台交互，上报 `POST /auth/activity`，服务端将有效会话的空闲期限更新到本次活动后两小时，返回 204。每分钟查询 `/me` 不续期。除登录外，封装的请求收到 401 时，客户端清理其他查询并把 `profile` 置空。退出经 `POST /auth/logout` 撤销会话。
 
 核对 [身份与空闲期](../../tests/auth.integration.mjs)和[前台交互合并](../../tests/session-idle.browser.mjs)。若用户一直在阅读页面，区分轮询成功和实际交互上报。
 
-## 2. S05 从场景副本到工作台草稿
+## 2. 从模板创建活动并选择预置用例
 
-[Home、Lab 与 stamp](../../apps/web/src/scenarios/index.tsx) 负责选择场景、提交用户动作并以服务端返回的 `Scene` 刷新当前副本。[ScenarioGuard 与 ScenariosController](../../apps/api/src/scenarios/controller.ts) 确定登录用户或访客的归属。
-
-| 请求与入口 | 服务端调用、存储和返回消费 |
-| --- | --- |
-| `GET /scenarios`、`GET /scenario-sessions`，再 `POST /scenarios/S05/sessions` | `start` 用 [seedFor](../../apps/api/src/scenarios/catalog.ts) 固定模板和样例，仅把副本改成 `gt` 和 `day`。同身份同场景复用有效的 `scenario_sessions`。返回 ID 后进入 `#/scenarios/:id`，由 `GET /scenario-sessions/:id` 恢复 |
-| `POST /scenario-sessions/:id/runs` | `run` → [mutate](../../apps/api/src/scenarios/store.ts) → [reserveRun](../../apps/api/src/scenarios/limits.ts) → [execute](../../apps/api/src/scenarios/run.ts)。新轮通过 `fresh` 写 `simulation_runs` 的 `scene_id` 与 `generation`，推进后保存状态与断言。返回 `current`、`history` 和可用的 `correction`，[Report](../../apps/web/src/scenarios/report.tsx) 按事件的首项差异定位节点 |
-| `POST /scenario-sessions/:id/reward` | [Reward](../../apps/web/src/scenarios/reward.tsx) 提交接受、拒绝或手改。[advice / correct](../../apps/api/src/scenarios/correction.ts) 依匹配的报告调用本地预审，确认更新副本，拒绝保留定义。当前报告仍指向旧快照，需要再次发起 `runs` |
-| `GET /scenario-sessions/:id/runs/:runId` | [Replay](../../apps/web/src/scenarios/history.tsx) → `replay` → `own(..., false)` → `readRun`。按会话、代次、轮次读取历史，不刷新会话触达时间 |
-| `POST /scenario-sessions/:id/reset` | `reset` → `mutate` → `restore`。删除该代报告与旧回执，递增代次，恢复原始副本。重置前打开的页面需要重新读取 |
-| `POST /scenario-sessions/:id/copy-draft` | [CopyDraft](../../apps/web/src/scenarios/copy.tsx) 在访客登录前保留复制意图，登录后再次确认。`copy` 校验权限与来源，[saveDraft](../../apps/api/src/scenarios/copy.ts) 只取定义和布局，经 `createDraft` 创建独立活动。响应为新活动的 `{id}`，前端打开 `#/workflows/:id` |
-
-**重复请求有两种含义。** `mutate` 在归属锁内先核对 `scenario_receipts`，相同请求键和签名返回当前视图，键复用但内容不同或新请求携带过期进度则返回 409。S03 的「重复投递 O03」是另一条场景指令，`execute` 检查已消费事件并递增 `scene_meta.duplicateCount`。要核实持久化执行如何防重，读第 6 节。
-
-对应测试有[请求回执与代次](../../tests/scenarios/sessions.test.mjs)、[限额与并发槽位](../../tests/scenarios/limits.test.mjs)、[纠错与重复事件](../../tests/scenarios/rewards.test.mjs)、[登录后复制](../../tests/scenarios/copy.test.mjs)。
+1. [工作台](../../apps/web/src/workspace.tsx)调用 [template](../../packages/contracts/src/workflow/templates.ts) 创建定义与布局，把活动名称、规则说明和画布一并交给草稿对话框。「保存并编排」创建本人活动并进入编辑器。
+2. [编辑器模板预览](../../apps/web/src/editor/transfer.tsx)也使用同一组模板。此处应用会替换当前画布，保留已有活动的名称与规则说明。预检前应核对原文。
+3. [仿真预检](../../apps/web/src/editor/simulation.tsx)通过 `GET /simulations/examples` 获取[预置用例](../../apps/api/src/examples.ts)，按节点特征选出默认用例。手动触发、发券、积分和短信组合对应「组合权益发放」，与同为手动触发的会员分层、沉睡召回分开。自定义画布可切换用例或编辑输入。
+4. 选「会员满额礼」时，用例的预期来自[五笔订单](../../fixtures/five-orders.json)。只改画布中的比较符和限领周期，仍以原预期核对。首轮 O03 漏发、O05 多发，修正后点击「按当前画布重跑」生成新报告。检查旧轮是否保持原样，见[预审复测](../../tests/copilot/review.test.mjs)。
 
 ## 3. 同一张画布的保存与仿真
 

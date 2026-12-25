@@ -56,5 +56,5 @@ jobs:
       - name: Isolated integration and browser tests
         run: |
           export JWT_SECRET="$(openssl rand -hex 32)"
-          node --test --test-concurrency=2 tests/*.integration.mjs tests/approval/*.test.mjs tests/copilot/*.test.mjs tests/copilot/queue.mjs tests/scenarios/*.test.mjs
+          node --test --test-concurrency=2 tests/*.integration.mjs tests/approval/*.test.mjs tests/copilot/*.test.mjs tests/copilot/queue.mjs
           node --test --test-concurrency=1 tests/*.browser.mjs

@@ -2,13 +2,13 @@
 
 [离线阅读页](index.html) · [返回项目首页](../../README.md)
 
-下载仓库后用浏览器打开 `index.html`，用左右方向键切换视图，点击图面放大局部。每张 SVG 都是可独立使用的矢量源文件。以下按 2026 年 12 月 16 日仓库中的实现和部署配置绘制。
+下载仓库后用浏览器打开 `index.html`，用左右方向键切换视图，点击图面放大局部。每张 SVG 都是可独立使用的矢量源文件。图集从 PC 登录开始，沿活动编排、预检和执行展示各模块的分工。
 
 | 想了解的问题 | 对应视图 | 实现入口 |
 | --- | --- | --- |
 | 用户请求进入系统后，谁负责执行？ | [01 系统总体](#system) | [前端入口](../../apps/web/src/main.tsx) · [API 模块](../../apps/api/src/app.ts) · [Worker](../../apps/worker/src/main.ts) |
 | 哪些代码由仿真和持久化执行共用？ | [02 技术](#technology) | [协议](../../packages/contracts/src/index.ts) · [单步引擎](../../packages/workflow-engine/src/index.ts) · [队列](../../apps/worker/src/runtime.ts) |
-| 从体验场景到演示发布，需要经过哪些人？ | [03 应用](#application) | [另存草稿](../../apps/api/src/scenarios/copy.ts) · [仿真](../../apps/api/src/simulations.ts) · [审批发布](../../apps/api/src/approvals.ts) |
+| 从模板建稿到演示发布，需要经过哪些人？ | [03 应用](#application) | [选择模板](../../apps/web/src/workspace.tsx) · [仿真](../../apps/api/src/simulations.ts) · [审批发布](../../apps/api/src/approvals.ts) |
 | 助手能修改什么，哪一步必须确认？ | [04 AI Agent](#agent) | [会话与工具](../../apps/api/src/copilot.ts) · [提案](../../apps/api/src/proposals.ts) · [运行时 AI](../../packages/database/src/runtime/ai.ts) |
 | 哪些原文能发到云端，回答从哪里来？ | [05 RAG 检索](#rag) | [上传与访问](../../apps/api/src/knowledge.ts) · [索引与召回](../../packages/database/src/knowledge.ts) · [百炼](../../packages/database/src/dashscope.ts) |
 | 演示版开放哪些端口，依赖如何启动？ | [06 部署](#deployment) | [演示 Compose](../../delivery/compose.yaml) · [Nginx](../../delivery/nginx.conf) · [启动配置](../../delivery/boot.cjs) · [开发 Compose](../../compose.yaml) |
@@ -19,7 +19,7 @@
 
 ![React 前端经 REST 和 SSE 连接 API，仿真在 API 进程内运行，持久化执行交由独立 Worker](01-system.svg)
 
-[场景中心](../scenarios.md)在每个身份的副本中推进事件。工作台仿真也使用虚拟时钟，每轮拥有独立账本。测试执行与发布演示由 Worker 推进，两者共享个人演示账本。
+[工作台仿真](../simulation.md)使用虚拟时钟，每轮拥有独立账本。测试执行与发布演示由 Worker 推进，两者共享个人演示账本。
 
 <a id="technology"></a>
 
@@ -33,7 +33,7 @@
 
 ## 03　应用架构图
 
-![从场景副本到编排、送审和发布，工作台仿真与持久化执行分开](03-application.svg)
+![从流程模板到编排、送审和发布，工作台仿真与持久化执行分开](03-application.svg)
 
 在[五笔订单样例](../../fixtures/five-orders.json)中，错误规则和正确规则都发出两张券。逐单比对才能发现 O03 漏发和 O05 多发。修复后应由 O03、O04 各领一张。发布修订后仍需新事件才会创建执行，详见[审批与演示发布](../approval-release.md)。
 
@@ -43,7 +43,7 @@
 
 ![Copilot 的四类工具、人工确认与另行运行的分类和文案节点](04-agent.svg)
 
-[规则预审](../../apps/api/src/review.ts)可读取与当前画布匹配的已完成报告。模型预审与确定性规则对差异字段有分歧时，服务端不生成修复提案。业务结论来自[独立断言](../../packages/simulation-engine/src/assertions.ts)。场景 S05 使用[预置纠错](../../apps/api/src/scenarios/correction.ts)，仿真和历史回放不请求模型。
+[规则预审](../../apps/api/src/review.ts)可读取与当前画布匹配的已完成报告。模型预审与确定性规则对差异字段有分歧时，服务端不生成修复提案。业务结论来自[独立断言](../../packages/simulation-engine/src/assertions.ts)。会员满额礼可以使用[预置预审](../copilot.md)，仿真和历史回放不请求模型。
 
 <a id="rag"></a>
 

@@ -102,8 +102,7 @@ export function Login() {
   const auth = useMutation({
     mutationFn: login,
     onSuccess: (user) => {
-      if (location.hash === '#/login') location.hash = ''
-      else if (location.hash === '#/login/copy') location.hash = '/scenarios/import'
+      if (location.hash.startsWith('#/login')) location.hash = ''
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'profile' })
       queryClient.setQueryData(['profile'], user)
     },
@@ -124,9 +123,6 @@ export function Login() {
       <section className="signin">
         <header>
           <Brand />
-          <button type="button" onClick={() => (location.hash = '/scenarios')}>
-            测试场景中心
-          </button>
           <ServiceStatus />
         </header>
         <form onSubmit={submit}>

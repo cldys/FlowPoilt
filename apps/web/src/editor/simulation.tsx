@@ -14,6 +14,7 @@ import {
 import {
   registry,
   simulationExample,
+  simulationTemplateOrder,
   workflowDefinition,
   type SimulationRun,
   type SimulationSummary,
@@ -23,6 +24,8 @@ import {
   type WorkflowDocument,
   type Expectation,
   type SimulationStep,
+  type NodeType,
+  type TemplateName,
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Dialog } from './transfer'
@@ -67,9 +70,13 @@ function caseOf(r: SimulationRun): SimulationExample {
     expected: r.expected ?? undefined,
   }
 }
-function defaultIndex(def: WorkflowDefinition) {
-  const has = (type: string) => def.nodes.some((n) => n.type === type)
-  return has('paid') ? 0 : has('register') ? 1 : has('classify') ? 3 : 2
+function defaultTemplate(def: WorkflowDefinition): TemplateName {
+  const has = (type: NodeType) => def.nodes.some((n) => n.type === type)
+  if (has('paid')) return 'reward'
+  if (has('register')) return 'welcome'
+  if (has('classify')) return 'recall'
+  if (has('manual') && has('coupon') && has('points') && has('sms')) return 'bundle'
+  return 'levels'
 }
 type Props = {
   candidate?: { sample: SimulationExample; brief: string }
@@ -111,7 +118,7 @@ export function SimulationLab({
     gcTime: 0,
   })
   const [choice, setChoice] = useState<number | 'history'>(() =>
-    candidate ? -1 : defaultIndex(definition),
+    candidate ? -1 : simulationTemplateOrder.indexOf(defaultTemplate(definition)),
   )
   const [custom, setCustom] = useState<
     | {

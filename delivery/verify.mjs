@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
+import { workspaceDemo } from './workspace-demo.mjs'
 import contracts from '../packages/contracts/dist/index.js'
 import sample from '../fixtures/five-orders.json' with { type: 'json' }
 
@@ -63,28 +64,14 @@ async function login() {
   cookie = ''
   await api('/auth/login', { email: 'operator-a@flowpilot.test', password })
 }
-async function guest() {
+async function verifyWorkspace() {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
   })
   try {
-    const p = await browser.newPage()
-    p.setDefaultTimeout(8000)
-    const click = (name) => p.getByRole('button', { name, exact: true }).click()
-    await p.goto(origin)
-    await click('体验 AI 纠错')
-    await click('运行五笔订单')
-    await p.getByText('预置修复建议 · 未调用模型').waitFor()
-    await click('确认应用建议')
-    await p.getByText(/副本已修改/).waitFor()
-    await click('重新运行五笔订单')
-    await p.getByText('5 / 5', { exact: true }).waitFor()
-    await click('只读回放')
-    await p.getByText('第 1 轮 · 只读回放').waitFor()
-    await p.locator('.scPlayer').waitFor()
-    assert.equal(await p.locator('.scRow[data-error=true]').count(), 2)
-    await click('播放时间线')
-    await p.getByText(/^2 \/ \d+ 步$/).waitFor()
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+    page.setDefaultTimeout(8000)
+    await workspaceDemo(page, origin, password)
   } finally {
     await browser.close()
   }
@@ -98,7 +85,7 @@ try {
   )
   for (let i = 0; i < 2; i++) compose('exec -T api node delivery/boot.cjs seed', password)
   assert.equal(sql(main, 'SELECT count(*) FROM users'), '5')
-  await guest()
+  await verifyWorkspace()
   await login()
   const flow = await api('/workflows', {
     title: '作品复测 A',
@@ -124,18 +111,18 @@ try {
   )
   const session = await api('/ai/sessions', { workflowId })
   assert.equal(session.available, false)
-  assert.match(
-    await api(
-      '/ai/sessions/' + session.id + '/messages',
-      { source: 'model', revision: 1, document: flow.document, instruction: '检查当前流程' },
-      true,
-    ),
-    /画布未修改。请检查模型连接/,
+  const offline = await api(
+    '/ai/sessions/' + session.id + '/messages',
+    { source: 'model', revision: 1, document: flow.document, instruction: '检查当前流程' },
+    true,
   )
+  const reply = JSON.parse(offline.trim().split('\n\n').at(-1).slice('data: '.length))
+  assert.equal(reply.type, 'error')
+  assert.match(reply.text, /模型未启用.*画布未修改/)
   assert.deepEqual(await api('/workflows/' + workflowId), flow)
   assert.equal(sql(main, 'SELECT count(*) FROM ai_calls'), '0')
   assert.equal(sql(main, 'SELECT count(*) FROM demo_actions'), '0')
-  console.log('X07 · 访客预置建议与历史回放、A 仿真、模型离线、草稿一致、零调用')
+  console.log('X07 · 运营登录、预置纠错与历史回放、A 仿真、模型离线、草稿一致、零调用')
   const { id } = await api('/events', { workflowId, revision: 1, ...sample.events[2] })
   const route = '/executions/' + id
   const stream = await api(route + '/events', undefined, true)

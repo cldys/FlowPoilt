@@ -30,6 +30,7 @@ import {
   UserRoundPlus,
   Layers3,
   BellRing,
+  Gift,
   LogOut,
   FileText,
   ArrowDown,
@@ -53,7 +54,6 @@ import { useSessionActivity } from './session-activity'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
-const Scenarios = lazy(() => import('./scenarios'))
 const Editor = lazy(() => import('./editor'))
 const Approvals = lazy(() => import('./approvals'))
 const Runs = lazy(() => import('./runs'))
@@ -65,6 +65,7 @@ const starters = [
     label: '新客运营',
     tone: 'violet',
     icon: UserRoundPlus,
+    summary: '注册即发券，72 小时后按支付情况赠分或提醒。',
     brief:
       '注册即发一张 20 元优惠券。72 小时后查询新订单，已支付则赠送 100 积分，否则发送一条优惠券提醒。',
   },
@@ -74,6 +75,7 @@ const starters = [
     label: '消费激励',
     tone: 'orange',
     icon: Ticket,
+    summary: '会员单笔满 100 元领 20 元券，每人限领一次。',
     brief:
       '订单支付成功后，会员单笔实付满 100 元可获一张 20 元优惠券。每人整个活动期间限领一次。',
   },
@@ -83,8 +85,9 @@ const starters = [
     label: '分层运营',
     tone: 'green',
     icon: Layers3,
+    summary: '仅向会员发券，按等级发放 10、50 或 100 元券。',
     brief:
-      '按会员等级发券。LV5 及以上发 100 元券，LV3 至 LV4 发 50 元券，其他会员发 10 元券。每人只发一张。',
+      '非会员不发券。LV5 及以上会员发 100 元券，LV3 至 LV4 发 50 元券，其他会员发 10 元券。每人只发一张。',
   },
   {
     title: templateNames.recall,
@@ -92,7 +95,18 @@ const starters = [
     label: '用户召回',
     tone: 'blue',
     icon: BellRing,
+    summary: '超过 30 天未登录时提醒，7 天后检查召回结果。',
     brief: '超过 30 天未登录才发送模拟提醒。7 天后重查登录状态，判断是否召回成功。',
+  },
+  {
+    title: templateNames.bundle,
+    key: 'bundle',
+    label: '组合激励',
+    tone: 'rose',
+    icon: Gift,
+    summary: '20 元券发放成功后，赠送 100 积分并发短信。',
+    brief:
+      '手动发放一张 20 元优惠券，每人活动期间限领一次。仅在发券成功后，给同一用户赠送 100 积分，再发送一条模拟短信。',
   },
 ] as const
 const eventTitles: Record<string, string> = {
@@ -366,7 +380,7 @@ function Campaigns({ id }: { id: string }) {
         从模板开始
       </h2>
       <div className="examples">
-        {starters.map(({ icon: Icon, title, brief, label, tone, key }) => (
+        {starters.map(({ icon: Icon, title, brief, summary, label, tone, key }) => (
           <button
             key={title}
             className={'example ' + tone}
@@ -380,7 +394,7 @@ function Campaigns({ id }: { id: string }) {
               <ArrowUpRight size={17} />
             </span>
             <strong>{title}</strong>
-            <span className="excerpt">{brief}</span>
+            <span className="excerpt">{summary}</span>
           </button>
         ))}
       </div>
@@ -604,12 +618,6 @@ export function Workspace({
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
   }, [route, id])
-  if (route.startsWith('#/scenarios'))
-    return (
-      <Suspense fallback={<main className="loading">正在打开场景中心…</main>}>
-        <Scenarios route={route} user={who} />
-      </Suspense>
-    )
   if (canEdit && id)
     return (
       <Suspense fallback={<main className="loading">正在打开编辑器…</main>}>
@@ -621,7 +629,6 @@ export function Workspace({
       <header className="top">
         <Brand />
         <nav>
-          <button onClick={() => (location.hash = '/scenarios')}>测试场景中心</button>
           {canAccess && (
             <button aria-pressed={tab === 'drafts'} onClick={() => (location.hash = '')}>
               工作台

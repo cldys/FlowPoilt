@@ -13,8 +13,17 @@ export const templateNames = {
   reward: '会员满额礼',
   levels: '会员分层营销',
   recall: '沉睡用户召回',
+  bundle: '组合权益发放',
 }
 export type TemplateName = keyof typeof templateNames
+// Keep the existing /simulations/examples positions stable for saved clients.
+export const simulationTemplateOrder: readonly TemplateName[] = [
+  'reward',
+  'welcome',
+  'levels',
+  'recall',
+  'bundle',
+]
 export function template(name: TemplateName) {
   const doc = emptyDocument()
   const add = (
@@ -137,20 +146,53 @@ export function template(name: TemplateName) {
     case 'levels':
       start('manual')
       add(createNode('user'), 0, 1, 'manual')
-      add(condition('high', { field: 'user.level', operator: 'gte', value: 5 }), 0, 2, 'user')
-      add(coupon('premium', 10000), -180, 3, 'high', 'yes')
-      add(end('premiumEnd', '发放 100 元券'), -180, 4, 'premium')
+      add(
+        condition('member', { field: 'user.isMember', operator: 'eq', value: true }),
+        0,
+        2,
+        'user',
+      )
+      add(end('excluded', '非会员不发券'), 390, 3, 'member', 'no')
+      add(
+        condition('high', { field: 'user.level', operator: 'gte', value: 5 }),
+        -150,
+        3,
+        'member',
+        'yes',
+      )
+      add(coupon('premium', 10000), -330, 4, 'high', 'yes')
+      add(end('premiumEnd', '发放 100 元券'), -330, 5, 'premium')
       add(
         condition('medium', { field: 'user.level', operator: 'gte', value: 3 }),
-        180,
-        3,
+        30,
+        4,
         'high',
         'no',
       )
-      add(coupon('standard', 5000), 56, 4, 'medium', 'yes')
-      add(end('standardEnd', '发放 50 元券'), 56, 5, 'standard')
-      add(coupon('base', 1000), 310, 4, 'medium', 'no')
-      add(end('baseEnd', '发放 10 元券'), 310, 5, 'base')
+      add(coupon('standard', 5000), -90, 5, 'medium', 'yes')
+      add(end('standardEnd', '发放 50 元券'), -90, 6, 'standard')
+      add(coupon('base', 1000), 150, 5, 'medium', 'no')
+      add(end('baseEnd', '发放 10 元券'), 150, 6, 'base')
+      break
+    case 'bundle':
+      start('manual')
+      add(coupon('coupon', 2000), 0, 1, 'manual')
+      add(
+        condition('issued', { field: 'coupon.issued', operator: 'eq', value: true }),
+        0,
+        2,
+        'coupon',
+      )
+      add(end('skipped', '未发券，跳过积分和通知'), 136, 3, 'issued', 'no')
+      add(createNode('points'), -136, 3, 'issued', 'yes')
+      add(
+        { type: 'sms', id: 'sms', config: { message: '请在个人中心查看您的优惠券和积分。' } },
+        -136,
+        4,
+        'points',
+      )
+      add(end('end', '权益发放流程完成'), -136, 5, 'sms')
+      break
   }
   return workflowDocument.parse(doc)
 }

@@ -3,6 +3,31 @@ import assert from 'node:assert/strict'
 import { releaseLab, start, order } from './fixture.mjs'
 import { contracts, database } from '../copilot/fixture.mjs'
 
+test('发布会员分层活动后，高等级非会员不领券，会员仍可领取对应权益', async (t) => {
+  const { draft, publish, trigger, api } = await releaseLab(t)
+  const flow = await draft(contracts.template('levels'))
+  await publish(flow)
+  await api(
+    'demo/customers',
+    { userId: 'U01', name: '非会员', isMember: false, level: 5 },
+    'operator',
+    'PUT',
+  )
+  const send = (userId) => trigger(flow, { type: 'manual', eventId: 'M-' + userId, userId })
+  const excluded = await send('U01')
+  assert.equal(excluded.status, 'SUCCEEDED')
+  assert.deepEqual(excluded.actions, [])
+  const member = await send('U05')
+  assert.deepEqual(
+    member.actions.map((a) => [a.kind, a.amount]),
+    [['coupon', 10000]],
+  )
+  assert.deepEqual(
+    (await api('demo')).inventory.map((i) => i.remaining),
+    [9],
+  )
+})
+
 test('P03 · 不能借用其他申请、指定未发布版本或将批准转给新稿', async (t) => {
   const { draft, approve, api, http, update, db } = await releaseLab(t)
   const a = await draft()

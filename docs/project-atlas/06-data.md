@@ -2,11 +2,11 @@
 
 [总览](README.md) · [上一份](05-dependencies.md) · [下一份](07-traces.md)
 
-排查一次运行，先问它来自哪个入口。工作台和场景的**仿真**都查 `simulation_runs`，一行包含一轮中许多事件的状态。**测试运行和发布演示**查 `executions`，一次执行绑定一个事件和一份已存修订。两处都出现的 `version` 只在各自记录内有意义。
+排查一次运行，先问它来自哪个入口。工作台的**仿真预检**查 `simulation_runs`，一行包含一轮中许多事件的状态。**测试运行和发布演示**查 `executions`，一次执行绑定一个事件和一份已存修订。两处都出现的 `version` 只在各自记录内有意义。
 
 ## 数据存在哪里
 
-按 [createDatabase 注册的迁移](../../packages/database/src/index.ts)中建表语句统计，共 14 个迁移、29 张业务表和 1 个演示视图，不计迁移工具及扩展的内部对象。PostgreSQL 保存业务事实，Redis 与 BullMQ 承接投递。下表每行指向对应的建表或增量约束。
+按 [createDatabase 注册的迁移](../../packages/database/src/index.ts)升级后的结构统计，共 15 个迁移、27 张业务表和 1 个演示视图，不计迁移工具及扩展的内部对象。PostgreSQL 保存业务事实，Redis 与 BullMQ 承接投递。下表每行指向对应的建表或增量约束。
 
 | 范围 | 表名 | 迁移依据 |
 | --- | --- | --- |
@@ -15,13 +15,13 @@
 | 送审与发布 | `approvals`、`releases` | [审批](../../packages/database/src/migrations/1797292810000-approvals.ts) · [发布指针及执行来源](../../packages/database/src/migrations/1797292811000-releases.ts) |
 | 持久化执行 | `executions`、`execution_events`、`node_executions`、`execution_outbox` | [运行时](../../packages/database/src/migrations/1797292803000-runtime.ts) · [待投递记录与触发器](../../packages/database/src/migrations/1797292804000-runtime-outbox.ts) |
 | 模拟账本 | `demo_customers`、`demo_orders`、`demo_inventory`、`demo_actions` | [运行时迁移](../../packages/database/src/migrations/1797292803000-runtime.ts)另建初始客户视图 `demo_profiles` |
-| 仿真与体验 | `simulation_runs`、`scenario_sessions`、`scenario_receipts` | [轮次](../../packages/database/src/migrations/1797292805000-simulation-runs.ts) · [断言](../../packages/database/src/migrations/1797292806000-simulation-checks.ts) · [场景及归属约束](../../packages/database/src/migrations/1797292813000-scenes.ts) |
+| 仿真预检 | `simulation_runs` | [轮次](../../packages/database/src/migrations/1797292805000-simulation-runs.ts) · [断言](../../packages/database/src/migrations/1797292806000-simulation-checks.ts) · [活动归属约束](../../packages/database/src/migrations/1797292814000-retire-scenes.ts) |
 | 助手与运行时模型 | `ai_sessions`、`ai_messages`、`ai_tools`、`ai_calls` | [会话与调用](../../packages/database/src/migrations/1797292807000-copilot.ts) · [提案与决定](../../packages/database/src/migrations/1797292808000-proposals.ts) |
 | 知识与检索 | `knowledge_docs`、`knowledge_chunks`、`knowledge_calls` | [文档与分段](../../packages/database/src/migrations/1797292809000-knowledge.ts) · [云端检索](../../packages/database/src/migrations/1797292812000-retrieval.ts) |
 
 ### 一条执行如何追到送审快照
 
-图只列主路径。连线从被引用表指向引用表。每条执行都引用一个修订，仅当执行来源为发布时才额外引用发布记录。仿真行在两种归属中恰选其一。
+图只列主路径。连线从被引用表指向引用表。每条执行都引用一个修订，仅当执行来源为发布时才额外引用发布记录。每轮仿真归属一个业务活动。
 
 ```mermaid
 erDiagram
@@ -35,9 +35,7 @@ erDiagram
     executions ||--o{ node_executions : attempts
     executions ||--o{ execution_outbox : schedules
     executions ||--o{ demo_actions : receipts
-    workflows |o--o{ simulation_runs : workspace
-    scenario_sessions |o--o{ simulation_runs : scene_generation
-    scenario_sessions ||--o{ scenario_receipts : commands
+    workflows ||--o{ simulation_runs : workspace
 ```
 
 跨表查询要带上所属对象。修订的键为 `(workflow_id, revision)`，第 2 版只有放在具体活动下才唯一。同理，客户用 `(owner_id, user_id)`，订单用 `(owner_id, order_id)`。演示库存则按 `(workflow_id, template)` 管理。无关活动可以有同名券，库存互相独立。
@@ -52,7 +50,6 @@ erDiagram
 | `executions.published_revision` | 测试为空，发布来源等于本行 `revision` | 能否追到具体发布记录 |
 | `executions.version` | 从 0 起，每次节点推进或用户取消、恢复时递增 | 迟到的任务还有没有资格执行 |
 | `simulation_runs.version` | 从 0 起，推进仿真状态时递增 | 工作台是否拿着过期进度 |
-| `scenario_sessions.generation`、`revision`、`run_id` | 分别标识重置代次、会话修改进度、当前轮次 | 眼前操作是否还针对这份体验 |
 
 ### 一份修订能走到哪里
 
@@ -112,17 +109,17 @@ flowchart TB
 
 [RecordsController.detail](../../apps/api/src/records.ts) 在可重复读事务中查询时间线、节点尝试和动作收据。要查当前库存，再看 [RuntimeController.demo](../../apps/api/src/runtime.ts) 里对应活动和券模板的余量。出现「已领取」或「库存不足」时，执行可以正常结束。统计发券数需要筛选 `kind='coupon'` 且 `outcome='已发放'`。[动作入账逻辑](../../packages/database/src/runtime/ledger.ts) · [最后一张券竞争测试](../../tests/runtime.integration.mjs)
 
-## 仿真与体验的生命周期
+## 仿真轮次的生命周期
 
 **一轮仿真。** `simulation_runs` 把定义、起点、事件、独立预期分别存为 `definition_snapshot`、`initial_state`、`events`、`expected`。可变的 `state` 包括虚拟时钟、事件游标、任务、节点轨迹、客户、订单、动作和库存。同一时刻先写业务事件，再推进到期节点。无后续事件及任务时 `state.done=true`，有独立预期才计算 `assertions`。完成后仍允许用 `until` 将时间往后推，不能倒退。[推进与断言](../../apps/api/src/simulations.ts) · [虚拟时钟](../../packages/simulation-engine/src/index.ts)
 
-**两种归属。** 约束 `scene_scope` 要求普通轮次仅归属 `workflow_id`，场景轮次则填写 `scene_id + generation + scene_meta` 且不挂活动。工作台推进前锁行并比对轮次版本。场景按所有者串行修改，核对代次、会话修订、当前轮次，`scenario_receipts` 用 `(scene_id, key)` 和请求签名识别重复操作。旧键换内容会冲突。[场景事务](../../apps/api/src/scenarios/store.ts) · [并发推进测试](../../tests/simulation.integration.mjs)
+**活动归属。** 每轮必须填写 `workflow_id`，所有者可以在不同标签页查看同一轮。服务端推进前锁行并比对轮次版本，拒绝过期请求。见[并发推进测试](../../tests/simulation.integration.mjs)。
 
 | 操作 | 保留或清除什么 | 证据 |
 | --- | --- | --- |
-| 重跑与回放 | 重跑新建轮次，保留本代旧报告。回放按场景、代次、轮次读取，不再执行动作 | [场景运行](../../apps/api/src/scenarios/run.ts) · [历史测试](../../tests/scenarios/history.test.mjs) |
-| 重置 | 删除旧代轮次与旧回执，代次加一，恢复初始定义，清空当前轮次。另存的独立活动保留 | [重置测试](../../tests/scenarios/reset.test.mjs) · [批量重置边界](../../tests/scenarios/batch.test.mjs) |
-| 过期 | 不分访客或登录用户，场景 `touched` 达 24 小时未更新即失效。Worker 分批清理或重开时清除旧会话，外键级联删除对应轮次与回执 | [过期判断](../../packages/database/src/scenes.ts) · [重开](../../apps/api/src/scenarios/controller.ts) · [后台任务](../../apps/worker/src/main.ts) |
+| 重跑 | 保留旧报告，使用当前画布、原始输入和独立预期创建新轮，恢复该样本的初始库存 | [沙箱隔离](../../tests/simulation.integration.mjs) |
+| 回放 | 按活动归属和轮次读取旧快照、轨迹和断言，不执行动作或覆盖画布 | [历史回放](../../tests/editor.browser.mjs) |
+| 升级 | 清除临时演示会话及其报告，保留已有活动、修订和业务仿真。旧进度只能从升级前的备份还原 | [迁移与备份](../local-development.md) |
 
 ## 另外三类状态
 

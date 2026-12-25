@@ -1,13 +1,25 @@
 # FlowPilot 作品验收记录
 
-2026 年 12 月 15 日 · 本地候选版 0.1.0 · OpenSpec `prepare-portfolio-delivery` · 场景模板 V1
+2026 年 12 月 15 日 · 本地候选版 0.1.0 · OpenSpec `prepare-portfolio-delivery`
 
-[验收目录](acceptance.md)中的 76 项均有记录，P0 共 53 项，P1 共 23 项。**本记录不表示全部 P0 已通过产品验收。** A01 的真实模型局部修改准确率没有样本，产品负责人手动体验及签收也未执行。本机没有提交到远端、运行托管 CI 或公开发布。
+下表保留原候选版中与[现行验收目录](acceptance.md)编号对应的 64 条记录，P0 有 44 条，P1 有 20 条。**这些是历史证据，不代表当前版本已通过验收。** A01 的真实模型局部修改准确率没有样本，产品负责人手动体验及签收也未执行。本机没有提交到远端、运行托管 CI 或公开发布。
+
+## 2026 年 12 月 25 日补充验证
+
+以下为 `retire-scenario-center` 的本地技术验证，单独记录，不计入原候选版统计。
+
+| 编号 | 当次观察 | 复验入口 |
+|---|---|---|
+| E08 | 工作台和画布均提供五个模板。组合权益只在发券成功后赠分和通知，交换积分与短信的顺序会报告路径偏差。 | [浏览器](../tests/editor.browser.mjs) · [预检](../tests/simulation.test.mjs) |
+| W05 | LV2 至 LV5 会员依次得 10、50、50、100 元券。非会员即使是 LV5，预检和发布执行都未发券。 | [预检](../tests/simulation.integration.mjs) · [发布](../tests/approval/release.test.mjs) |
+| X07 | 登录后在会员满额礼中发现 O03 漏发、O05 多发，确认预置修复后从 3/5 变为 5/5，仍可回放首轮。 | [工作台](../tests/workspace-demo.browser.mjs) · [离线安装](../delivery/verify.mjs) |
+
+## 原候选版统计
 
 | 证据类别 | 数量 | 覆盖范围 |
 |---|---|---|
-| 自动通过 | 63 | 通过本地单元、接口、数据库、队列或浏览器检查，业务权益与触达均为模拟 |
-| 离线通过 | 6 | 预置输出、拒绝越权、异常返回或中断恢复，仅验证集成行为 |
+| 自动通过 | 52 | 通过本地单元、接口、数据库、队列或浏览器检查，业务权益与触达均为模拟 |
+| 离线通过 | 5 | 预置输出、拒绝越权、异常返回或中断恢复，仅验证集成行为 |
 | 分项验证 | 4 | T01、T05、A05、A06 分别核对本地交互和[第五阶段真实样本](portfolio-models.md)，未做全程云端复跑 |
 | 历史实测 | 2 | A07、X03 引用第五阶段文档，当前仅有离线回归 |
 | 部分验证 | 1 | A01 已验证拒绝、应用、撤销，真实模型修改能力未测 |
@@ -15,27 +27,10 @@
 ## 复测与待办
 
 - 在无工作区环境文件的临时源码副本，用 Node 24、pnpm 11.4.0 按[流水线](../.github/workflows/quality.yml)的测试分组执行。冻结离线安装成功，构建 8/8，类型检查 13/13。单元 18、集成及混合浏览器 74、独立浏览器 10，合计 102 项，0 失败、0 跳过。自动化测试和验收编号是多对多关系。
-- 独立执行 [Compose 验收](../delivery/verify.mjs)，结果和 X08 首次失败后的处理见[复测数据](portfolio-metrics.md)。再次按交付指引启动，空浏览器上下文从 S05 进入，首轮 O03、O05 有偏差，复测 5/5，历史仍保留两笔偏差。
-- **尚未执行**的 A01 云端样本需另行批准一次对话调用。人工产品验收建议用两个角色从 T01 走到 T08，并由新访客复核 S05。自动化用例中的角色审批只作用于合成流程。托管 CI、外网服务和生产灾备均不在本次验证范围。
+- 独立执行 [Compose 验收](../delivery/verify.mjs)，结果和 X08 首次失败后的处理见[复测数据](portfolio-metrics.md)。当时用五笔订单复现纠错，首轮 O03、O05 有偏差，复测 5/5，历史仍保留两笔偏差。
+- **尚未执行**的 A01 云端样本需另行批准一次对话调用。人工产品验收建议用两个角色从 T01 走到 T08，并复核离线预审。自动化用例中的角色审批只作用于合成流程。托管 CI、外网服务和生产灾备均不在本次验证范围。
 
 下表的“自动通过”包括对目录中手动步骤的自动化复现。证据列可打开对应测试或报告，按编号及测试名称查看断言。
-
-## 测试场景中心
-
-| 编号 | 优先级 | 用例 | 技术验证 | 观察结果 | 证据 |
-|---|---|---|---|---|---|
-| SC01 | P0 | 匿名体验和恢复 | 自动通过 | 匿名副本隔离，刷新恢复注册后第 48 小时 | [访客首页](../tests/scenarios/home.test.mjs) · [会话](../tests/scenarios/sessions.test.mjs) |
-| SC02 | P0 | 跨会话隔离 | 自动通过 | 另一访客读写和重置均被拒绝 | [会话](../tests/scenarios/sessions.test.mjs) · [重置](../tests/scenarios/reset.test.mjs) |
-| SC03 | P0 | 同轮保留历史 | 自动通过 | O04、O05 同轮限领，重跑独立且保留旧轮 | [会话](../tests/scenarios/sessions.test.mjs) |
-| SC04 | P0 | 重置隔离旧任务 | 自动通过 | 旧唤醒、事件重投和旧预审均不能写入新代次 | [重置](../tests/scenarios/reset.test.mjs) |
-| SC05 | P0 | 批量重置边界 | 自动通过 | 取消无变化，确认只重置本人选定进度 | [批量重置](../tests/scenarios/batch.test.mjs) |
-| SC06 | P0 | 独立预期与修复 | 自动通过 | 拒绝后仍有两处差异，确认改两项后同样本 5/5 | [满额礼](../tests/scenarios/rewards.test.mjs) · [历史](../tests/scenarios/history.test.mjs) |
-| SC07 | P0 | 重复点击与恢复 | 自动通过 | 重复调用复用回执，积分第二次成功，券、积分、通知各一笔 | [会话](../tests/scenarios/sessions.test.mjs) · [场景恢复](../tests/scenarios/recovery.test.mjs) |
-| SC08 | P0 | 访客权限和复制 | 自动通过 | 访客越权被拒，运营复制仅带白名单内流程数据 | [副本](../tests/scenarios/copy.test.mjs) |
-| SC09 | P0 | 无模型仍能演示 | 离线通过 | S05 预置建议和手工修复、S04 预置分类文案均可运行 | [满额礼](../tests/scenarios/rewards.test.mjs) · [场景恢复](../tests/scenarios/recovery.test.mjs) · [空库](../delivery/verify.mjs) |
-| SC10 | P1 | 会话过期 | 自动通过 | 闲置过期后禁止继续，可重新创建 | [会话](../tests/scenarios/sessions.test.mjs) · [访客首页](../tests/scenarios/home.test.mjs) |
-| SC11 | P1 | 六个入口和引导 | 自动通过 | 六个入口、完成条件、流程快照与节点定位可操作 | [历史](../tests/scenarios/history.test.mjs) |
-| SC12 | P1 | 只读回放 | 自动通过 | 回放第一轮仍有两处偏差，返回修复轮 5/5，无写请求 | [历史](../tests/scenarios/history.test.mjs) · [空库](../delivery/verify.mjs) |
 
 ## 上手演练
 
@@ -71,7 +66,7 @@
 | B02 | P0 | 恰好满额 | 自动通过 | 100 元命中，1 张 20 元券 | [运行时](../tests/runtime.integration.mjs) · [空库](../delivery/verify.mjs) |
 | B03 | P0 | 高出一分钱 | 自动通过 | 100.01 元进入奖励分支 | [运行时](../tests/runtime.integration.mjs) |
 | B04 | P0 | 非会员高额消费 | 自动通过 | 非会员 200 元未命中，权益为零 | [运行时](../tests/runtime.integration.mjs) · [完整链路](../tests/approval/journey.test.mjs) |
-| B05 | P0 | 跨日再次达标 | 自动通过 | U04 跨日第二笔为已领取，两单合计一张 | [运行时](../tests/runtime.integration.mjs) · [会话](../tests/scenarios/sessions.test.mjs) |
+| B05 | P0 | 跨日再次达标 | 自动通过 | U04 跨日第二笔为已领取，两单合计一张 | [运行时](../tests/runtime.integration.mjs) |
 | B06 | P0 | 不累计订单金额 | 自动通过 | 60 元和 40 元两单未合并达标 | [运行时](../tests/runtime.integration.mjs) |
 | B07 | P1 | 两个活动独立限领 | 自动通过 | 同一会员在两个独立已发布活动各得一张 | [补充集成](../tests/acceptance.integration.mjs) |
 | B08 | P0 | 同活动换版不重置 | 自动通过 | 改名换版仍已领取，重投保留原运行版本 | [发布](../tests/approval/release.test.mjs) |
@@ -80,13 +75,13 @@
 
 | 编号 | 优先级 | 用例 | 技术验证 | 观察结果 | 证据 |
 |---|---|---|---|---|---|
-| W01 | P0 | 到期前一秒 | 自动通过 | 到期前一秒仍在等待，只有新人券 | [分步](../tests/scenarios/welcome.test.mjs) · [编辑器](../tests/editor.browser.mjs) |
-| W02 | P0 | 等待中支付 | 自动通过 | 第 48 小时写入订单，到期加 100 分 | [分步](../tests/scenarios/welcome.test.mjs) |
-| W03 | P0 | 始终未支付 | 自动通过 | 未付只发模拟提醒一次，推进一天不重复 | [分步](../tests/scenarios/welcome.test.mjs) · [编辑器](../tests/editor.browser.mjs) |
-| W04 | P1 | 指定时刻跨日 | 自动通过 | 跨日定时在上海时间 10 点整触发，提前一秒无短信 | [分步](../tests/scenarios/welcome.test.mjs) |
-| W05 | P1 | 会员等级切点 | 自动通过 | LV2 至 LV5 分别命中 10、50、50、100 元券 | [分步](../tests/scenarios/welcome.test.mjs) · [沙箱](../tests/simulation.integration.mjs) |
-| W06 | P1 | 沉睡临界点 | 自动通过 | 整 30 天不触达，多一秒才进入召回 | [场景恢复](../tests/scenarios/recovery.test.mjs) |
-| W07 | P1 | 召回后重新登录 | 自动通过 | 第七天复查重新登录与未登录两种结局 | [沙箱](../tests/simulation.integration.mjs) · [场景恢复](../tests/scenarios/recovery.test.mjs) |
+| W01 | P0 | 到期前一秒 | 自动通过 | 到期前一秒仍在等待，只有新人券 | [时间边界](../tests/simulation.test.mjs) · [编辑器](../tests/editor.browser.mjs) |
+| W02 | P0 | 等待中支付 | 自动通过 | 第 48 小时写入订单，到期加 100 分 | [时间边界](../tests/simulation.test.mjs) |
+| W03 | P0 | 始终未支付 | 自动通过 | 未付只发模拟提醒一次，推进一天不重复 | [时间边界](../tests/simulation.test.mjs) · [编辑器](../tests/editor.browser.mjs) |
+| W04 | P1 | 指定时刻跨日 | 自动通过 | 跨日定时在上海时间 10 点整触发，提前一秒无短信 | [时间边界](../tests/simulation.test.mjs) |
+| W05 | P1 | 会员等级切点 | 自动通过 | LV2 至 LV5 分别命中 10、50、50、100 元券 | [沙箱](../tests/simulation.integration.mjs) |
+| W06 | P1 | 沉睡临界点 | 自动通过 | 整 30 天不触达，多一秒才进入召回 | [时间边界](../tests/simulation.test.mjs) |
+| W07 | P1 | 召回后重新登录 | 自动通过 | 第七天复查重新登录与未登录两种结局 | [沙箱](../tests/simulation.integration.mjs) |
 | W08 | P0 | 仿真与发布隔离 | 自动通过 | 两轮独立发券，演示库存、流水与待投递记录不变 | [沙箱](../tests/simulation.integration.mjs) |
 
 ## AI 与知识库

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
 <title id="title">FlowPilot · 应用架构图</title>
-<desc id="desc">场景中心可另存草稿。画布可选仿真和独立断言。保存后送交另一人审批并发布。执行中心展示发布演示和历史执行，集成测试仍验证底层引擎。</desc>
+<desc id="desc">运营登录后从模板创建草稿。画布可选仿真和独立断言。保存后送交另一人审批，获批后由运营发布。执行中心展示发布演示和历史执行，集成测试仍验证底层引擎。</desc>
 <style>
   text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
   .code { font-family: "SFMono-Regular", Consolas, monospace }
@@ -20,7 +20,7 @@
 <text x="120" y="74" font-size="32" text-anchor="start" font-weight="700" fill="#182746">FlowPilot</text>
 <path d="M293 41L293 83" fill="none" stroke="#D5DFEC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="321" y="77" font-size="40" text-anchor="start" font-weight="700" fill="#182746">应用架构图</text>
-<text x="61" y="128" font-size="25" text-anchor="start" font-weight="450" fill="#495D78">运营可以先用场景副本试错，再把流程另存为草稿。仿真用于核对规则，审批决定哪份快照可以发布。</text>
+<text x="61" y="128" font-size="25" text-anchor="start" font-weight="450" fill="#495D78">运营从模板创建活动，用仿真核对规则并修正配置。审批决定哪份快照可以发布。</text>
 <text x="1538" y="76" font-size="23" text-anchor="end" font-weight="600" fill="#495D78" class="code">03 / 06</text>
 <rect x="1348" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
 <rect x="1380" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
@@ -29,14 +29,14 @@
 <rect x="1476" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
 <rect x="1508" y="109" width="25" height="6" rx="3" fill="#D5DFEC" stroke="none" stroke-width="1.6"/>
 </g>
-<g id="scenario">
+<g id="preflight">
 <rect x="60" y="169" width="1480" height="149" rx="16" fill="#E6F7F2" stroke="none" stroke-width="1.6"/>
 <g transform="translate(84 202) scale(1.1250)"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
-<text x="123" y="226" font-size="25" text-anchor="start" font-weight="650" fill="#007967">场景中心</text>
-<text x="84" y="268" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">访客或登录用户</text>
+<text x="123" y="226" font-size="25" text-anchor="start" font-weight="650" fill="#007967">仿真预检</text>
+<text x="84" y="268" font-size="20" text-anchor="start" font-weight="500" fill="#495D78">运营登录工作台</text>
 <rect x="326" y="196" width="246" height="96" rx="13" fill="#FFFFFF" stroke="#9BD8CA" stroke-width="1.6"/>
-<text x="449.0" y="238.0" font-size="23" text-anchor="middle" font-weight="650" fill="#007967">个人场景副本</text>
-<text x="449.0" y="269.0" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">S01 至 S06</text>
+<text x="449.0" y="238.0" font-size="23" text-anchor="middle" font-weight="650" fill="#007967">创建活动</text>
+<text x="449.0" y="269.0" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">五个模板或空白草稿</text>
 <rect x="656" y="196" width="236" height="96" rx="13" fill="#FFFFFF" stroke="#9BD8CA" stroke-width="1.6"/>
 <text x="774.0" y="238.0" font-size="23" text-anchor="middle" font-weight="650" fill="#007967">虚拟时钟仿真</text>
 <text x="774.0" y="269.0" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">固定事件与独立预期</text>
@@ -51,7 +51,7 @@
 <path d="M1222 244H1286" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)"/>
 </g>
 <g id="workflow">
-<text x="465" y="353" font-size="19" text-anchor="start" font-weight="600" fill="#007967">运营确认后另存为草稿</text>
+<text x="465" y="353" font-size="19" text-anchor="start" font-weight="600" fill="#007967">在活动画布中编辑和预检</text>
 <rect x="60" y="369" width="1480" height="159" rx="16" fill="#F1F0FF" stroke="none" stroke-width="1.6"/>
 <g transform="translate(84 407) scale(1.1250)"><path d="M15 5l4 4M3 21l5-1L22 6l-4-4L4 16z M14 21h8" fill="none" stroke="#5848DA" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="123" y="431" font-size="25" text-anchor="start" font-weight="650" fill="#5848DA">编排工作台</text>

@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { simulationExample, type SimulationEvent } from '@flowpilot/contracts'
+import {
+  simulationExample,
+  simulationTemplateOrder,
+  type SimulationEvent,
+} from '@flowpilot/contracts'
 
 // The oracle comes from the checked-in acceptance vector, independently of the editor.
 export function fiveOrders() {
@@ -64,20 +68,21 @@ export function simulationExamples() {
     new Date(Date.parse(startAt) + (days * 86400 + seconds) * 1000).toISOString()
   const users = [2, 3, 4, 5].map((level) => ({ userId: 'U0' + level, isMember: true, level }))
   const base = { users, openingStock: 10, startAt }
-  const manual = users.map(({ userId }) => ({
+  const manualEvent = (userId: string) => ({
     userId,
     eventId: 'M-' + userId,
     type: 'manual',
     occurredAt: startAt,
+  })
+  const manual = users.map(({ userId }) => manualEvent(userId))
+  const nonMember = { userId: 'U01', isMember: false, level: 5 }
+  const guestEvent = manualEvent(nonMember.userId)
+  const registration = users.slice(0, 2).map(({ userId }) => ({
+    userId,
+    eventId: 'R-' + userId,
+    type: 'user.registered',
+    occurredAt: startAt,
   }))
-  const registration = users
-    .slice(0, 2)
-    .map(({ userId }) => ({
-      userId,
-      eventId: 'R-' + userId,
-      type: 'user.registered',
-      occurredAt: startAt,
-    }))
   const expected = (
     e: { userId: string; eventId: string },
     couponsFen: number[],
@@ -91,9 +96,9 @@ export function simulationExamples() {
     pointEntries: points ? 1 : 0,
     sms,
   })
-  return [
-    fiveOrders(),
-    simulationExample.parse({
+  const examples = {
+    reward: fiveOrders(),
+    welcome: simulationExample.parse({
       name: '新人转化 · 72 小时',
       initialState: base,
       events: [
@@ -112,13 +117,16 @@ export function simulationExamples() {
         expected(registration[1]!, [2000], 0, 1),
       ],
     }),
-    simulationExample.parse({
-      name: '会员分层 · LV2 至 LV5',
-      initialState: base,
-      events: manual,
-      expected: manual.map((e, i) => expected(e, [[1000, 5000, 5000, 10000][i]!])),
+    levels: simulationExample.parse({
+      name: '会员分层 · LV2 至 LV5 和非会员',
+      initialState: { ...base, users: [...users, nonMember] },
+      events: [...manual, guestEvent],
+      expected: [
+        ...manual.map((e, i) => expected(e, [[1000, 5000, 5000, 10000][i]!])),
+        expected(guestEvent, []),
+      ],
     }),
-    simulationExample.parse({
+    recall: simulationExample.parse({
       name: '沉睡召回 · 30 天边界',
       initialState: {
         ...base,
@@ -136,12 +144,22 @@ export function simulationExamples() {
         ...manual.slice(0, 3),
         { type: 'user.login', eventId: 'L', userId: 'U03', occurredAt: time(2) },
       ],
-      expected: manual
-        .slice(0, 3)
-        .map((e, i) => ({
-          ...expected(e, [], 0, i === 0 ? 0 : 1),
-          reason: ['无需召回', '召回成功', '未召回'][i],
-        })),
+      expected: manual.slice(0, 3).map((e, i) => ({
+        ...expected(e, [], 0, i === 0 ? 0 : 1),
+        reason: ['无需召回', '召回成功', '未召回'][i],
+      })),
     }),
-  ]
+    bundle: simulationExample.parse({
+      name: '组合权益 · 发券、赠分和通知',
+      initialState: { ...base, users: users.slice(0, 1) },
+      events: [manual[0]!],
+      expected: [
+        {
+          ...expected(manual[0]!, [2000], 100, 1),
+          path: ['manual', 'coupon', 'condition', 'points', 'sms', 'end'],
+        },
+      ],
+    }),
+  }
+  return simulationTemplateOrder.map((key) => examples[key])
 }

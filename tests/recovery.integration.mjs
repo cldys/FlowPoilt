@@ -8,22 +8,11 @@ import database from '../packages/database/dist/index.js'
 import { withHttp } from './http-fixture.mjs'
 import { fixture, consumers } from './runtime-fixture.mjs'
 
-function serial() {
-  const doc = c.emptyDocument()
-  for (const type of ['manual', 'coupon', 'points', 'sms', 'end']) {
-    const { nodes, edges } = doc.definition
-    if (nodes.length) edges.push({ source: nodes.at(-1).id, target: type, sourcePort: 'next' })
-    doc.layout[type] = { x: 0, y: nodes.length * 100 }
-    nodes.push(c.createNode(type))
-  }
-  return doc
-}
-
 test('R04、R05、R08 首次超时、落账后响应丢失、重试耗尽再恢复', async (t) => {
   await withHttp(t, async (ctx) => {
     const { db, request, login } = ctx
     const { draft, start, api, until, token } = await fixture(ctx)
-    const flow = await draft(serial())
+    const flow = await draft(c.template('bundle'))
     const close = await consumers(ctx)
     try {
       const jobs = await Promise.all(

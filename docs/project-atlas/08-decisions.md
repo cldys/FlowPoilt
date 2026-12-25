@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 12 月 15 日 · `b034cce`、`7f3c445`、`fafcd99` | [按身份隔离资源](../../openspec/changes/archive/2026-12-15-establish-project-foundation/design.md)，从私有草稿演进到[保留图的历史修订](../../openspec/changes/archive/2026-12-15-add-workflow-editor/design.md) | 客户端带上基准修订，服务端查当前权限和归属。后续审批与执行可以指向一个不再被覆盖的版本 |
 | 12 月 15 日 · `f742651`、`ab94177`、`ca15971` | [等待跨重启、投递可能重复](../../openspec/changes/archive/2026-12-15-add-workflow-runtime/design.md) | 单步计算独立于进程。数据库保存进度与到期投递，Redis 队列负责送达，模拟账本另行检查重复动作 |
-| 12 月 15 日 · `6bfd3d9`、`3228501`、`b451a51` | [同样的发券总数可能掩盖错单](../../openspec/changes/archive/2026-12-15-add-simulation-lab/design.md)，[访客也需要可重复的实验](../../openspec/changes/archive/2026-12-15-add-scenario-center/design.md) | 两种仿真入口共用执行语义、替换时钟和账本。样本预期置于执行器之外，访客副本有自己的身份和代次 |
+| 12 月 15 日 · `6bfd3d9` | [同样的发券总数可能掩盖错单](../../openspec/changes/archive/2026-12-15-add-simulation-lab/design.md) | 仿真复用流程执行逻辑，替换时钟和账本。样本预期置于执行器之外，逐笔检查领券人 |
 | 12 月 15 日 · `ac0c1fb`、`f13525a`、`54254cc` | [建议需要本人确认](../../openspec/changes/archive/2026-12-15-add-ai-copilot/design.md)，[生效版本还需要他人批准](../../openspec/changes/archive/2026-12-15-add-approval-release/design.md) | 确认、保存、送审、批准、发布和触发各有证据。恢复历史内容也要生成新修订 |
 | 12 月 15 至 16 日 · `2244482`、`51859db` | 让作品可[本机演示](../../delivery/README.md)和[讲解](../architecture/README.md) | 源码和交付镜像有各自的构建时间。旧录像和镜像不能证明新的源码行为 |
 | 12 月 24 日 · `1e68746`、`788f871`、`e504de5` | [最新状态与生效版本容易混淆](../../openspec/changes/archive/2026-12-24-show-campaign-status/design.md)，需要[筛选排序](../../openspec/changes/archive/2026-12-24-add-campaign-table-controls/design.md)并[准确找到待审快照](../../openspec/changes/archive/2026-12-24-add-workspace-campaign-actions/design.md) | 列表用 `includeStatus=1` 请求新增字段，审批任务按申请 ID 深入，工作台按权限组合。老客户端仍可取旧响应 |
@@ -24,7 +24,7 @@
 
 同一张图在仿真和持久化执行里应走向相同的条件出口。两条路径都使用[单步引擎](../../packages/workflow-engine/src/index.ts)。[仿真引擎](../../packages/simulation-engine/src/index.ts)按虚拟时间消费样本，同一时刻先施加外部事件，随后唤醒等待的节点。[持久化执行](../../packages/database/src/runtime/advance.ts)要处理事务、超时、进程退出和重试。
 
-代价是新增节点时要为两条路径分别提供结果。即使 S01 能瞬间推进 72 小时，仍需[跨进程恢复测试](../../tests/recovery.integration.mjs)核对持久化唤醒。反过来，队列跑通也不能证明会员刚好满 100 元的判断正确。
+代价是新增节点时要为两条路径分别提供结果。即使新人转化仿真能瞬间推进 72 小时，仍需[跨进程恢复测试](../../tests/recovery.integration.mjs)核对持久化唤醒。反过来，队列跑通也不能证明会员刚好满 100 元的判断正确。
 
 ### 2. 允许再次投递，为每种重复选择不同的判据
 
@@ -54,7 +54,8 @@
 | 改待投递任务或重试 | 入队成功，执行却停在等待中，或者收到重复任务 | 查询到期时间、租约、执行版本及回执。心跳正常不能单独证明每个任务已推进 | [补投与双 Worker](../../tests/outbox.integration.mjs) · [响应丢失](../../tests/recovery.integration.mjs) |
 | 改模板、金额或时间单位 | 总量和库存都对，收券人却错了 | 预期应独立维护。核对 99.99、100、100.01 元和跨日复购，还要核对等待到期前一秒与恰好到期 | [五笔原始数据](../../fixtures/five-orders.json) · [虚拟时间](../../tests/simulation.test.mjs) |
 | 改模型提案或知识检索 | 模型返回成功却改错字段，或引用了不该看到的文本 | 先过滤权限与可外发范围，再校验指令所授权的值与图结构。确认时重查画布和修订。固定样本无法覆盖任意自然语言 | [局部编辑](../../tests/copilot/flexible.test.mjs) · [检索隔离](../../tests/copilot/retrieval.test.mjs) · [提案过期](../../tests/copilot/proposals.test.mjs) |
-| 改登录、角色或体验复制 | 过期页面还在屏幕上，旧操作却被拒绝 | 后台轮询不会维持登录，服务端重新查权限。访客副本另有代次和过期规则。核对当前身份，重新读取后再操作 | [空闲续期](../../tests/session-idle.browser.mjs) · [撤权和复制](../../tests/scenarios/copy.test.mjs) · [重置](../../tests/scenarios/reset.test.mjs) |
+| 改登录或角色 | 过期页面还在屏幕上，旧操作却被拒绝 | 后台轮询不会维持登录，服务端重新查权限。核对当前身份，重新读取后再操作 | [空闲续期](../../tests/session-idle.browser.mjs) · [登录和撤权](../../tests/auth.integration.mjs) |
+| 改业务模板 | 已保存的旧活动仍按原规则执行 | 模板供创建与套用，既有草稿、发布和历史保持独立。升级会员分层时，单独用非会员验证旧活动，缺少身份判断的需补充后重新送审 | [模板升级](../editor.md) · [预检用例](../simulation.md) |
 | 升级旧开发库或使用历史镜像 | 入口存在但接口读不到所需表，或看不到新功能 | 比对代码、已注册迁移与镜像来源。先用隔离库复现，再按对应环境的升级指南处理。回退迁移可能删除数据 | [迁移登记](../../packages/database/src/index.ts) · [迁移回归](../../tests/migration.integration.mjs) · [本地开发](../local-development.md) |
 | 数据量或团队规模增大 | 执行记录搜索漏掉旧单，工作台列表越来越重 | [执行列表](../../apps/api/src/records.ts)在服务端先取最多 100 条，[前端](../../apps/web/src/runs.tsx)才做关键词与状态过滤。[本人活动](../../apps/api/src/workflows.ts)当前全量返回。尚无大规模列表的性能结论 | 先缩小活动、修订、来源，核对原事件 ID。若要支持全历史检索，应一并定义筛选与分页一致性 |
 

@@ -469,23 +469,80 @@ test('T03–T05 从两笔偏差定位画布并重跑，刷新后只读回放不�
     assert.deepEqual(await (await ctx.request.get(url)).json(), reports)
   })
 })
+test('工作台和画布提供相同的五个模板，组合权益默认预检一次发券、赠分和通知', async (t) => {
+  await editorTest(t, async ({ p, click, detail }) => {
+    const titles = [
+      '新用户注册转化',
+      '会员满额礼',
+      '会员分层营销',
+      '沉睡用户召回',
+      '组合权益发放',
+    ]
+    assert.deepEqual(await p.locator('.examples strong').allTextContents(), titles)
+    for (const width of [1280, 1440]) {
+      await p.setViewportSize({ width, height: 900 })
+      const cards = await p.locator('.examples button').evaluateAll((items) =>
+        items.map((item) => ({
+          y: item.offsetTop,
+          overflow: item.scrollWidth > item.clientWidth,
+        })),
+      )
+      assert.ok(cards.every((item) => item.y === cards[0].y && !item.overflow))
+    }
+    await p.locator('.examples button').filter({ hasText: '组合权益发放' }).click()
+    await click('保存并编排')
+    await click('使用模板')
+    assert.deepEqual(await p.locator('.templateList button').allTextContents(), titles)
+    await p.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+    await click('仿真预检')
+    await click('确认并运行')
+    await p.getByText('1 / 1 笔符合预期').waitFor()
+    const result = p.locator('button.labRow > span').nth(2)
+    assert.equal(await result.innerText(), '¥20 券、100 分、1 条短信')
+    await click('按当前画布重跑')
+    await p.getByText('上轮 1 / 1 笔符合预期').waitFor()
+    await p.getByText(/发券 1 张 .*剩余 9 张/).waitFor()
+    assert.equal((await detail()).revision, 1)
+  })
+})
 test('W05、W07 工作台打开分层和召回模板，查看两次用户查询', async (t) => {
   await editorTest(t, async ({ p, click }) => {
+    await p.setViewportSize({ width: 1280, height: 800 })
     for (const [label, count] of [
-      ['会员分层营销', 4],
+      ['会员分层营销', 5],
       ['沉睡用户召回', 3],
     ]) {
       await p.locator('.examples button').filter({ hasText: label }).click()
       await click('保存并编排')
+      if (label === '会员分层营销') {
+        await p.locator('.react-flow__node[data-id="standard"]').waitFor()
+        const boxes = await p
+          .locator('.react-flow__node, .react-flow__minimap')
+          .evaluateAll((items) =>
+            items.map((item) => ({
+              id: item.dataset.id ?? '缩略图',
+              ...item.getBoundingClientRect().toJSON(),
+            })),
+          )
+        for (const [i, a] of boxes.entries())
+          for (const b of boxes.slice(i + 1))
+            assert.ok(
+              a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top,
+              a.id + ' 和 ' + b.id + ' 应互不遮挡',
+            )
+      }
       await click('仿真预检')
       await click('确认并运行')
       await p.getByText(count + ' / ' + count + ' 笔符合预期').waitFor()
-      if (count === 4) {
-        const rows = await p.locator('button.labRow').allInnerTexts()
-        assert.deepEqual(
-          rows.map((row) => row.match(/¥(\d+) 券/)[1]),
-          ['10', '50', '50', '100'],
-        )
+      if (label === '会员分层营销') {
+        const results = p.locator('button.labRow > span:nth-child(3)')
+        assert.deepEqual(await results.allInnerTexts(), [
+          '¥10 券',
+          '¥50 券',
+          '¥50 券',
+          '¥100 券',
+          '无奖励',
+        ])
       } else {
         await p.locator('button.labRow').filter({ hasText: 'M-U03' }).click()
         assert.equal(

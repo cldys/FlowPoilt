@@ -52,6 +52,30 @@ test('B01–B08、R01 会员、金额、重复投递、跨日与换版限领隔�
     )
   })
 })
+test('组合权益只在发券成功后加分和通知，换事件号或库存耗尽不再发放', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const { api, draft, start, drain } = await fixture(ctx)
+    const flow = await draft(contracts.template('bundle'))
+    await api(
+      '/demo/inventory',
+      { workflowId: flow.id, template: '通用满减券', remaining: 1 },
+      'PUT',
+    )
+    const activate = async (userId) => {
+      const result = await drain(await start(flow, { type: 'manual', userId }))
+      assert.equal(result.status, 'SUCCEEDED')
+      const { actions } = await api('/executions/' + result.id)
+      return actions.map((a) => [a.kind, a.outcome])
+    }
+    assert.deepEqual(await activate('U03'), [
+      ['coupon', '已发放'],
+      ['points', '已入账'],
+      ['sms', '已模拟发送'],
+    ])
+    assert.deepEqual(await activate('U03'), [['coupon', '已领取']])
+    assert.deepEqual(await activate('U04'), [['coupon', '库存不足']])
+  })
+})
 test('R02、R03 同人十单、重复认领及最后一张券的事务竞争', async (t) => {
   await withHttp(t, async (ctx) => {
     const { db } = ctx

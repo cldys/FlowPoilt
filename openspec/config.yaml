@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  FlowPilot 是个人求职作品，面向营销运营、审批、管理员和试用访客。
+  FlowPilot 是个人求职作品，面向营销运营、审批人员和管理员。
   目标技术栈为 React、TypeScript、NestJS、PostgreSQL、BullMQ 和独立 Worker。
   共享工作流协议和执行器，仿真使用虚拟时钟及隔离账本，所有营销渠道仅允许模拟操作。
   文档与验收说明用简体中文，保留 OpenSpec 必需的英文标题、SHALL、WHEN 和 THEN。

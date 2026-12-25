@@ -77,19 +77,19 @@
     <section aria-live="polite" aria-label="当前架构图">
       <figure id="view-system">
         <img src="01-system.svg" alt="系统总体架构图。前端连接 NestJS API，API 内仿真与 Worker 持久化执行共用引擎，时钟和账本分离。">
-        <figcaption><strong>两张券发对人了吗？</strong>会员单笔实付满 100 元得 20 元券，活动期间每人限领一次。场景 S05 的错版和修复版都发了两张券，逐单核对才能发现差别。</figcaption>
+        <figcaption><strong>两张券发对人了吗？</strong>会员单笔实付满 100 元得 20 元券，活动期间每人限领一次。满额礼的错版和修复版都发了两张券，逐单核对才能发现差别。</figcaption>
       </figure>
       <figure id="view-technology">
         <img src="02-technology.svg" alt="技术架构图。React 前端与两个 NestJS 进程共用协议，仿真引擎和数据库运行时依赖相同的流程引擎。">
         <figcaption><strong>一次支付，如何避免重复发券？</strong>事件号用于去重。执行状态与下一步待投递记录在同一事务中写入，Worker 再核对版本。即使发券回执丢失，重试也会复用原动作键。</figcaption>
       </figure>
       <figure id="view-application">
-        <img src="03-application.svg" alt="应用架构图。场景副本可另存为草稿。画布可直接仿真，保存修订后可测试，获批发布后由新事件触发执行。">
-        <figcaption><strong>从纠错到送审</strong>S05 的 O03 实付恰好 100 元却漏发，O05 次日重复领券。修复比较符与限领周期后重跑，五笔全部符合预期。运营可将副本另存为草稿再送审。</figcaption>
+        <img src="03-application.svg" alt="应用架构图。工作台提供五个模板，画布可直接仿真，保存修订后可送审，获批发布后由新事件触发执行。">
+        <figcaption><strong>从纠错到送审</strong>错版中 O03 实付恰好 100 元却漏发，O05 次日重复领券。修复比较符与限领周期后重跑，五笔全部符合预期。运营可保存修订并送审。</figcaption>
       </figure>
       <figure id="view-agent">
         <img src="04-agent.svg" alt="AI Agent 架构图。Copilot 在规则预审、编排、用例、知识问答间分派请求。提案经人工确认后应用，Worker 另行处理分类和文案。">
-        <figcaption><strong>只改金额门槛</strong>在工作台把 100 元改为 150 元时，助手需要保留 20 元面额、限领周期和连线。确认时若画布已变，旧提案不能覆盖手工编辑。S05 的访客纠错使用预置建议。</figcaption>
+        <figcaption><strong>只改金额门槛</strong>在工作台把 100 元改为 150 元时，助手需要保留 20 元面额、限领周期和连线。确认时若画布已变，旧提案不能覆盖手工编辑。满额礼纠错可使用离线预置建议。</figcaption>
       </figure>
       <figure id="view-rag">
         <img src="05-rag.svg" alt="RAG 知识检索架构图。Worker 建立索引，API 先按权限筛选文档，再合并全文和向量候选。云端重排和选句仅处理获准候选。">
@@ -97,7 +97,7 @@
       </figure>
       <figure id="view-deployment">
         <img src="06-deployment.svg" alt="部署架构图。本机演示版只有 Nginx 对宿主机开放回环端口，API 与 Worker 通过套接字访问 PostgreSQL，通过内部网络访问 Redis。">
-        <figcaption><strong>离线体验</strong>演示环境启动后，从 127.0.0.1:58179 进入 S05 即可用合成订单复现纠错。API 重启后账号需重新登录，匿名访客会获得新的体验身份。</figcaption>
+        <figcaption><strong>离线体验</strong>演示环境启动并初始化账号后，从 127.0.0.1:58179 登录，选择会员满额礼即可用合成订单复现纠错。API 重启后账号需重新登录。</figcaption>
       </figure>
     </section>
     <footer>

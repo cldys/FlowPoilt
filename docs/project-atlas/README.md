@@ -6,22 +6,22 @@
 
 ## 从两张券开始
 
-在[本地开发环境](../local-development.md)或[本机演示环境](../../delivery/README.md)打开首页，访客点「体验 AI 纠错」→「运行五笔订单」。不需要登录或启用付费模型。初次体验时，先看库存，再点下面两笔订单。
+在[本地开发环境](../local-development.md)或[本机演示环境](../../delivery/README.md)登录运营账号，选「会员满额礼」并点「保存并编排」。保留原文，把画布的实付比较符改成严格大于、限领改成每天一次，在「仿真预检」确认并运行预置的五笔订单。不必启用外部模型。先看库存，再点下面两笔订单。
 
 | 同一批订单 | O03 · U03 恰好付 100 元 | O05 · U04 次日再付 120 元 | 总发券数 | 符合预期 |
 | --- | --- | --- | --- | --- |
 | 首轮 | 判断为未达标，漏发 | 前一天已领，又领一次 | 2 | 3/5 |
 | 将比较符改为 ≥，限领改为活动期间每人一次后重跑 | 达标，领到一张 | 已领取，不再发 | 2 | 5/5 |
 
-两轮都剩 8 张券。点「只读回放」看第一轮，仍能找到原来的两处偏差。**独立预期回答该发给谁，快照说明当时用了哪条规则，动作流水证明实际上发给了谁。** 这三件事贯穿下面八份资料。
+两轮都剩 8 张券。从「历史报告」打开第一轮回放，仍能找到原来的两处偏差。**独立预期回答该发给谁，快照说明当时用了哪条规则，动作流水证明实际上发给了谁。** 这三件事贯穿下面八份资料。
 
 ## 八份资料怎么读
 
 | 想回答的问题 | 先看哪一份 | 可以带走的结论 |
 | --- | --- | --- |
-| 我用哪个角色，从哪里开始？ | [01 产品功能地图](01-product.md) | 六个场景、角色权限、PC 入口和每种状态下的操作 |
+| 我用哪个角色，从哪里开始？ | [01 产品功能地图](01-product.md) | 五个模板、角色权限、PC 入口和每种状态下的操作 |
 | 活动、工作流、修订和执行是什么关系？ | [02 业务领域模型](02-domain.md) | 把「会员满额礼」拆成业务对象、规则和约束 |
-| 改完以后谁确认，失败后从哪继续？ | [03 核心业务流程图](03-flows.md) | 从访客副本、编排与预检到审批、发布和恢复 |
+| 改完以后谁确认，失败后从哪继续？ | [03 核心业务流程图](03-flows.md) | 从模板建稿、编排与预检到审批、发布和恢复 |
 | 哪些步骤在浏览器、API 或 Worker 里？ | [04 系统架构图](04-architecture.md) | 进程、队列、存储、外部模型、运行环境和排查入口 |
 | 加一种限领周期会影响哪些地方？ | [05 模块依赖图](05-dependencies.md) | 从合法值到编辑器、AI、两种账本和测试 |
 | 为什么活动已经发布，列表却显示草稿？ | [06 数据模型与状态机](06-data.md) | 查清表关系、版本指针、状态流转、并发与恢复 |
@@ -35,17 +35,17 @@
 | 现象 | 先问什么 | 下一步查什么 |
 | --- | --- | --- |
 | 预检通过，执行中心却没有这笔记录 | 点的是「仿真预检」还是「发送演示事件」？ | 前者查 `simulation_runs`，后者查 `executions`。对照[运行拓扑](04-architecture.md)和[表关系](06-data.md) |
-| 访客纠错 5/5，送审却没有报告 | 有没有把副本另存，并在该活动下重新预检？ | 复制只带定义和布局。核对[交接流程](03-flows.md)与[送审查询](../../apps/api/src/approvals.ts) |
+| 预检 5/5，送审却没有报告 | 报告是否属于当前活动，预检的定义和送审定义是否一致？ | 核对[交接流程](03-flows.md)与[送审查询](../../apps/api/src/approvals.ts) |
 | 画布上的规则改了，新订单仍用旧规则 | 确认应用、保存和发布分别完成到了哪一步？ | 比对 `revision`、`published_revision` 与实例修订，沿[调用链](07-traces.md)找最后一次成功写入 |
 | 事件不同却显示已领 | 同一活动、同一会员以前是否领过这类券？ | 看[限领键与账本](06-data.md)。持久化测试和发布演示可能使用同一活动的旧流水 |
 | 页面收到成功回复，仍担心改错字段 | 是请求成功、提案通过校验，还是复测通过？ | 对照[提案与独立预期](02-domain.md)，再看[设计边界](08-decisions.md) |
 
 ## 证据与时效
 
-本版以 `d4a6d9f` 为实现基线，核对日期为 **2026 年 12 月 25 日**。文中的「当前」均指这个快照。图表使用 Mermaid，可在支持 Mermaid 的 Markdown 预览中打开。仓库相对链接指向当前检出的文件，跨版本回查可用 `git show d4a6d9f:apps/api/src/approvals.ts`。
+图表使用 Mermaid，可在支持 Mermaid 的 Markdown 预览中打开。仓库相对链接指向当前检出的文件。旧版指南以 `d4a6d9f` 为基线，跨版本回查可用 `git show d4a6d9f:apps/api/src/approvals.ts`。
 
-- **期望行为**查[工作台](../../openspec/specs/workspace-access/spec.md)、[编辑器](../../openspec/specs/workflow-editor/spec.md)、[场景](../../openspec/specs/scenario-center/spec.md)、[仿真](../../openspec/specs/simulation-lab/spec.md)、[编排助手](../../openspec/specs/marketing-copilot/spec.md)、[审批发布](../../openspec/specs/campaign-release/spec.md)、[运行时](../../openspec/specs/workflow-runtime/spec.md)、[演示交付](../../openspec/specs/portfolio-delivery/spec.md)八项主规格。各章的实现链接和测试供交叉核对。
-- **本次复核**使用 Node.js 24、pnpm 11、独立的 PostgreSQL 17 与 Redis 7.4 临时容器，以及桌面 Chrome 159。构建 8 项成功，24 项单元测试、103 项集成及混合用例、15 项独立 PC 浏览器用例通过。覆盖[六场景回放](../../tests/scenarios/history.test.mjs)、[编排与预检](../../tests/editor.browser.mjs)、[审批发布对账](../../tests/approval/journey.test.mjs)、[工作台筛选](../../tests/workspace.browser.mjs)等。测试分组参考[项目 CI](../../.github/workflows/quality.yml)，六场景回放使用保留桌面视口的临时副本，未改仓库测试。
-- **覆盖边界**包括 PC 和本地模拟渠道，模型协议用本地替身。未调用付费云模型，未复验历史交付镜像、移动端或线上环境。自动化用例数量与[历史 76 项验收](../portfolio-acceptance.md)不一一对应，本文不代替产品签收。
+- **期望行为**查[工作台](../../openspec/specs/workspace-access/spec.md)、[编辑器](../../openspec/specs/workflow-editor/spec.md)、[仿真](../../openspec/specs/simulation-lab/spec.md)、[编排助手](../../openspec/specs/marketing-copilot/spec.md)、[审批发布](../../openspec/specs/campaign-release/spec.md)、[运行时](../../openspec/specs/workflow-runtime/spec.md)、[演示交付](../../openspec/specs/portfolio-delivery/spec.md)等主规格。各章的实现链接和测试供交叉核对。
+- **回归入口**可查[编排与预检](../../tests/editor.browser.mjs)、[离线纠错](../../tests/copilot/review.test.mjs)、[审批发布对账](../../tests/approval/journey.test.mjs)、[工作台筛选](../../tests/workspace.browser.mjs)等。测试分组参考[项目 CI](../../.github/workflows/quality.yml)。
+- **覆盖边界**包括 PC 和本地模拟渠道。自动化用例数量与[验收目录](../acceptance.md)不一一对应，[历史验收记录](../portfolio-acceptance.md)仅对应当时测试的版本。
 
-更新这套指南时，先在对应章节更新用户可见结果、关键符号和回归证据，再检查相邻章节里的图和术语。运行时改动尤其要同时检查两种仿真入口和持久化执行。只在实际复核后更新基线与测试范围。
+更新这套指南时，先在对应章节更新用户可见结果、关键符号和回归证据，再检查相邻章节里的图和术语。运行时改动尤其要同时检查工作台仿真和持久化执行。只在实际复核后更新基线与测试范围。

@@ -55,7 +55,7 @@
 <rect x="823" y="461" width="274" height="129" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
 <g transform="translate(842 499.5) scale(1.0000)"><path d="M3 3h18v6H3z M3 15h18v6H3z M6 6h1m-1 12h1 M11 6h6m-6 12h6" fill="none" stroke="#235DB0" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="878" y="520.5" font-size="22" text-anchor="start" font-weight="650" fill="#235DB0">worker · NestJS</text>
-<text x="842" y="551.5" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">消费队列、索引与清理</text>
+<text x="842" y="551.5" font-size="19" text-anchor="start" font-weight="500" fill="#495D78">消费队列、索引与心跳</text>
 <rect x="1238" y="236" width="274" height="157" rx="16" fill="#E6F7F2" stroke="#9BD8CA" stroke-width="1.6"/>
 <g transform="translate(1256 259) scale(1.0000)"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0" fill="none" stroke="#007967" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="1292" y="280" font-size="22" text-anchor="start" font-weight="650" fill="#007967">db · PostgreSQL</text>

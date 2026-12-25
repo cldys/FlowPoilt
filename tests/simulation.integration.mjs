@@ -211,9 +211,19 @@ test('W05–W07 分层独立发券，召回等待期间只有一人重新登录�
         command: { mode: 'all' },
       })
       assert.equal(single.state.jobs.length, 1)
-      assert.deepEqual(single.state.actions, [run.state.actions[i]])
+      assert.deepEqual(
+        single.state.actions,
+        run.state.actions.filter((a) => a.eventId === event.eventId),
+      )
       assert.equal(single.assertions[0].differences.length, 0)
     }
+    const guest = levels.initialState.users.find((u) => !u.isMember)
+    assert.ok(guest)
+    assert.deepEqual(
+      run.assertions.find((a) => a.actual.userId === guest.userId).actual.couponsFen,
+      [],
+    )
+    assert.equal(run.state.inventory[0].remaining, 6)
     const flow = await draft(c.template('recall'))
     const first = await api(path, {
       ...recall,

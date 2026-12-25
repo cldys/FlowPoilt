@@ -16,7 +16,7 @@ flowchart TB
     Proxy -->|"/api"| API["NestJS API"]
     API -->|"虚拟时间"| Sim["进程内仿真引擎"]
     API -->|"业务读写"| PG[("PostgreSQL + pgvector")]
-    API -->|"限流与心跳检查"| R[("Redis")]
+    API -->|"登录限流与心跳检查"| R[("Redis")]
     W["NestJS Worker"] -->|"认领与推进"| PG
     W -->|"BullMQ 与心跳"| R
     API -.->|"编排与预审"| L["本机网关或 DeepSeek"]
@@ -25,24 +25,23 @@ flowchart TB
     W -.->|"文档索引"| D
 ```
 
-从 [Web 入口](../../apps/web/src/main.tsx)、[API 模块](../../apps/api/src/app.ts) 和 [Worker 入口](../../apps/worker/src/main.ts) 可以核对三个进程的职责。需要展示版图形时可直接打开[系统总图](../architecture/01-system.svg)和[应用视图](../architecture/03-application.svg)。[原图集](../architecture/README.md)记录的是 2026 年 12 月 16 日的实现，下文补充了此后加入的工作台续期和跨场景编排等行为。
+从 [Web 入口](../../apps/web/src/main.tsx)、[API 模块](../../apps/api/src/app.ts) 和 [Worker 入口](../../apps/worker/src/main.ts) 可以核对三个进程的职责。需要展示版图形时可直接打开[系统总图](../architecture/01-system.svg)和[应用视图](../architecture/03-application.svg)。[架构图集](../architecture/README.md)展示关键依赖，下文补充工作台续期和跨场景编排等行为。
 
 ### 浏览器能看到的三种连接
 
 | 连接 | 发起方和服务端 | 从连接里能判断什么 |
 | --- | --- | --- |
-| 普通 JSON 请求 | [api()](../../apps/web/src/api.ts) → [createApp](../../apps/api/src/bootstrap.ts) → 对应控制器 | API 统一使用 `/api` 前缀。除 GET、HEAD 外需带 `X-FlowPilot: web`。用户权限由 [SessionGuard](../../apps/api/src/auth.ts) 查数据库，场景还支持[访客身份](../../apps/api/src/scenarios/controller.ts) |
+| 普通 JSON 请求 | [api()](../../apps/web/src/api.ts) → [createApp](../../apps/api/src/bootstrap.ts) → 对应控制器 | API 统一使用 `/api` 前缀。除 GET、HEAD 外需带 `X-FlowPilot: web`。用户权限由 [SessionGuard](../../apps/api/src/auth.ts) 查数据库 |
 | 执行进度 | [runs.tsx](../../apps/web/src/runs.tsx) 的 EventSource → [RecordsController.events](../../apps/api/src/records.ts) | GET 按序号读取 `execution_events`，每批重查会话与权限。重连带 `after` 或 `Last-Event-ID`，页面再取详情。关闭页面后 Worker 仍能继续执行 |
 | 助手回复 | [editor/copilot.tsx](../../apps/web/src/editor/copilot.tsx) 的 fetch → [copilot.ts](../../apps/api/src/copilot.ts) | POST 提交本轮画布和指令，按 SSE 帧读工具进度、文字和提案。停止接收无法撤回已发生的模型调用。确认提案、保存草稿和重新仿真分别触发 |
 
-浏览器的请求频率也不能代表用户仍在操作。工作台[收集真实前台交互](../../apps/web/src/session-activity.ts)，通过 `POST /api/auth/activity` 更新两小时空闲期限。[身份轮询](../../tests/auth.integration.mjs)与[执行事件流](../../apps/api/src/records.ts)都不会续期。场景副本另外按 [`touched` 的 24 小时窗口](../../packages/database/src/scenes.ts)判断有效性。
+浏览器的请求频率也不能代表用户仍在操作。工作台[收集真实前台交互](../../apps/web/src/session-activity.ts)，通过 `POST /api/auth/activity` 更新两小时空闲期限。[身份轮询](../../tests/auth.integration.mjs)与[执行事件流](../../apps/api/src/records.ts)都不会续期。
 
-## 同一个流程有四种走法
+## 同一个流程有三种走法
 
 | 入口 | 固定的输入 | 时间和状态 | 可观察的结果 |
 | --- | --- | --- | --- |
-| [场景体验](../../apps/api/src/scenarios/run.ts) | 个人副本、当前代次、种子数据和事件 | API 按虚拟时钟推进，每轮重建沙箱 | `simulation_runs` 按 `scene_id` 和 `generation` 关联。S05 的预置纠错可离线复测 |
-| [工作台仿真](../../apps/api/src/simulations.ts) | 当前有效画布，可包含尚未保存的编辑 | 同样由 API 推进，支持单步与续跑 | `simulation_runs` 关联 `workflow_id`，保存定义快照和逐项断言。新一轮不沿用旧一轮库存 |
+| [工作台仿真](../../apps/api/src/simulations.ts) | 当前有效画布，可包含尚未保存的编辑 | 由 API 按虚拟时钟推进，支持单步与续跑 | `simulation_runs` 关联 `workflow_id`，保存定义快照和逐项断言。新一轮不沿用旧一轮库存 |
 | [自动化测试接口](../../apps/api/src/runtime.ts) | 本人活动上明确指定的已保存修订和模拟事件 | Worker 按到期时间推进 | 创建持久化执行，动作写入个人演示账本 |
 | [发布后的事件](../../packages/database/src/runtime/start.ts) | 新事件由服务端解析活动的发布指针，重复事件沿用原执行绑定的修订 | 同一条 Worker 路径 | 与测试运行共用演示数据。同一活动的库存和限领记录可能已经被之前的测试消耗 |
 
@@ -80,7 +79,7 @@ sequenceDiagram
 
 ## 哪些操作会离开本机
 
-- **编排与预审。** [模型入口](../../packages/database/src/model.ts) 支持关闭、本机兼容网关或 DeepSeek。使用模型时，[编排](../../apps/api/src/copilot-graph.ts)和[通用预审](../../apps/api/src/review.ts)可以处理非模板画布。API 校验结构及修改依据，用户预览后决定是否应用。工作台仿真、历史回放与 [S05 预置建议](../../apps/api/src/scenarios/correction.ts)均不需要模型。
+- **编排与预审。** [模型入口](../../packages/database/src/model.ts) 支持关闭、本机兼容网关或 DeepSeek。使用模型时，[编排](../../apps/api/src/copilot-graph.ts)和[通用预审](../../apps/api/src/review.ts)可以处理非模板画布。API 校验结构及修改依据，用户预览后决定是否应用。工作台仿真、历史回放与 [满额礼预置建议](../../apps/api/src/review.ts)均不需要模型。
 - **持久化执行。** Worker 可在[分类和文案节点](../../packages/database/src/runtime/ai.ts)调用已配置的模型，未配置时走预置输出。启用模型后，失败会进入重试或失败状态。可从[调用记录与数据范围](../copilot.md)确认请求来源。
 - **知识检索。** [上传与权限](../../apps/api/src/knowledge.ts)区分可读范围和外发授权。[Worker 直接从数据库领取待索引文档](../../packages/database/src/knowledge.ts)，与执行队列分开。启用[百炼](../../packages/database/src/dashscope.ts)后，授权文档可用云端向量。存在可见、已就绪的云端文档时，查询文本可送去向量化，仅授权组候选参与云端重排。启用 DeepSeek 且首条证据有重排分数时，助手可从云端候选中选择原句。参见[检索图](../architecture/05-rag.svg)与[隔离测试](../../tests/copilot/retrieval.test.mjs)。
 
