@@ -318,19 +318,3 @@
     gap: 0;
   }
 }
-
-.stockEdit {
-  color: var(--accent);
-  margin-left: 6px;
-}
-.stockChange {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.stockChange input {
-  width: 96px;
-  padding: 5px;
-}

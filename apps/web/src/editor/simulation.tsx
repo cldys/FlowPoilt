@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
   FlaskConical,
+  Sparkles,
   Play,
   StepForward,
   X,
@@ -19,11 +20,13 @@ import {
   type SimulationCommand,
   type SimulationExample,
   type WorkflowDefinition,
+  type WorkflowDocument,
   type Expectation,
   type SimulationStep,
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import { Dialog } from './transfer'
+import { Preflight, type Candidate } from './preflight'
 import './simulation.css'
 
 const pretty = (v: unknown) => JSON.stringify(v, null, 2)
@@ -69,12 +72,14 @@ function defaultIndex(def: WorkflowDefinition) {
   return has('paid') ? 0 : has('register') ? 1 : has('classify') ? 3 : 2
 }
 type Props = {
-  candidate?: SimulationExample
+  candidate?: { sample: SimulationExample; brief: string }
   workflowId: string
-  definition: WorkflowDefinition
+  document: WorkflowDocument
+  revision: number
+  brief: string
   invalid: boolean
   focus: (id: string) => void
-  review: (runId: string) => void
+  review: (runId: string, brief?: string) => void
   highlight: (steps: SimulationStep[]) => void
   close: () => void
 }
@@ -84,13 +89,17 @@ type Operation =
 export function SimulationLab({
   candidate,
   workflowId,
-  definition,
+  document,
+  revision,
+  brief,
   invalid,
   focus,
   highlight,
   review,
   close,
 }: Props) {
+  const { definition } = document
+  const [generating, setGenerating] = useState(false)
   const examples = useQuery({
     queryKey: ['simulation-examples'],
     queryFn: async () => simulationExample.array().parse(await api('/simulations/examples')),
@@ -101,17 +110,38 @@ export function SimulationLab({
       (await api('/simulations?workflowId=' + workflowId)) as SimulationSummary[],
     gcTime: 0,
   })
-  const [choice, setChoice] = useState(() => (candidate ? -1 : defaultIndex(definition)))
-  const [custom, setCustom] = useState<SimulationExample | undefined>(candidate)
+  const [choice, setChoice] = useState<number | 'history'>(() =>
+    candidate ? -1 : defaultIndex(definition),
+  )
+  const [custom, setCustom] = useState<
+    | {
+        sample: SimulationExample
+        plan?: Candidate
+        brief?: string
+      }
+    | undefined
+  >(candidate)
   const [editing, setEditing] = useState<string>()
   const [editError, setEditError] = useState('')
   const [run, setRun] = useState<SimulationRun>()
   const [previous, setPrevious] = useState<SimulationRun>()
   const [eventId, setEvent] = useState('')
+  const selectedRow = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (run) selectedRow.current?.scrollIntoView({ block: 'nearest' })
+  }, [run?.id, run?.done, eventId])
   const [position, setPosition] = useState(0)
   const [target, setTarget] = useState('')
   const [historical, setHistorical] = useState(false)
-  const sample = run ? caseOf(run) : choice === -1 ? custom : examples.data?.[choice]
+  const sample = run
+    ? caseOf(run)
+    : choice === -1
+      ? custom?.sample
+      : choice === 'history'
+        ? undefined
+        : examples.data?.[choice]
+  const plan = choice === -1 ? custom?.plan : undefined
+  const reviewBrief = choice === 'history' ? '' : choice === -1 ? custom?.brief : undefined
   const events = sample?.events ?? []
   const steps = run?.state.steps.filter((s) => s.eventId === eventId) ?? []
   const current = steps[position]
@@ -148,8 +178,11 @@ export function SimulationLab({
       })
     },
     onSuccess: (r, op) => {
-      if ('id' in op) setPrevious(undefined)
-      else if (!op.run) setPrevious(run?.done ? run : undefined)
+      if ('id' in op) {
+        setPrevious(undefined)
+        // Historical runs store the inputs and expectations but not the rule text.
+        setChoice('history')
+      } else if (!op.run) setPrevious(run?.done ? run : undefined)
       setHistorical('id' in op && r.done)
       setRun(r)
       const first = r.assertions?.find((a) => a.differences.length)
@@ -187,6 +220,7 @@ export function SimulationLab({
   const error = work.error
   const selected = events.find((e) => e.eventId === eventId)
   const assertion = run?.assertions?.find((a) => a.eventId === eventId)
+  const risks = run?.assertions?.filter((a) => a.differences.length) ?? []
   const wanted = sample?.expected?.find((e) => e.eventId === eventId)
   const snapshot = run?.definitionSnapshot.nodes.find((n) => n.id === current?.nodeId)
   const issued =
@@ -196,8 +230,12 @@ export function SimulationLab({
       <div className="labTop">
         <b>
           <FlaskConical size={16} />
-          仿真沙箱
+          业务预检
         </b>
+        <button disabled={invalid || work.isPending} onClick={() => setGenerating(true)}>
+          <Sparkles size={14} />
+          智能生成用例
+        </button>
         <select
           aria-label="仿真用例"
           value={run ? 'active' : choice}
@@ -214,7 +252,11 @@ export function SimulationLab({
               {e.name}
             </option>
           ))}
-          {custom && <option value={-1}>自定义 · {custom.name}</option>}
+          {custom && (
+            <option value={-1}>
+              {custom.plan?.origin ?? '自定义'} · {custom.sample.name}
+            </option>
+          )}
         </select>
         <button
           disabled={locked}
@@ -250,7 +292,7 @@ export function SimulationLab({
             disabled={locked}
             onClick={() => {
               if (sample) {
-                setCustom(sample)
+                setCustom({ sample, plan, brief: reviewBrief })
                 reset(-1)
               }
             }}
@@ -262,7 +304,7 @@ export function SimulationLab({
           <button
             disabled={locked || !!different}
             title={different ? '画布已变化，请先重跑' : '结合本轮报告与活动原文分析'}
-            onClick={() => review(run.id)}
+            onClick={() => review(run.id, reviewBrief)}
           >
             AI 预审本轮
           </button>
@@ -318,6 +360,25 @@ export function SimulationLab({
           >
             {run ? score(run) : '待确认 · ' + events.length + ' 个事件'}
           </b>
+          {plan && (
+            <span>
+              {plan.origin} · {sample.expected?.length} 笔预期
+              {plan.adjusted && ' · 已人工调整'}
+            </span>
+          )}
+          {!!risks.length && run && (
+            <button
+              className="riskLink"
+              title="依次定位风险订单"
+              onClick={() => {
+                const next =
+                  risks[(risks.findIndex((a) => a.eventId === eventId) + 1) % risks.length]!
+                show(run, next.eventId, next.differences[0]?.nodeId)
+              }}
+            >
+              {risks.length} 笔风险
+            </button>
+          )}
           {previous && <span>上轮 {score(previous)}</span>}
           {historical && <strong>只读回放</strong>}
           {different && <span className="labBad">画布与本轮快照不同</span>}
@@ -378,6 +439,7 @@ export function SimulationLab({
               <button
                 className="labRow"
                 key={e.eventId}
+                ref={e.eventId === eventId ? selectedRow : undefined}
                 aria-pressed={e.eventId === eventId}
                 onClick={() => (run ? show(run, e.eventId, diff?.nodeId) : setEvent(e.eventId))}
               >
@@ -394,7 +456,15 @@ export function SimulationLab({
                           : '注册'}
                   </small>
                 </span>
-                <span>{expectation ? benefits(expectation) : '—'}</span>
+                <span>
+                  {expectation ? benefits(expectation) : '—'}
+                  {expectation && plan && (
+                    <small>
+                      {plan.adjusted && '原始设计 · '}
+                      {plan.purposes[e.eventId]}
+                    </small>
+                  )}
+                </span>
                 <span>
                   {result
                     ? benefits(result.actual)
@@ -423,7 +493,14 @@ export function SimulationLab({
         </div>
         {!run ? (
           <div className="labGuide">
-            <h3>确认事件和独立预期</h3>
+            <h3>{plan ? '核对候选场景与预期' : '确认事件和独立预期'}</h3>
+            {plan ? (
+              <p>{plan.brief}</p>
+            ) : (
+              choice !== -1 && (
+                <p>当前为预置示例。点击「智能生成用例」按本活动的原文检查风险。</p>
+              )
+            )}
             <p>
               每轮使用当前画布的独立副本，初始库存每种券 {sample?.initialState.openingStock}{' '}
               张。同轮共享领券历史。AI 节点使用预置输出。
@@ -518,6 +595,21 @@ export function SimulationLab({
           </>
         )}
       </div>
+      {generating && (
+        <Preflight
+          workflowId={workflowId}
+          revision={revision}
+          document={document}
+          brief={reviewBrief || brief}
+          initial={plan}
+          close={() => setGenerating(false)}
+          useSample={(p) => {
+            setCustom({ sample: p.sample, plan: p, brief: p.brief })
+            reset(-1)
+            setGenerating(false)
+          }}
+        />
+      )}
       {editing !== undefined && (
         <Dialog title="编辑仿真用例" close={() => setEditing(undefined)}>
           <p>
@@ -549,7 +641,13 @@ export function SimulationLab({
                     setEditError(issue.path.join('.') + ' · ' + issue.message)
                     return
                   }
-                  setCustom(parsed.data)
+                  const unchanged =
+                    plan && pretty(simulationExample.parse(plan.sample)) === pretty(parsed.data)
+                  setCustom({
+                    sample: parsed.data,
+                    plan: unchanged ? plan : undefined,
+                    brief: reviewBrief,
+                  })
                   reset(-1)
                   setEditing(undefined)
                 } catch {

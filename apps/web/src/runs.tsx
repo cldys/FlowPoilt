@@ -72,11 +72,11 @@ function Back() {
   )
 }
 export default function Runs({ user, route }: { user: string; route: string }) {
-  const [, , key, id, revision] = route.split('/')
+  const [, , key, id] = route.split('/')
   return (
     <div className="runs">
-      {key === 'new' || key === 'published' ? (
-        <Start user={user} initial={id} revision={revision} published={key === 'published'} />
+      {key === 'published' ? (
+        <PublishedEvent user={user} initial={id} />
       ) : key && /^[a-f0-9-]{36}$/.test(key) ? (
         <Details user={user} id={key} />
       ) : (
@@ -117,13 +117,9 @@ function Overview({ user }: { user: string }) {
           <p>筛选后最近 100 条记录 · 仅使用个人模拟数据</p>
         </div>
         <div className="runButtons">
-          <button className="secondary" onClick={() => nav('/published')}>
+          <button className="primary" onClick={() => nav('/published')}>
             <Radio size={16} />
             发送演示事件
-          </button>
-          <button className="primary" onClick={() => nav('/new')}>
-            <Play size={16} />
-            新建测试
           </button>
         </div>
       </div>
@@ -200,7 +196,11 @@ function Overview({ user }: { user: string }) {
           <div className="empty">
             <Activity size={26} />
             <b>{rows.length ? '没有符合条件的执行' : '还没有执行记录'}</b>
-            <p>保存一份有效流程后，选择模拟用户启动测试。</p>
+            <p>
+              {rows.length
+                ? '请调整筛选条件。'
+                : '发布前请在画布使用「仿真预检」。发布后可发送演示事件并在这里查看结果。'}
+            </p>
           </div>
         ) : (
           visible.map((r) => (
@@ -226,27 +226,15 @@ function Overview({ user }: { user: string }) {
     </>
   )
 }
-function Start({
-  user,
-  initial,
-  revision,
-  published,
-}: {
-  published: boolean
-  user: string
-  initial?: string
-  revision?: string
-}) {
+function PublishedEvent({ user, initial }: { user: string; initial?: string }) {
   const [choice, setChoice] = useState(initial ?? '')
   const [customer, setCustomer] = useState('U03')
   const [amount, setAmount] = useState('100.00')
   const [eventId, setEvent] = useState(() => crypto.randomUUID() as string)
-  const [fault, setFault] = useState('')
   const [example, setExample] = useState('')
   type Sample = DemoOrder & { eventId: string; occurredAt: string }
   const examples = useQuery({
     queryKey: ['paymentExamples'],
-    enabled: published,
     queryFn: async () => (await api('/demo/payment-examples')) as Sample[],
   })
   const sample = examples.data?.find((s) => s.eventId === example)
@@ -256,26 +244,19 @@ function Start({
     queryFn: async () => demoSchema.parse(await api('/demo')),
     gcTime: 0,
   })
-  const candidates = list.data?.filter((d) => !published || d.publishedRevision)
+  const candidates = list.data?.filter((d) => d.publishedRevision)
   const target = choice ? candidates?.find((d) => d.id === choice) : candidates?.[0]
   const id = target?.id
-  const pinned = published
-    ? target?.publishedRevision?.toString()
-    : id === initial
-      ? revision
-      : undefined
-  const unavailable =
-    !!choice &&
-    !!list.data &&
-    (!id || (!published && choice === initial && !/^[1-9]\d{0,9}$/.test(revision ?? '')))
-  const draft = useQuery({
-    queryKey: ['testFlow', user, id, pinned],
-    enabled: !!id && !unavailable,
+  const revision = target?.publishedRevision
+  const unavailable = !!choice && !!list.data && !id
+  const snapshot = useQuery({
+    queryKey: ['publishedFlow', user, id, revision],
+    enabled: !!id && !!revision,
     gcTime: 0,
     queryFn: async () =>
-      detailSchema.parse(await api('/workflows/' + id + (pinned ? '/versions/' + pinned : ''))),
+      detailSchema.parse(await api('/workflows/' + id + '/versions/' + revision)),
   })
-  const flow = unavailable ? undefined : draft.data
+  const flow = snapshot.data
   const graph = flow?.document.definition
   const issues = graph ? validateGraph(graph) : []
   const trigger = graph?.nodes.find((n) => registry[n.type].group === '触发')?.type
@@ -290,19 +271,13 @@ function Start({
     mutationFn: async () => {
       const payload = {
         workflowId: flow!.id,
-        revision: published ? undefined : flow!.revision,
         eventId,
         userId: customer,
-        fault: published ? undefined : fault || undefined,
         occurredAt: trigger === 'paid' ? sample?.occurredAt : undefined,
       }
-      if (trigger === 'manual')
-        return api(published ? '/published-events' : '/executions', {
-          ...payload,
-          type: 'manual',
-        })
+      if (trigger === 'manual') return api('/published-events', { ...payload, type: 'manual' })
       return api(
-        published ? '/published-events' : '/events',
+        '/published-events',
         trigger === 'register'
           ? { ...payload, type: 'user.registered' }
           : {
@@ -324,12 +299,8 @@ function Start({
       <Back />
       <div className="pageTitle">
         <div>
-          <h1>{published ? '发送演示事件' : '新建测试'}</h1>
-          <p>
-            {published
-              ? '按事件到达时生效的版本执行，仅写入个人模拟账本。'
-              : '固定所选修订，积分、发券与短信仅写入个人模拟账本。'}
-          </p>
+          <h1>发送演示事件</h1>
+          <p>按事件到达时生效的版本执行，仅写入个人模拟账本。</p>
         </div>
       </div>
       <div className="runGrid">
@@ -342,42 +313,32 @@ function Start({
         >
           <h2>触发设置</h2>
           <label>
-            {published ? '已发布活动' : '流程草稿'}
+            已发布活动
             <select
               value={id ?? ''}
               onChange={(e) => {
                 setChoice(e.target.value)
-                setFault('')
                 setExample('')
                 setEvent(crypto.randomUUID())
               }}
             >
-              {unavailable && !id && (
+              {unavailable && (
                 <option value="" disabled>
-                  {published ? '请选择已发布活动' : '请选择流程草稿'}
+                  请选择已发布活动
                 </option>
               )}
               {candidates?.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {published ? d.publishedTitle : d.title} · 修订{' '}
-                  {published
-                    ? d.publishedRevision
-                    : d.id === id && pinned
-                      ? pinned
-                      : d.revision}
+                  {d.publishedTitle} · 修订 {d.publishedRevision}
                 </option>
               ))}
             </select>
           </label>
-          {unavailable && <p role="alert">指定的草稿或修订不可用，请重新选择流程。</p>}
+          {unavailable && <p role="alert">指定的已发布活动不可用，请重新选择。</p>}
           {candidates?.length === 0 && (
-            <p>
-              {published
-                ? '请在审批中心发布获批版本后再发送事件。'
-                : '请先在工作台保存一份草稿。'}
-            </p>
+            <p>请先发布获批版本。发布前可在画布使用「仿真预检」。</p>
           )}
-          {published && trigger === 'paid' && (
+          {trigger === 'paid' && (
             <label>
               订单样例
               <select
@@ -436,26 +397,9 @@ function Start({
               onChange={(e) => setEvent(e.target.value)}
             />
           </label>
-          {!published && (
-            <label>
-              模拟故障
-              <select value={fault} onChange={(e) => setFault(e.target.value)}>
-                <option value="">无故障</option>
-                {graph?.nodes.some((n) => n.type === 'coupon') && (
-                  <option value="coupon-response-lost">发券入账后响应丢失</option>
-                )}
-                {graph?.nodes.some((n) => n.type === 'points') && (
-                  <>
-                    <option value="points-timeout">积分首次超时</option>
-                    <option value="points-down">积分持续超时</option>
-                  </>
-                )}
-              </select>
-            </label>
-          )}
-          {(list.error || demo.error || draft.error || start.error) && (
+          {(list.error || demo.error || snapshot.error || start.error) && (
             <p role="alert">
-              {message(start.error ?? draft.error ?? list.error ?? demo.error)}
+              {message(start.error ?? snapshot.error ?? list.error ?? demo.error)}
             </p>
           )}
           {issues.length > 0 && <p role="alert">请先修复流程 · {issues[0]?.message}</p>}
@@ -475,12 +419,12 @@ function Start({
               disabled={!selected || !valid || start.isPending}
             >
               <Play size={15} />
-              {published ? '发送事件' : '启动执行'}
+              发送事件
             </button>
           </div>
         </form>
         <section className="runPanel">
-          <h2>{published ? '发布快照' : '测试快照'}</h2>
+          <h2>发布快照</h2>
           <p>{flow?.brief || '暂无活动规则'}</p>
           <dl>
             <dt>触发节点</dt>
@@ -497,29 +441,15 @@ function Start({
               <div className="runPair" key={template}>
                 <dt>{template}</dt>
                 <dd>
-                  {flow &&
-                    demo.data &&
-                    (published ? (
-                      <span>
-                        库存{' '}
-                        {demo.data.inventory.find(
-                          (i) => i.workflowId === id && i.template === template,
-                        )?.remaining ?? 10}{' '}
-                        张
-                      </span>
-                    ) : (
-                      <Stock
-                        key={flow.id + template}
-                        workflowId={flow.id}
-                        template={template}
-                        remaining={
-                          demo.data.inventory.find(
-                            (i) => i.workflowId === id && i.template === template,
-                          )?.remaining ?? 10
-                        }
-                        refresh={() => void demo.refetch()}
-                      />
-                    ))}
+                  {demo.data && (
+                    <span>
+                      库存{' '}
+                      {demo.data.inventory.find(
+                        (i) => i.workflowId === id && i.template === template,
+                      )?.remaining ?? 10}{' '}
+                      张
+                    </span>
+                  )}
                 </dd>
               </div>
             ))}
@@ -534,58 +464,6 @@ function Start({
         </section>
       </div>
     </>
-  )
-}
-
-function Stock({
-  workflowId,
-  template,
-  remaining,
-  refresh,
-}: {
-  workflowId: string
-  template: string
-  remaining: number
-  refresh: () => void
-}) {
-  const [value, setValue] = useState<string>()
-  const update = useMutation({
-    mutationFn: () =>
-      api('/demo/inventory', { workflowId, template, remaining: Number(value) }, 'PUT'),
-    onSuccess: () => {
-      refresh()
-      setValue(undefined)
-    },
-  })
-  if (value === undefined)
-    return (
-      <>
-        库存 {remaining} 张{' '}
-        <button className="stockEdit" onClick={() => setValue(String(remaining))}>
-          调整
-        </button>
-      </>
-    )
-  return (
-    <div className="stockChange">
-      <input
-        aria-label="模拟库存"
-        type="number"
-        min={0}
-        max={1000000}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      <button
-        className="stockEdit"
-        disabled={update.isPending || !/^\d+$/.test(value) || Number(value) > 1000000}
-        onClick={() => update.mutate()}
-      >
-        确认
-      </button>
-      <button onClick={() => setValue(undefined)}>取消</button>
-      {update.isError && <span role="alert">调整失败</span>}
-    </div>
   )
 }
 
@@ -725,14 +603,6 @@ function Details({ id, user }: { id: string; user: string }) {
             >
               <RotateCcw size={15} />
               修复并恢复
-            </button>
-          )}
-          {!active && !replay && (
-            <button
-              className="primary"
-              onClick={() => nav('/new/' + run.workflowId + '/' + run.revision)}
-            >
-              再次测试
             </button>
           )}
         </div>

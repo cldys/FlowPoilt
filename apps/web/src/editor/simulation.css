@@ -135,6 +135,8 @@
   z-index: 1;
 }
 .labGrid .labRow {
+  scroll-margin-top: 36px;
+  scroll-margin-bottom: 8px;
   display: grid;
   grid-template-columns: 1fr 1fr 1fr 1.5fr;
   text-align: left;

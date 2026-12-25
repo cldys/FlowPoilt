@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { SimulationExample } from './simulation'
+import { expectation, simulationExample, type SimulationExample } from './simulation'
 import { nodeTypes, workflowDocument } from './workflow/schema'
 export const aiSession = z.strictObject({ workflowId: z.uuid() })
 export const aiInput = z.strictObject({
@@ -12,7 +12,7 @@ export const aiInput = z.strictObject({
   revision: z.int().positive(),
   review: z.strictObject({ runId: z.uuid().optional() }).optional(),
   document: workflowDocument,
-  source: z.enum(['demo', 'model', 'knowledge', 'cases']),
+  source: z.enum(['demo', 'model', 'knowledge', 'cases', 'preflight']),
 })
 export type AiInput = z.infer<typeof aiInput>
 export type AiCall = {
@@ -36,6 +36,7 @@ export type AiEvent =
       patch?: Proposal
       citations?: Citation[]
       sample?: SimulationExample
+      purposes?: Record<string, string>
     }
 
 const plain = (size: number) =>
@@ -45,6 +46,18 @@ const plain = (size: number) =>
     .min(1)
     .max(size)
     .regex(/^[^\0]+$/)
+export const preflightResult = z.union([
+  z.strictObject({ questions: z.array(plain(300)).min(1).max(10) }),
+  z.strictObject({
+    sample: simulationExample.safeExtend({
+      expected: z
+        .array(expectation.omit({ reason: true, path: true, pointEntries: true }))
+        .min(2)
+        .max(100),
+    }),
+    purposes: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), plain(300)),
+  }),
+])
 export const knowledgeUpload = z.strictObject({
   title: plain(120),
   body: plain(50000),

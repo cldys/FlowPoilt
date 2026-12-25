@@ -94,7 +94,8 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     status: 'failed',
     elapsedMs: 0,
   }
-  const composing = request.promptVersion === 'copilot-v3'
+  const preflight = request.promptVersion === 'preflight-v1'
+  const composing = request.promptVersion === 'copilot-v3' || preflight
   const reviewing = request.promptVersion === 'review-v2'
   const timeout = AbortSignal.timeout(composing || reviewing ? 45000 : 15000)
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout
@@ -144,7 +145,8 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
       signal.throwIfAborted()
       size += chunk.length
-      if (size > 262144) throw Error()
+      // Structured preflight cases may span thousands of token-sized SSE frames.
+      if (size > (preflight ? 2 * 1024 * 1024 : 262144)) throw Error()
       buffer += chunk
       const lines = buffer.split('\n')
       buffer = lines.pop()!

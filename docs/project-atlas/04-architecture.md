@@ -43,7 +43,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | [场景体验](../../apps/api/src/scenarios/run.ts) | 个人副本、当前代次、种子数据和事件 | API 按虚拟时钟推进，每轮重建沙箱 | `simulation_runs` 按 `scene_id` 和 `generation` 关联。S05 的预置纠错可离线复测 |
 | [工作台仿真](../../apps/api/src/simulations.ts) | 当前有效画布，可包含尚未保存的编辑 | 同样由 API 推进，支持单步与续跑 | `simulation_runs` 关联 `workflow_id`，保存定义快照和逐项断言。新一轮不沿用旧一轮库存 |
-| [测试运行](../../apps/api/src/runtime.ts) | 本人活动上明确指定的已保存修订和模拟事件 | Worker 按到期时间推进 | 创建持久化执行，动作写入个人演示账本 |
+| [自动化测试接口](../../apps/api/src/runtime.ts) | 本人活动上明确指定的已保存修订和模拟事件 | Worker 按到期时间推进 | 创建持久化执行，动作写入个人演示账本 |
 | [发布后的事件](../../packages/database/src/runtime/start.ts) | 新事件由服务端解析活动的发布指针，重复事件沿用原执行绑定的修订 | 同一条 Worker 路径 | 与测试运行共用演示数据。同一活动的库存和限领记录可能已经被之前的测试消耗 |
 
 例如，仿真中 O03 领到券，而发布后同一人显示“已领取”，应比对流程修订、券模板、限领周期及以前的测试流水。一次新的仿真不会清空 `demo_actions`。发布只改变后续事件选用的版本，发送事件才会启动执行。详见[审批与回放](../approval-release.md)及[账本实现](../../packages/database/src/runtime/ledger.ts)。

@@ -1,0 +1,153 @@
+.lab .compare:has(.preflight) {
+  width: min(990px, 95vw);
+  padding: 24px 28px;
+}
+.lab .compare:has(.preflightSources) {
+  width: min(680px, 95vw);
+}
+.lab .compare:has(.preflight) header,
+.caseHeader,
+.preflight .actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.preflight {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.preflight p {
+  color: var(--muted);
+  margin: 6px 0 10px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.preflight p.labBad,
+.labStatus button.riskLink {
+  color: #a82d21;
+  background: #fff2ed;
+  border-radius: 7px;
+  padding: 6px 10px;
+}
+.preflight label,
+.preflight summary {
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 550;
+  cursor: pointer;
+}
+.preflight details {
+  max-height: 21dvh;
+  overflow: auto;
+}
+.lab .preflight textarea {
+  min-height: 90px;
+  font: inherit;
+  padding: 10px 12px;
+  display: block;
+  resize: vertical;
+  margin: 6px 0 16px;
+}
+.preflightSources {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.preflightSources section {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  background: #f7f8fc;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  padding: 16px;
+}
+.preflightSources section + section {
+  background: #f6f5ff;
+  border-color: #e3defe;
+}
+.preflightSources svg {
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.preflightSources button {
+  margin-top: auto;
+}
+.lab .preflight button {
+  min-height: 34px;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 8px;
+}
+.lab .preflight .secondary {
+  border: 1px solid #d7d8ea;
+  background: #fff;
+  color: var(--accent);
+}
+.lab .preflight .secondary:hover {
+  background: #efecff;
+}
+.lab .preflight .actions {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.caseHeader {
+  margin-bottom: 10px;
+  color: var(--accent);
+}
+.lab .caseHeader input {
+  width: 74px;
+}
+.caseScroll {
+  overflow: auto;
+  max-height: 45dvh;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+}
+.caseScroll table {
+  border-spacing: 0;
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.caseScroll th {
+  background: #f4f5fc;
+  color: #525b79;
+  position: sticky;
+  top: 0;
+  font-weight: 600;
+}
+.caseScroll :is(th, td) {
+  padding: 9px 10px;
+}
+.caseScroll th:first-child {
+  width: 22%;
+}
+.caseScroll th:nth-child(2) {
+  width: 30%;
+}
+.caseScroll th:nth-child(4) {
+  width: 15%;
+}
+.caseScroll td {
+  border-top: 1px solid var(--stroke);
+}
+.caseScroll small {
+  display: block;
+}
+.caseScroll tr:hover {
+  background: #fafaff;
+}
+.lab .caseScroll input {
+  display: block;
+  width: 100%;
+  padding: 6px 7px;
+  font-size: 13px;
+}
+.preflight :is(input, textarea, button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
 <title id="title">FlowPilot · 应用架构图</title>
-<desc id="desc">场景中心可另存草稿。画布可选仿真和独立断言。保存后能直接测试，或送交另一人审批并发布。演示事件和测试执行汇入执行中心。</desc>
+<desc id="desc">场景中心可另存草稿。画布可选仿真和独立断言。保存后送交另一人审批并发布。执行中心展示发布演示和历史执行，集成测试仍验证底层引擎。</desc>
 <style>
   text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif }
   .code { font-family: "SFMono-Regular", Consolas, monospace }
@@ -86,10 +86,10 @@
 <path d="M449 507V631" fill="none" stroke="#007967" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a007967)" stroke-dasharray="7 7"/>
 <text x="465" y="579" font-size="19" text-anchor="start" font-weight="600" fill="#007967">可用未保存画布</text>
 <rect x="656" y="641" width="236" height="103" rx="13" fill="#FFFFFF" stroke="#B6D1F6" stroke-width="1.6"/>
-<text x="774.0" y="686.5" font-size="23" text-anchor="middle" font-weight="650" fill="#235DB0">测试执行</text>
+<text x="774.0" y="686.5" font-size="23" text-anchor="middle" font-weight="650" fill="#235DB0">运行时集成测试</text>
 <text x="774.0" y="717.5" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">指定已存修订</text>
 <path d="M774 507V631" fill="none" stroke="#235DB0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a235DB0)"/>
-<text x="790" y="579" font-size="19" text-anchor="start" font-weight="600" fill="#235DB0">启动测试</text>
+<text x="790" y="579" font-size="19" text-anchor="start" font-weight="600" fill="#235DB0">自动化验证</text>
 <rect x="976" y="641" width="236" height="103" rx="13" fill="#EBF3FF" stroke="#B6D1F6" stroke-width="1.6"/>
 <text x="1094.0" y="686.5" font-size="23" text-anchor="middle" font-weight="650" fill="#235DB0">执行中心</text>
 <text x="1094.0" y="717.5" font-size="19" text-anchor="middle" font-weight="500" fill="#495D78">轨迹、恢复与回放</text>

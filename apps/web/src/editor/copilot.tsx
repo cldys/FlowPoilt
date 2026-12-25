@@ -10,14 +10,13 @@ import {
   workflowDocument,
   type Proposal,
   type Citation,
-  type AiEvent,
   type AiCall,
   type AiInput,
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
-type Session = { id: string; available: boolean; modelLabel: string; cloudSearch: boolean }
+import { messages, type Session } from './ai-stream'
 type Turn = {
   instruction: string
   source: AiInput['source']
@@ -87,35 +86,6 @@ function Progress({ turn }: { turn: Turn }) {
   )
 }
 
-async function messages(
-  id: string,
-  input: AiInput,
-  signal: AbortSignal,
-  emit: (e: AiEvent) => void,
-) {
-  const res = await fetch('/api/ai/sessions/' + id + '/messages', {
-    signal,
-    method: 'POST',
-    headers: { 'X-FlowPilot': 'web', 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  })
-  if (!res.ok || !res.body) throw new ApiError(res.status)
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-  let buffer = ''
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) throw Error()
-    const frames = (buffer + value).split('\n\n')
-    buffer = frames.pop()!
-    for (const frame of frames) {
-      if (!frame.startsWith('data: ')) continue
-      const event: AiEvent = JSON.parse(frame.slice(6))
-      signal.throwIfAborted()
-      emit(event)
-      if (event.type === 'done' || event.type === 'error') return
-    }
-  }
-}
 export function Copilot({
   store,
   open,
@@ -125,8 +95,8 @@ export function Copilot({
 }: {
   store: EditorStore
   open: boolean
-  reviewTarget?: { runId: string }
-  previewCase: (sample: SimulationExample) => void
+  reviewTarget?: { runId: string; brief?: string }
+  previewCase: (sample: SimulationExample, brief: string) => void
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
@@ -135,14 +105,14 @@ export function Copilot({
   const [source, setSource] = useState<AiInput['source']>('demo')
   const [input, setInput] = useState('')
   const [review, setReview] = useState<AiInput['review']>()
-  function startReview(target: AiInput['review']) {
+  function startReview(target: AiInput['review'], brief?: string) {
     setLibrary(false)
     setReview(target)
     setSource((s) => (s === 'knowledge' || s === 'cases' ? 'demo' : s))
-    setInput(store.getState().saved.brief)
+    setInput(brief ?? store.getState().saved.brief)
   }
   useEffect(() => {
-    if (reviewTarget) startReview(reviewTarget)
+    if (reviewTarget) startReview({ runId: reviewTarget.runId }, reviewTarget.brief)
   }, [reviewTarget])
   const [turns, setTurns] = useState<Turn[]>([])
   const active = useRef<AbortController | null>(null)
@@ -351,7 +321,7 @@ export function Copilot({
             {t.sample && (
               <button
                 className="aiHint"
-                onClick={() => previewCase(simulationExample.parse(t.sample))}
+                onClick={() => previewCase(simulationExample.parse(t.sample), t.instruction)}
               >
                 在沙箱核对预期
               </button>
@@ -395,7 +365,9 @@ export function Copilot({
           <div>
             <small>
               {review.runId ? '结合报告 ' + review.runId.slice(0, 6) : '核对当前画布'} ·
-              请确认原文
+              {review.runId && reviewTarget?.brief === ''
+                ? '历史报告未保存原文，请重新填写'
+                : '请确认原文'}
             </small>
             <button
               type="button"

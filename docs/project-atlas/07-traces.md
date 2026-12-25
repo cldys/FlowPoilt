@@ -142,6 +142,6 @@ sequenceDiagram
 - **读取。** [Overview / Details](../../apps/web/src/runs.tsx) 先用 `GET /executions` 按 `workflowId`、`revision`、`source` 查本人最近 100 条匹配记录。进入详情后，`GET /executions/:id` 由 [RecordsController.detail](../../apps/api/src/records.ts) 在同一数据库快照汇总事件、节点尝试、动作及模型用量，前端用 `executionDetail` 解析。
 - **实时更新。** 仅非终态实例建立 `EventSource`，连接 `GET /executions/:id/events?after=当前版本`。服务端 `events` 优先采用重连的 `Last-Event-ID`，每批复核权限。前端用递增序号触发详情重取，收到 `complete` 或 `revoked` 后关闭并刷新。这里由 SSE 通知刷新，区别于第 4 节直接消费文本片段的 POST 流。
 - **恢复或取消。** `POST /executions/:id/resume` 与 `POST /executions/:id/cancel` → `RuntimeController.control` → [controlExecution](../../packages/database/src/runtime/control.ts)。仅失败实例可以从原节点恢复。可执行、等待、重试中的实例可取消。两者都更新版本并留事件、审计，旧投递不能再推进。页面无论成功或失败都重新读详情。
-- **回放。** 终态时点击「只读回放」改变本地 `cursor`，按 `seq` 选择事件、步骤和已出现的动作。整轮统计保持整轮口径，不重新调用模型或动作服务。「再次测试」会打开新测试入口，属于另一条写入路径。
+- **回放。** 终态时点击「只读回放」改变本地 `cursor`，按 `seq` 选择事件、步骤和已出现的动作。整轮统计保持整轮口径，不重新调用模型或动作服务。发送新的演示事件需要在执行中心选择已发布活动。
 
 从[断线续传与隔离](../../tests/records.integration.mjs)、[浏览器断网恢复](../../tests/runtime.browser.mjs)或[五单全链路](../../tests/approval/journey.test.mjs)可查具体验证条件。若要变更这些路径，结合[模块依赖](05-dependencies.md)和[设计决策与风险](08-decisions.md)评估影响。

@@ -11,7 +11,6 @@ import {
   Undo2,
   Redo2,
   Network,
-  Play,
   FlaskConical,
   Sparkles,
 } from 'lucide-react'
@@ -67,8 +66,12 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
   const [notice, setNotice] = useState('')
   const [assistant, setAssistant] = useState(false)
-  const [reviewTarget, setReviewTarget] = useState<{ runId: string }>()
-  const [candidate, setCandidate] = useState<{ key: number; sample: SimulationExample }>()
+  const [reviewTarget, setReviewTarget] = useState<{ runId: string; brief?: string }>()
+  const [candidate, setCandidate] = useState<{
+    key: number
+    sample: SimulationExample
+    brief: string
+  }>()
   const [lab, setLab] = useState(false)
   const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
@@ -296,26 +299,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             <FlaskConical size={16} />
             <span>仿真预检</span>
           </button>
-          <button
-            aria-label="测试运行"
-            title="测试运行"
-            disabled={save.isPending}
-            onClick={() => {
-              if (issues.length) {
-                setReport({ source: doc, issues })
-                setSide('inspector')
-                return
-              }
-              if (dirty) {
-                setNotice('请先保存当前画布，再测试该修订')
-                return
-              }
-              location.hash = '/executions/new/' + saved.id + '/' + saved.revision
-            }}
-          >
-            <Play size={16} />
-            <span>测试运行</span>
-          </button>
           <button className="primary" disabled={save.isPending} onClick={submit}>
             <Save size={16} />
             {save.isPending ? '保存中' : '保存'}
@@ -350,13 +333,13 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           store={store}
           open={assistant}
           reviewTarget={reviewTarget}
-          previewCase={(sample) => {
+          previewCase={(sample, brief) => {
             if (
               lab &&
               !window.confirm('切换用例会关闭本轮面板，尚未运行的自定义输入将丢失。继续吗？')
             )
               return
-            setCandidate({ key: (candidate?.key ?? 0) + 1, sample })
+            setCandidate({ key: (candidate?.key ?? 0) + 1, sample, brief })
             setLab(true)
             setTrail([])
             setSide('none')
@@ -385,14 +368,16 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
       {lab && (
         <SimulationLab
           key={candidate?.key ?? 0}
-          candidate={candidate?.sample}
+          candidate={candidate}
           workflowId={saved.id}
-          definition={doc.definition}
+          document={doc}
+          brief={saved.brief}
+          revision={saved.revision}
           invalid={issues.length > 0}
           focus={focus}
           highlight={setTrail}
-          review={(runId) => {
-            setReviewTarget({ runId })
+          review={(runId, brief) => {
+            setReviewTarget({ runId, brief })
             setAssistant(true)
             setSide('inspector')
           }}

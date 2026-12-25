@@ -32,6 +32,7 @@ import { evidence, review } from './review'
 import { decide, intent, propose } from './proposals'
 import { Services } from './services'
 import { graphPrompt } from './copilot-graph'
+import { generatePreflight } from './preflight'
 
 function instructions(empty: boolean) {
   return [
@@ -109,6 +110,8 @@ export class CopilotController {
     const parsed = aiInput.safeParse(body)
     if (!parsed.success) throw new BadRequestException('请检查指令与画布')
     const input = parsed.data
+    if (input.source === 'preflight' && input.review)
+      throw new BadRequestException('生成用例与预审请分开发起。')
     const question = input.instruction.replace(/\s/g, '')
     const knowledge =
       input.source === 'knowledge' ||
@@ -134,7 +137,7 @@ export class CopilotController {
         input.instruction,
         input.review
           ? 'review'
-          : knowledge && input.source !== 'cases'
+          : knowledge && input.source !== 'cases' && input.source !== 'preflight'
             ? 'knowledge'
             : input.source,
       ],
@@ -153,6 +156,7 @@ export class CopilotController {
       res.write('data: ' + JSON.stringify(event) + '\n\n')
     }
     let sample: ReturnType<typeof rewardCases> | undefined
+    let purposes: Record<string, string> | undefined
     let citations: Citation[] | undefined
     let patch: Proposal | undefined
     let answer = ''
@@ -186,7 +190,12 @@ export class CopilotController {
       const directGrant = /(?:^|帮我|给我|请|现在|替我|代我)(?:立即|马上|直接)发券/.test(
         input.instruction.replace(/\s/g, ''),
       )
-      if (/审批|发布|上线|部署|git\b/i.test(input.instruction) || directGrant) {
+      // A rule can refer to the period before or after a campaign goes live.
+      const instruction =
+        input.source === 'preflight' || input.review
+          ? input.instruction.replace(/(?:审批通过|发布|上线)(?:之?[前后]|时)/g, '')
+          : input.instruction
+      if (/审批|发布|上线|部署|git\b/i.test(instruction) || directGrant) {
         await tool('已拒绝越权操作', 'denied')
         await stream('助手只提供编排建议。发布需经人工审批，不能代替你审批、发布或实际发券。')
       } else if (input.review) {
@@ -205,6 +214,21 @@ export class CopilotController {
         patch = result.patch
         call = result.call
         await stream(result.text)
+      } else if (input.source === 'preflight') {
+        const result = await generatePreflight(input, this.services.gateway, signal, log, tool)
+        const [current] = await db.query(
+          'SELECT 1 FROM workflows WHERE id=$1 AND owner_id=$2 AND revision=$3',
+          [session.id, owner, input.revision],
+        )
+        if (!current)
+          throw new BadRequestException('草稿修订已变化，请重新打开并核对规则后再生成。')
+        if ('questions' in result) {
+          text('请补充活动规则后重试。\n' + result.questions.join('\n'))
+        } else {
+          sample = result.sample
+          purposes = result.purposes
+          text('已生成 ' + result.sample.expected.length + ' 笔候选用例。请核对预期后再运行。')
+        }
       } else if (input.source === 'cases') {
         await tool('按原文生成边界用例')
         const rule = intent(input.instruction, true)
@@ -345,7 +369,7 @@ export class CopilotController {
         "UPDATE ai_messages SET status='completed',answer=$2,proposal=$3 WHERE id=$1",
         [messageId, answer, patch ?? null],
       )
-      emit({ type: 'done', messageId, call, patch, citations, sample })
+      emit({ type: 'done', messageId, call, patch, citations, sample, purposes })
     } catch (error) {
       await db.query('UPDATE ai_messages SET status=$2,answer=NULL,proposal=NULL WHERE id=$1', [
         messageId,
