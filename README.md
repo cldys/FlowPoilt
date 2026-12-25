@@ -4,6 +4,8 @@
 
 [操作与架构](docs/portfolio.md)　[安装与恢复](delivery/README.md)　[76 项验收记录](docs/portfolio-acceptance.md)　[运行复测](docs/portfolio-metrics.md)　[模型证据](docs/portfolio-models.md)
 
+**接手项目**　从[项目全景指南](docs/project-atlas/README.md)开始。跟着五笔订单认识产品、领域和流程，再从界面追到模块、数据与调用链，最后用设计决策和风险清单判断改动影响。
+
 **本地开发版**　已支持登录、权限校验、私有草稿、可视化流程编排、修订冲突处理、操作记录、持久化测试执行、虚拟时钟仿真、逐单预检、只读回放、Copilot 编排提案、知识库、规则预审、审批与演示发布，以及[六个测试场景](docs/scenarios.md)。[审批与回放指南](docs/approval-release.md)　[启动与测试指南](docs/local-development.md)　[编辑器操作指南](docs/editor.md)　[运行时指南](docs/runtime.md)　[仿真预检指南](docs/simulation.md)　[Copilot 操作与评测指南](docs/copilot.md)
 
 使用 Node.js 24+、pnpm 11.4.0 和 Docker Compose，在仓库根目录运行以下命令。
