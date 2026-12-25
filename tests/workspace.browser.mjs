@@ -59,12 +59,22 @@ test('实际浏览器验证编辑、冲突、个人记录和不同账号的工�
         await visible('没有匹配的营销活动')
         await page.setViewportSize({ width: 1280, height: 800 })
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        await click('操作记录')
+        const avatar = page.getByRole('button', { name: /个人菜单/ })
+        const activity = page.getByRole('menuitem', { name: '操作记录' })
+        await avatar.click()
+        await activity.click()
         await visible('创建草稿')
+        await visible('修改草稿')
+        assert.equal(page.url(), url + '#/activity')
+        assert.equal(await avatar.getAttribute('aria-expanded'), 'false')
+        await page.reload()
         await visible('修改草稿')
         await click('退出登录')
         await login('operator-d')
         await visible('还没有营销活动')
+        await page.goto(url + '#/activity')
+        await visible('登录工作台')
+        assert.equal(await page.getByText(/创建草稿|修改草稿|会员满额礼/).count(), 0)
         await click('退出登录')
         await login('approver-b')
         await page.getByRole('button', { name: '工作台', exact: true }).waitFor()
@@ -73,9 +83,62 @@ test('实际浏览器验证编辑、冲突、个人记录和不同账号的工�
           .first()
           .waitFor()
         assert.equal(await page.getByRole('button', { name: '新建草稿' }).count(), 0)
-        await click('操作记录')
+        await avatar.press('Enter')
+        await activity.waitFor()
+        await page.keyboard.press('Enter')
         await visible('当前账号最近的 50 次操作')
+        await visible('登录工作台')
+        assert.equal(await page.getByText(/创建草稿|修改草稿|会员满额礼/).count(), 0)
         assert.deepEqual(errors, [])
+      } finally {
+        await browser.close()
+      }
+    },
+    fileURLToPath(new URL('../apps/web/dist', import.meta.url)),
+  )
+})
+
+test('头像菜单独立于一级导航，支持键盘、外部点击和切换页面关闭', async (t) => {
+  await withHttp(
+    t,
+    async ({ base, login }) => {
+      const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+      try {
+        const page = await browser.newPage({ viewport: { width: 1024, height: 768 } })
+        page.setDefaultTimeout(5500)
+        const url = new URL('/', base).href
+        const [name, value] = (await login('operator-a')).split('=')
+        await page.context().addCookies([{ url, name, value }])
+        await page.goto(url)
+        const title = page.getByRole('heading', { name: /我的营销活动/ })
+        await title.waitFor()
+        assert.equal(await page.getByRole('navigation').getByText('操作记录').count(), 0)
+        const avatar = page.getByRole('button', { name: /运营甲.*个人菜单/ })
+        const activity = page.getByRole('menuitem', { name: '操作记录' })
+        await avatar.press('Enter')
+        await activity.waitFor()
+        assert.equal(await avatar.getAttribute('aria-expanded'), 'true')
+        assert.ok(await activity.evaluate((item) => item === document.activeElement))
+        assert.ok(
+          await activity.evaluate((item) => {
+            const { left, right, top, bottom } = item.getBoundingClientRect()
+            return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight
+          }),
+        )
+        await page.keyboard.press('Escape')
+        await activity.waitFor({ state: 'hidden' })
+        assert.ok(await avatar.evaluate((button) => button === document.activeElement))
+        assert.equal(page.url(), url)
+        await avatar.click()
+        await activity.waitFor()
+        await title.click()
+        await activity.waitFor({ state: 'hidden' })
+        assert.equal(page.url(), url)
+        await avatar.click()
+        await activity.waitFor()
+        await page.goto(url + '#/approvals')
+        await activity.waitFor({ state: 'hidden' })
+        assert.equal(await avatar.getAttribute('aria-expanded'), 'false')
       } finally {
         await browser.close()
       }

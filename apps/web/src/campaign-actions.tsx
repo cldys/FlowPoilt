@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import type { campaignSummary } from '@flowpilot/contracts'
 import { api, ApiError, useApprovals } from './api'
 import { approvalLabels, approvalTime } from './approval-display'
+import { CampaignTimeline } from './campaign-timeline'
 
 export type Campaign = ReturnType<typeof campaignSummary.parse>
 
@@ -173,6 +174,7 @@ export function CampaignDialog({
           )}
         </>
       )}
+      {!publishing && !submitting && <CampaignTimeline user={user} workflowId={id} />}
       {change.isError && <p role="alert">{actionError(change.error)}</p>}
       <div className="actions">
         <button className="secondary" onClick={() => close()} disabled={change.isPending}>

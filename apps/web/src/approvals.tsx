@@ -16,6 +16,7 @@ import {
 import { api, ApiError, queryClient, useApprovals } from './api'
 import { approvalLabels as labels, approvalTime as stamp } from './approval-display'
 import { Difference } from './editor/comparison'
+import { CampaignTimeline } from './campaign-timeline'
 import { describe, opLabel, portLabel } from './editor/model'
 import './approvals.css'
 
@@ -251,6 +252,9 @@ function Snapshot({
       {mine && (
         <Releases a={a} user={who.id} refresh={refresh} base={base} showHistory={showHistory} />
       )}
+      {mine && who.permissions.includes('workflow:manage-own') && (
+        <CampaignTimeline user={who.id} workflowId={a.workflowId} />
+      )}
       <p className="reportLine">
         {a.report
           ? a.report.name + ' · ' + a.report.total + ' 笔断言，' + a.report.failed + ' 笔不符'
@@ -358,6 +362,9 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
     void queryClient.invalidateQueries({ queryKey: ['approval', who.id] })
     void queryClient.invalidateQueries({ queryKey: ['releases', who.id] })
     void queryClient.invalidateQueries({ queryKey: ['activity', who.id] })
+    // An in-flight initial read can still contain the history from before a release.
+    const timeline = { queryKey: ['timeline', who.id] }
+    void queryClient.cancelQueries(timeline).then(() => queryClient.invalidateQueries(timeline))
   }
   const submit = useMutation({
     mutationFn: (revision: number) =>
@@ -494,6 +501,7 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
                   ? '提交后，由另一位审批人核对当前修订。'
                   : '待处理的申请将在这里显示。'}
               </p>
+              {current && <CampaignTimeline user={who.id} workflowId={current.id} />}
               {who.permissions.includes('workflow:manage-own') && (
                 <button
                   className="reviewLink"

@@ -17,6 +17,8 @@ import {
 import {
   releaseInput,
   restoreInput,
+  timelineCursor,
+  timelinePageSize,
   draftCreate,
   draftUpdate,
   workflowDocument,
@@ -131,6 +133,68 @@ export class WorkflowController {
     )
     if (!row) throw new NotFoundException()
     return row
+  }
+
+  @Get(':id/timeline')
+  async timeline(
+    @Actor() user: Session,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('before') before?: string,
+  ) {
+    const cursor = timelineCursor.optional().safeParse(before)
+    if (!cursor.success) throw new BadRequestException('时间线游标无效')
+    const db = await this.services.connect()
+    // A draft snapshot and its audit share the transaction's now(). Missing or
+    // ambiguous matches must never inherit the workflow's current revision.
+    const rows = await db.query(
+      `SELECT e.id, e.action, COALESCE(u.display_name, '未知用户') AS actor,
+        e.occurred_at AS "createdAt",
+        CASE WHEN NOT e.saved THEN e.approval_revision
+             WHEN e.saves_at_time = 1 THEN (
+               SELECT min(v.revision) FROM workflow_versions v
+               WHERE v.workflow_id=w.id AND v.created_at=e.created_at HAVING count(*)=1
+             ) END AS revision,
+        CASE WHEN e.action='workflow.restored' THEN e.approval_revision END AS "sourceRevision",
+        CASE WHEN e.action IN ('approval.approved','approval.rejected')
+          THEN NULLIF(e.comment,'') END AS comment
+       FROM workflows w
+       LEFT JOIN LATERAL (
+         WITH history AS (
+           SELECT event.id, event.action, event.actor_id, event.created_at,
+             a.revision AS approval_revision, a.comment,
+             event.action IN ('workflow.created','workflow.updated','workflow.restored') AS saved,
+             COALESCE(CASE event.action
+               WHEN 'approval.submitted' THEN a.submitted_at
+               WHEN 'approval.approved' THEN a.decided_at
+               WHEN 'approval.rejected' THEN a.decided_at
+               WHEN 'workflow.published' THEN l.published_at
+             END, event.created_at) AS occurred_at
+           FROM audit_events event
+           LEFT JOIN approvals a ON event.resource_type='approval'
+             AND a.id=event.resource_id AND a.workflow_id=w.id
+           LEFT JOIN releases l ON event.action='workflow.published'
+             AND l.workflow_id=w.id AND l.revision=a.revision
+           WHERE (event.resource_type='workflow' AND event.resource_id=w.id
+                    AND event.action IN ('workflow.created','workflow.updated'))
+              OR (a.id IS NOT NULL AND event.action IN (
+                    'approval.submitted','approval.approved','approval.rejected',
+                    'workflow.published','workflow.restored'))
+         ), counted AS (
+           SELECT *, count(*) FILTER (WHERE saved) OVER (PARTITION BY created_at) AS saves_at_time
+           FROM history
+         )
+         SELECT * FROM counted
+         WHERE $3::bigint IS NULL OR (occurred_at,id) <
+           (SELECT occurred_at,id FROM history WHERE id=$3)
+         ORDER BY occurred_at DESC, id DESC LIMIT $4
+       ) e ON true
+       LEFT JOIN users u ON u.id=e.actor_id
+       WHERE w.id=$1 AND w.owner_id=$2 ORDER BY e.occurred_at DESC, e.id DESC`,
+      [id, user.profile.id, cursor.data ?? null, timelinePageSize + 1],
+    )
+    if (!rows.length) throw new NotFoundException()
+    const items = rows[0].id ? rows.slice(0, timelinePageSize) : []
+    return { items, nextCursor: rows.length > timelinePageSize ? items.at(-1).id : null }
   }
 
   @Get(':id/releases')

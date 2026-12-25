@@ -23,7 +23,8 @@ flowchart TB
   Home -->|有审批权限| Inbox["审批任务"]
   Inbox -->|选中他人的申请| Review
   Review -.->|获批后由本人发布并发送事件| Runs
-  Home --> Log["操作记录"]
+  Home -->|头像菜单| Log["个人操作记录 · 最近 50 条"]
+  Mine -->|打开本人活动详情| Timeline["操作时间线 · 跨版本"]
 ```
 
 | 身份 | 最快看懂职责的操作 | 在哪里止步 |

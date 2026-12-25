@@ -37,9 +37,9 @@ import {
   ChevronDown,
   ListFilter,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react'
 import { api, ApiError, queryClient, useCampaigns } from './api'
+import { AvatarMenu } from './avatar-menu'
 import { Brand } from './brand'
 import {
   CampaignActions,
@@ -48,6 +48,7 @@ import {
   type Campaign,
 } from './campaign-actions'
 import { ReviewTasks } from './review-tasks'
+import { CampaignTimeline } from './campaign-timeline'
 import { useSessionActivity } from './session-activity'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
@@ -127,10 +128,12 @@ type DraftEdit = DraftInput &
   Partial<Pick<Draft, 'id' | 'revision'>> & { document?: WorkflowDocument }
 
 function DraftDialog({
+  user,
   original,
   close,
   onSave,
 }: {
+  user: string
   original: DraftEdit
   close: () => void
   onSave: (result: Draft, enter: boolean) => void
@@ -207,6 +210,7 @@ function DraftDialog({
           <span>仅自己可见</span>
           <span>{brief.length} / 2000</span>
         </div>
+        {original.id && <CampaignTimeline user={user} workflowId={original.id} />}
         {save.isError && (
           <div role="alert">
             {conflict
@@ -537,6 +541,7 @@ function Campaigns({ id }: { id: string }) {
       )}
       {edit && (
         <DraftDialog
+          user={id}
           original={edit}
           close={close}
           onSave={(saved, enter) => {
@@ -638,18 +643,9 @@ export function Workspace({
               执行中心
             </button>
           )}
-          <button
-            aria-pressed={tab === 'history'}
-            onClick={() => (location.hash = '/activity')}
-          >
-            操作记录
-          </button>
         </nav>
         <ServiceStatus />
-        <div className="who">
-          <ShieldCheck size={17} />
-          {who.displayName}
-        </div>
+        <AvatarMenu key={entry} name={who.displayName} active={tab === 'history'} />
         <button
           className="exit"
           onClick={() => {

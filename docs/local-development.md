@@ -36,7 +36,8 @@ pnpm dev
 
 以运营甲登录，选择一个营销示例或新建空白草稿，保存后刷新。可按名称或规则搜索，再次修改会增加修订号。两个页面修改同一版本时，后保存者可以另存副本。运营丁无法看到甲的私有资源。甲在工作台提交审批后，审批人从「待我审批」点「去审批」，在审批中心复核对应快照，不能打开他人草稿。管理员可同时看到本人活动和他人的审批任务。详见[审批与演示发布](approval-release.md)。
 
-- `GET /api/me/activity` 返回本人最近 50 条审计事件。
+- 工作台右上角点头像 →「操作记录」，仍可从 `/#/activity` 直达。`GET /api/me/activity` 返回本人最近 50 条审计事件。
+- 要追溯某一活动，点活动名称，展开「操作时间线」。可查看[本人活动各版本的审批和发布记录](approval-release.md#追溯活动操作)。
 - `GET /api/workflows` 和 `GET /api/workflows/{id}` 返回本人可访问的草稿。
 - `POST /api/workflows` 接受 title、brief 和可选的 document，服务端从会话确定归属。
 - `PUT /api/workflows/{id}/draft` 额外要求 baseRevision。过期修订返回 409。业务更新与审计写入同一事务。

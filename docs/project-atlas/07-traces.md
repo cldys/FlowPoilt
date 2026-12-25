@@ -101,7 +101,7 @@ flowchart TD
 | `POST /workflows/:id/releases` | `publish` 锁活动，核对所有者、`approvalId`、修订、批准状态和发布指针，写 `releases` 并更新 `workflows.published_revision` | [Releases](../../apps/web/src/approvals.tsx) 通过 `GET /workflows/:id/releases` 查看历史。没有新事件时，执行列表保持不变 |
 | `POST /workflows/:id/restore` | `restore` 用 `baseRevision` 防止覆盖新草稿，将指定已发布快照复制为新修订，保留原指针 | 页面提示新修订号，需要重新送审 |
 
-提交申请、决定、发布和恢复都在对应事务内写 `audit_events`。核对[审批人指定快照](../../tests/review-tasks.browser.mjs)、[审计失败回滚](../../tests/approval/transactions.test.mjs)与[跨版本发布](../../tests/approval/release.test.mjs)。
+提交申请、决定、发布和恢复都在对应事务内写 `audit_events`。[活动时间线](../../apps/web/src/campaign-timeline.tsx) 按活动汇总创建、修改及上述操作，使用[只读接口](../../apps/api/src/workflows.ts)关联审批申请及版本快照，展示实际操作人和审批意见。核对[审批人指定快照](../../tests/review-tasks.browser.mjs)、[审计失败回滚](../../tests/approval/transactions.test.mjs)与[跨版本发布](../../tests/approval/release.test.mjs)。
 
 ## 6. 事件如何推进到一笔模拟动作
 

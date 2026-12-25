@@ -48,3 +48,35 @@ export const approvalDetail = approvalSummary.extend({
 })
 export type Approval = z.infer<typeof approvalSummary>
 export const approverSchema = z.object({ id: z.uuid(), name: z.string() })
+
+// Keep PostgreSQL bigint identities lossless on both sides of the JSON boundary.
+export const timelineCursor = z
+  .string()
+  .regex(/^[1-9]\d{0,18}$/)
+  .refine((id) => id.length < 19 || id <= '9223372036854775807')
+export const timelinePageSize = 20
+export const campaignTimeline = z.object({
+  items: z
+    .array(
+      z.object({
+        id: timelineCursor,
+        action: z.enum([
+          'workflow.created',
+          'workflow.updated',
+          'workflow.restored',
+          'workflow.published',
+          'approval.submitted',
+          'approval.approved',
+          'approval.rejected',
+        ]),
+        actor: z.string(),
+        createdAt: z.iso.datetime(),
+        revision: revision.nullable(),
+        sourceRevision: revision.nullable(),
+        comment: z.string().nullable(),
+      }),
+    )
+    .max(timelinePageSize),
+  nextCursor: timelineCursor.nullable(),
+})
+export type CampaignTimeline = z.infer<typeof campaignTimeline>
