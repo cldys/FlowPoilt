@@ -1,39 +1,61 @@
-# 本地作品环境
+# 本机部署与开发
 
-在仓库根目录执行。需要 Docker Engine、Compose v2.20 以上、Bash，首次构建需取得基础镜像和锁文件中的依赖。演示运行期间无需模型服务。
+命令均在仓库根目录执行。已有数据请先看[升级与恢复](#升级与恢复)，演示版启动时会自动迁移。
+
+两个环境的账号和数据独立。账号后缀为 `@flowpilot.test`，运营用 `operator-a` 或 `operator-d`，审批用 `approver-b` 或 `approver-c`，管理员用 `admin`。重新初始化只补缺失账号，不重置密码或恢复权限。
+
+## 本机演示
+
+需要 Docker Engine、Compose v2.20 及以上、Bash 和 curl。首次构建需联网。演示版忽略开发用的 `.env`，禁用外部模型。仅 Nginx 对本机开放端口，数据库关闭 TCP，信任共享套接字上的连接，限单机单用户演示。
 
 ```bash
 bash delivery/local.sh start
 bash delivery/local.sh status
 ```
 
-看到 ready 为 true 后，首次使用请先初始化账号，再访问[登录页](http://127.0.0.1:58179/)。只有 Nginx 绑定本机回环端口。Compose 使用独立项目和卷，忽略工作区环境文件，不挂载宿主机源目录。API 和 Worker 只连内部网络，数据库关闭 TCP 并只信任共享套接字。容器内的进程互相信任，限本机单用户演示。
+确认 `ready` 为 `true` 后，首次运行 `bash delivery/local.sh seed`，按提示设置至少 12 位的专用测试口令。打开[演示版登录页](http://127.0.0.1:58179/)。启动失败时运行 `docker compose --env-file /dev/null -p flowpilot-portfolio -f delivery/compose.yaml ps -a` 查看各服务状态。
 
-在仓库根目录运行 `bash delivery/local.sh seed`，按终端提示输入自选的合成测试口令，至少 12 位。首次创建五名演示用户，包括 operator-a@flowpilot.test、approver-b@flowpilot.test 和 admin@flowpilot.test。重新初始化不会覆盖已有账号和角色。避免使用真实口令。以运营账号登录并选择「会员满额礼」，按照[五笔订单演示](../docs/portfolio.md)完成仿真、预审与复测。运行 `bash delivery/local.sh stop` 保留卷，随后可再次 start。API 重启时重新生成内存签名材料，需要重新登录，账号下的历史仍可查。
+用 `bash delivery/local.sh stop` 停机并保留卷。API 重启时更换签名密钥，需重新登录。
 
-## 空库复测
+## 本地开发
 
-已安装 Node 24、pnpm 11.4.0 和 Docker 的开发机可运行以下命令。使用系统已有 Chromium 时可指定 CHROMIUM_PATH 跳过浏览器安装。
+需要 Node.js 24 及以上、pnpm 11.4.0 和 Docker Compose。新环境依次执行以下命令。
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm build
-pnpm exec playwright install chromium
-node delivery/verify.mjs
+pnpm env:local
+pnpm infra:up
+pnpm db:migrate
+pnpm db:seed
+pnpm dev
 ```
 
-脚本使用随机独立项目、127.0.0.1 的 58180 端口和临时合成账号，结束时仅清理本次项目和卷。X07 以运营账号登录，从会员满额礼模板完成五笔订单纠错和首轮回放，再验证 A 仿真发给 U03、U04，离线助手返回失败且草稿一致。X08 从空库自动迁移，验证重复初始化、登录、事件流和 O03 单笔发券，整组服务停启后重查历史及流水。最后将逻辑备份在内存中恢复到另一空库，核对执行状态、仿真数和单笔券流水。
+打开[开发版登录页](http://127.0.0.1:5187/)，另开终端运行 `pnpm demo:password` 查看初始口令。不要分享终端输出或提交 `.env`。`pnpm env:local` 只在文件不存在时创建配置。重新生成配置不会更改已有数据库卷的密码。
 
-## 录制工作台演示
+Vite 将 `/api` 转发到本机 4187 端口。若[健康检查](http://127.0.0.1:5187/api/health)返回 503，检查 PostgreSQL（15437）、Redis（16387）和 Worker 心跳。网页支持热更新，修改服务端或共享包后另开终端运行 `pnpm build`。按 Ctrl+C 停止开发进程，运行 `pnpm infra:stop` 停止数据库和 Redis 并保留卷。
 
-完成本地开发环境的初始化并运行 `pnpm build`，安装 Playwright 的 Chromium 与 FFmpeg 组件，确保终端能调用 `ffmpeg`。启动本地 PostgreSQL 和 Redis 后执行 `node --env-file=.env scripts/record-demo.mjs`。脚本新建隔离测试库和临时账号，启动独立 Worker，禁用外部模型，完成五笔订单纠错并将视频路径打印到终端。录制结束后自动清理测试库。
+**可选模型**　默认配置可离线运行。如需启用 DeepSeek 和百炼，将 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY` 放在根目录 `.env`，在开发库迁移后用 `pnpm dev:models` 启动。先检查待执行任务。模型请求、知识库索引与检索可能外发数据并计费，只使用获准的合成数据。
 
-## 迁移与回退
+## 升级与恢复
 
-启动按数据库健康、迁移、知识表迁移到独立表空间、Worker 心跳、API 与网页探针的顺序执行。就绪失败先查 `docker compose --env-file /dev/null -p flowpilot-portfolio -f delivery/compose.yaml ps -a`。数据库和知识卷必须成套保留。Redis 使用 AOF。已有环境升级前停止写入和消费，保留原镜像及整组卷的冷备份。迁移 1797292814000 清理临时体验会话、回执及对应报告，保留独立业务数据。逆迁移只能重建空表，旧体验数据需从备份恢复。在独立项目先恢复并验证，再切换入口。遇到不兼容时停止新项目并恢复原镜像与配套卷。空库逻辑恢复验证不覆盖跨版本回滚或生产灾备。
+**先备份。** 迁移 `1797292814000` 删除旧临时体验会话、回执和关联仿真，保留独立活动数据。撤销此迁移只能重建空表，旧进度需从备份恢复。
 
-## 持续集成
+1. 停止旧版 Web、API 和 Worker，再停数据库与 Redis。保留原代码和镜像，成套冷备份下表中的卷。不要使用 `down -v`。
+2. 在独立 Docker 环境还原备份副本，先验证升级。只复制仓库仍会用到同名项目的原卷。演示版用 `bash delivery/local.sh start` 自动迁移并配置知识表空间。开发版更新依赖后依次执行 `pnpm infra:up`、`pnpm db:migrate`、`pnpm dev`。
+3. 确保三个应用版本一致，核对就绪状态、登录、历史报告、知识文档和权益流水后再切换。失败时停止新版，恢复原版本、配置和配套卷，重启并复查。
 
-[质量工作流](../.github/workflows/quality.yml)按顺序校验提交、OpenSpec、冻结安装、构建、类型、单元、隔离集成和浏览器行为。CI 使用临时服务和合成账号，不加载本地环境文件。真实模型评测入口没有加入通配测试集，需另行授权和限制预算，见[模型评测记录](../docs/model-evaluation.md)。
+| Compose 项目 | 需要保留的内容 |
+| --- | --- |
+| 演示版 `flowpilot-portfolio` | 数据库 `data`、知识表空间 `documents`、队列 `queue` |
+| 开发版 `flowpilot` | `pg_data`、`redis_data`，另行保管原 `.env` |
 
-本地可执行 `node scripts/check-commits.mjs` 检查所有非合并提交，或在命令后传入起止提交 ID 检查增量。脚本按提交时的变更目录检查 Refs 的存在性，并要求触及变更目录的提交引用该变更。是否真正关联、是否使用明确动词等语义仍需评审。`node --test tests/commits.test.mjs` 覆盖标题长度、类型、范围、尾注遗漏、错引和重复引用负例。
+仅对已备份的本机开发库使用 `CONFIRM_REVERT=flowpilot pnpm db:revert` 撤回最后一步迁移。
+
+旧版会员分层活动不会随模板更新。请复核等级判断前是否已排除非会员，修改后重新预检、保存、送审和发布。
+
+## 验证与录制
+
+开发依赖启动后运行 `pnpm typecheck`、`pnpm test`、`pnpm test:integration` 和 `pnpm test:browser`。首次浏览器测试前运行 `pnpm exec playwright install chromium`，或用 `CHROMIUM_PATH` 指定本机 Chromium。集成与浏览器测试使用临时数据库。审批和 Copilot 的专项测试另按 [CI 工作流](../.github/workflows/quality.yml)中的隔离环境及分组运行。
+
+- 运行 `pnpm build` 后执行 `node delivery/verify.mjs`，使用独立 Compose 项目和本机 58180 端口验证空库部署、重启和逻辑恢复。脚本结束时清理本次项目和卷。该检查无法验证已有备份或跨版本回退。
+- 重新录制演示时，先构建并启动开发版数据库和 Redis，安装 Playwright 的 Chromium 和 FFmpeg 组件，确保终端可调用 `ffmpeg`。运行 `node --env-file=.env scripts/record-demo.mjs`，从终端输出获取临时视频路径。

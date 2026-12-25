@@ -124,6 +124,34 @@ test('B08 · 换版不重置限领，重复事件保持旧版本，测试入口�
   assert.equal((await db.query("SELECT * FROM demo_actions WHERE outcome='已发放'")).length, 1)
   assert.equal((await db.query('SELECT remaining FROM demo_inventory'))[0].remaining, 9)
 })
+test('同一活动测试执行已发放的券，换版发布后仍计入限领', async (t) => {
+  const { draft, api, drive, update, publish, trigger } = await releaseLab(t)
+  const v1 = await draft()
+  const testRun = await api('events', { workflowId: v1.id, revision: 1, ...order('test') })
+  assert.equal((await drive(testRun.id)).actions[0].outcome, '已发放')
+  const v2 = await update(v1, v1.document, '第二版')
+  await publish(v2)
+  const result = await trigger(v2, order('published'))
+  assert.equal(result.actions[0].outcome, '已领取')
+  assert.equal((await api('demo')).inventory[0].remaining, 9)
+})
+test('每日限领按订单发生时的北京时间跨日，同批处理也分别记账', async (t) => {
+  const { draft, publish, trigger, api } = await releaseLab(t)
+  const document = contracts.template('reward')
+  document.definition.nodes.find((n) => n.type === 'coupon').config.limit = 'day'
+  const flow = await draft(document)
+  await publish(flow)
+  const outcomes = []
+  for (const [i, time] of ['15:59:59', '16:00:00', '16:00:01'].entries()) {
+    const run = await trigger(flow, {
+      ...order('day-' + i),
+      occurredAt: '2026-12-15T' + time + 'Z',
+    })
+    outcomes.push(run.actions[0].outcome)
+  }
+  assert.deepEqual(outcomes, ['已发放', '已发放', '已领取'])
+  assert.equal((await api('demo')).inventory[0].remaining, 8)
+})
 test('P06 · 浏览器恢复为新草稿、重新审批发布，历史券面额和记录保留', async (t) => {
   const { draft, publish, update, api, http, trigger, browser, db } = await releaseLab(t)
   const v1 = await draft()

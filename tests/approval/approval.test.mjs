@@ -96,6 +96,46 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
   await page.setViewportSize({ width: 1024, height: 768 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
+test('仅改活动说明可带偏差送审，审批只冻结同图的最近有效预检摘要', async (t) => {
+  const { draft, api, http } = await lab(t)
+  const flow = await draft()
+  const path = 'workflows/' + flow.id
+  const [sample] = await api('simulations/examples')
+  const run = (name, overrides = {}) =>
+    api('simulations', {
+      ...sample,
+      name,
+      workflowId: flow.id,
+      definitionSnapshot: flow.document.definition,
+      command: { mode: 'all' },
+      ...overrides,
+    })
+  await run('初次预检')
+  const expected = structuredClone(sample.expected)
+  expected.find((e) => e.orderId === 'O03').couponsFen = [1000]
+  const failed = await run('券面额不符', { expected })
+  await run('无断言', { expected: undefined })
+  await run('未完成', { command: { mode: 'step' } })
+  const other = contracts.template('reward').definition
+  other.nodes.find((n) => n.type === 'coupon').config.amountFen = 3000
+  await run('不同画布', { definitionSnapshot: other })
+  await run('其他活动', { workflowId: (await draft()).id })
+
+  const next = await api(
+    path + '/draft',
+    { baseRevision: 1, title: flow.title, brief: '更新说明', document: flow.document },
+    'operator',
+    'PUT',
+  )
+  const request = await api(path + '/submissions', { revision: next.revision })
+  const snapshot = () => api('approvals/' + request.id, undefined, 'reviewb')
+  const summary = { name: '券面额不符', total: 5, failed: 1 }
+  assert.equal(next.revision, 2)
+  assert.deepEqual((await snapshot()).report, summary)
+  assert.equal((await http('simulations/' + failed.id, undefined, 'reviewb')).status, 403)
+  await run('送审后复测')
+  assert.deepEqual((await snapshot()).report, summary)
+})
 test('P01 P04 · 管理员不能自审，并发审批只写一条决定及审计', async (t) => {
   const { api, http, db, actors } = await lab(t)
   for (let i = 0; i < 5; i++) {
