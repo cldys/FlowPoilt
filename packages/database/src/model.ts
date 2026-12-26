@@ -112,6 +112,10 @@ function finishReason(value: unknown): AiDiagnostics['finishReason'] {
 
 const contentLimit = 262144
 
+function isObject(value: unknown) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function failureCode(error: unknown): AiErrorCode {
   if (error instanceof ModelError) return error.code
   if (
@@ -168,14 +172,14 @@ async function readStream(
       if (
         diagnostics.finishReason ||
         frame.choices.length !== 1 ||
-        !choice ||
-        typeof choice !== 'object' ||
-        Array.isArray(choice)
+        !isObject(choice) ||
+        (choice.index !== undefined && choice.index !== 0)
       )
         throw new ModelError('invalid_response')
       if (choice.finish_reason != null)
         diagnostics.finishReason = finishReason(choice.finish_reason)
       const delta = choice.delta
+      if (delta != null && !isObject(delta)) throw new ModelError('invalid_response')
       const text = delta?.content ?? ''
       const parts = delta?.tool_calls ?? []
       if (typeof text !== 'string' || text.includes('\0') || !Array.isArray(parts))
@@ -187,6 +191,7 @@ async function readStream(
         if (
           !request.tool ||
           part?.index !== 0 ||
+          (part.function !== undefined && !isObject(part.function)) ||
           typeof name !== 'string' ||
           typeof fragment !== 'string'
         )

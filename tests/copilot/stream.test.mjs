@@ -164,6 +164,27 @@ test('兼容独立的用量事件，非流式错误页面归为响应格式异�
   }
 })
 
+test('不能跨候选或跳过损坏的工具片段拼接提案', async (t) => {
+  const tool = { name: 'propose', description: '', parameters: {} }
+  const start = frame({
+    tool_calls: [{ index: 0, function: { name: 'propose', arguments: '{"amount":1' } }],
+  })
+  const last = frame(
+    { tool_calls: [{ index: 0, function: { arguments: '000}' } }] },
+    'tool_calls',
+  )
+  for (const choice of [
+    { index: 1, delta: { tool_calls: [{ index: 0, function: { arguments: '5' } }] } },
+    { delta: '5' },
+    { delta: { tool_calls: [{ index: 0, function: '5' }] } },
+  ]) {
+    const invalid = 'data: ' + JSON.stringify({ choices: [choice] }) + '\n\n'
+    const { call, result } = await receive(t, start + invalid + last + done, { tool })
+    assert.equal(call.diagnostics.errorCode, 'invalid_response')
+    assert.equal(result, undefined)
+  }
+})
+
 test('拒绝工具参数中损坏的 UTF-8，避免替换字符混入提案', async (t) => {
   const part = { index: 0, function: { name: 'propose', arguments: '{"value":"~"}' } }
   const bytes = new TextEncoder().encode(frame({ tool_calls: [part] }, 'tool_calls') + done)
