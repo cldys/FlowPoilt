@@ -16,6 +16,7 @@ import {
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
+import { useCopilotWidth } from './copilot-width'
 import { messages, type Session } from './ai-stream'
 type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
   answer: string
@@ -127,6 +128,7 @@ export function Copilot({
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
+  const panel = useCopilotWidth(open)
   const [library, setLibrary] = useState(false)
   const [error, setError] = useState('')
   const [source, setSource] = useState<AiInput['source']>('demo')
@@ -253,11 +255,13 @@ export function Copilot({
   const canChangeCoupon = nodes.filter((n) => n.type === 'coupon').length === 1
   return (
     <aside
-      style={open ? undefined : { display: 'none' }}
+      style={open ? { width: panel.width } : { display: 'none' }}
       data-open={open}
+      data-expanded={panel.expanded}
       className="inspector copilot"
       aria-label="编排助手"
     >
+      {panel.separator}
       <div className="panelTitle">
         <Sparkles size={17} />
         <h2>Copilot</h2>
@@ -267,6 +271,7 @@ export function Copilot({
         <button disabled={busy} onClick={() => setLibrary(!library)}>
           {library ? '返回对话' : '知识库'}
         </button>
+        {panel.toggle}
         <button aria-label="关闭助手" onClick={close}>
           <X size={16} />
         </button>
