@@ -1,0 +1,107 @@
+.proposalRules {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 12px 0;
+  gap: 8px 16px;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.proposalRules dt {
+  color: #5e667e;
+  font-size: 13px;
+}
+.proposalRules dd {
+  margin: 0;
+  font-weight: 550;
+}
+.proposalRules dd span {
+  display: block;
+}
+.proposalRules .allRequired {
+  width: fit-content;
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  color: #5142c8;
+  background: #ebe8ff;
+}
+.proposalRules strong {
+  font-size: 16px;
+  color: var(--accent);
+}
+.aiProposal .proposalSteps summary {
+  color: var(--accent);
+  font-weight: 550;
+  font-size: 13px;
+}
+.proposalSteps ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.proposalSteps li {
+  padding: 5px 0;
+}
+.proposalSteps span,
+.proposalSteps small {
+  display: block;
+  color: #505a75;
+  white-space: pre-wrap;
+}
+.proposalChanges {
+  width: 100%;
+  table-layout: fixed;
+  margin: 10px 0 0;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.proposalChanges th,
+.proposalChanges td {
+  padding: 5px 4px;
+  white-space: pre-wrap;
+  vertical-align: top;
+}
+.proposalChanges thead th {
+  font-size: 12px;
+  color: #565e76;
+  font-weight: 500;
+}
+.proposalChanges tbody tr:first-child > * {
+  border-top: 1px solid var(--stroke);
+}
+.proposalChanges td[colspan] {
+  color: #505a75;
+  font-size: 12px;
+  padding-top: 0;
+}
+.proposalChanges del,
+.proposalChanges ins {
+  border-radius: 4px;
+  padding: 1px 3px;
+  box-decoration-break: clone;
+  text-decoration: none;
+}
+.proposalChanges del {
+  color: #973b2a;
+  background: #ffebe7;
+}
+.proposalChanges ins {
+  color: #04654e;
+  background: #def6eb;
+  font-weight: 600;
+}
+.proposalChanges th button,
+.proposalSteps li button {
+  padding: 0;
+  font-weight: 550;
+  text-align: left;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.proposalChanges th button:hover,
+.proposalSteps li button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}

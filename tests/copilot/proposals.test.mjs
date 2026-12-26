@@ -12,13 +12,51 @@ test('T01 A01 A02 · 空画布追问、生成、拒绝、应用与整批撤销',
   assert.equal(await page.locator('.aiProposal').count(), 0)
   await send(page, c.rewardBrief)
   await button(page, '确认应用').waitFor()
-  assert.equal(await page.locator('.nodeCard').count(), 0)
-  await button(page, '确认应用').click()
-  await page.locator('.nodeCard').first().waitFor()
   assert.equal(await page.locator('.nodeCard').count(), 6)
+  assert.equal(await page.locator('.nodeCard').getByText('新增').count(), 6)
+  assert.equal(await page.locator('.editor').getAttribute('data-dirty'), 'false')
+  assert.ok(await button(page, '保存').isDisabled())
+  assert.ok(await button(page, '用户注册').isDisabled())
+  await button(page, '退出预览').click()
+  assert.equal(await page.locator('.nodeCard').count(), 0)
+  assert.ok(await button(page, '撤销').isDisabled())
+  // Jump straight from a detail to a new node even after leaving the preview.
+  await page.locator('.proposalSteps summary').click()
+  await page.locator('.proposalSteps li button').first().click()
+  const selected = page.locator('.react-flow__node.selected[data-id="paid"]')
+  await selected.waitFor()
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  const [node, area] = await Promise.all([
+    selected.boundingBox(),
+    page.locator('.board > .react-flow').boundingBox(),
+  ])
+  assert.ok(Math.abs(node.y + node.height / 2 - area.y - area.height / 2) < 3)
+  await page.locator('.proposalSteps summary').click()
+  await button(page, '退出预览').click()
+  await button(page, '在画布预览').click()
+  assert.equal(await page.locator('.nodeCard').count(), 6)
+  await button(page, '确认应用').click()
+  await page.getByText(/已应用到画布/).waitFor()
+  assert.equal(await page.locator('.nodeCard').count(), 6)
+  assert.equal(await page.locator('.nodeCard').getByText('新增').count(), 0)
   await send(page, instruction)
+  await button(page, '当前流程').click()
+  const rule = page.locator('.react-flow__node[data-id="condition"]')
+  assert.match(await rule.innerText(), /是否会员.*且.*实付金额 ≥ 100 元/s)
+  await button(page, '应用后效果').click()
+  assert.match(await rule.innerText(), /实付金额 ≥ 150 元/)
+  assert.equal(await page.locator('.nodeCard').getByText('已修改').count(), 1)
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+s')
+  await page.keyboard.press('Delete')
+  await rule.dblclick()
+  assert.ok(await button(page, '撤销').isDisabled())
   await button(page, '拒绝').click()
   await page.getByText(/已拒绝/).waitFor()
+  assert.match(await rule.innerText(), /实付金额 ≥ 100 元/)
+  assert.ok(await button(page, '撤销').isEnabled())
   await send(page, instruction)
   await button(page, '确认应用').click()
   await page
@@ -32,19 +70,21 @@ test('T01 A01 A02 · 空画布追问、生成、拒绝、应用与整批撤销',
   const result = (await api('workflows/' + saved.id)).document
   assert.deepEqual(result.definition, c.template('reward').definition)
 })
-test('A03 · 浏览器保存手改面额后再应用旧提案，保留新修订', async (t) => {
+test('A03 · 浏览器保存手改面额后禁用旧提案，保留新修订', async (t) => {
   const { draft, browser, api } = await lab(t)
   const saved = await draft()
   const page = await browser(saved.id)
   await send(page, instruction)
   await button(page, '确认应用').waitFor()
+  await button(page, '退出预览').click()
   await page.locator('.react-flow__node[data-id="coupon"]').click()
   await page.getByLabel('券面额（元）').fill('42')
   await button(page, '保存').click()
   await page.getByText('修订 2 · 已保存').waitFor()
   await button(page, 'Copilot').click()
-  await button(page, '确认应用').click()
   await page.getByText(/请重新核对后生成新提案/).waitFor()
+  assert.equal(await button(page, '确认应用').count(), 0)
+  assert.equal(await button(page, '在画布预览').count(), 0)
   const updated = await api('workflows/' + saved.id)
   assert.equal(updated.revision, 2)
   assert.equal(
@@ -131,4 +171,93 @@ test('分片工具参数完整后只接收获准的字段和值，重复确认�
   const apply = { document: saved.document, revision: 1, decision: 'apply' }
   assert.deepEqual((await api(path, apply)).document, expected)
   assert.equal((await http(path, apply)).status, 409)
+})
+
+test('单条件金额可区分严格门槛和小数，关闭提案还原编辑状态', async (t) => {
+  const { draft, browser } = await lab(t)
+  const document = c.template('reward')
+  const when = document.definition.nodes.find((n) => n.type === 'condition').config.when
+  when.rules = [{ field: 'paid.paidAmountFen', operator: 'gt', value: 2550 }]
+  const page = await browser((await draft(document)).id)
+  const node = page.locator('.react-flow__node[data-id="condition"]')
+  assert.match(await node.innerText(), /实付金额 > 25\.5 元/)
+  await send(page, '把券面额改为 30 元')
+  await button(page, '退出预览').waitFor()
+  await button(page, '关闭助手').click()
+  assert.ok(await button(page, '自动布局').isEnabled())
+  await page.locator('.react-flow__node[data-id="coupon"]').click()
+  assert.equal(await page.getByLabel('券面额（元）').inputValue(), '20')
+})
+
+test('预览中定位、缩放和取消不会覆盖原画布视角或写入历史', async (t) => {
+  const { draft, browser } = await lab(t)
+  const doc = c.template('reward')
+  doc.viewport = { x: 90, y: 80, zoom: 0.8 }
+  const page = await browser((await draft(doc)).id)
+  const transform = () =>
+    page.locator('.react-flow__viewport').evaluate((el) => el.style.transform)
+  const original = await transform()
+  await send(page, instruction)
+  await button(page, '退出预览').waitFor()
+  await page.locator('.proposalChanges button').click()
+  await page.locator('.react-flow__node.selected[data-id="condition"]').waitFor()
+  await page.locator('.react-flow__controls-zoomin').click()
+  assert.notEqual(await transform(), original)
+  await page.keyboard.press('Escape')
+  await page.getByRole('group', { name: '提案预览' }).waitFor({ state: 'hidden' })
+  assert.equal(await transform(), original)
+  assert.ok(await button(page, '撤销').isDisabled())
+  assert.equal(await page.locator('.editor').getAttribute('data-dirty'), 'false')
+})
+
+test('确认时发现其他页面已保存新修订，退出预览并保留本地原稿', async (t) => {
+  const { draft, browser, api } = await lab(t)
+  const saved = await draft()
+  const page = await browser(saved.id)
+  await send(page, instruction)
+  await button(page, '退出预览').waitFor()
+  const path = 'workflows/' + saved.id
+  await api(
+    path + '/draft',
+    {
+      title: saved.title,
+      brief: '另一处改动',
+      baseRevision: 1,
+      document: saved.document,
+    },
+    'operator',
+    'PUT',
+  )
+  await button(page, '确认应用').click()
+  await page.getByText(/请重新核对后生成新提案/).waitFor()
+  assert.equal(await button(page, '退出预览').count(), 0)
+  assert.ok(await button(page, '撤销').isDisabled())
+  assert.match(await page.locator('.conditionText').innerText(), /≥ 100 元/)
+  assert.equal((await api(path)).brief, '另一处改动')
+})
+
+test('两次查询的同名变量按来源区分，切换提案可核对实际引用', async (t) => {
+  const { draft, browser, gateway } = await lab(t)
+  const saved = await draft(c.template('recall'))
+  await gateway((_, frame) => {
+    const updates = [
+      {
+        nodeId: 'returned',
+        field: 'when.rules.0.field',
+        value: 'user.inactiveDays',
+        reason: '引用第一次查询',
+      },
+    ]
+    const args = JSON.stringify({ edit: { kind: 'configure', updates } })
+    const delta = { tool_calls: [{ index: 0, function: { name: 'propose', arguments: args } }] }
+    frame({ choices: [{ delta, finish_reason: 'tool_calls' }] })
+  })
+  const page = await browser(saved.id)
+  const node = page.locator('.react-flow__node[data-id="returned"]')
+  await button(page, '切换到模型').click()
+  await send(page, '把 returned 的判断字段改为 user.inactiveDays，使用第一次查询的未登录天数')
+  await button(page, '当前流程').click()
+  assert.match(await node.innerText(), /第 2 次查询.*未登录天数 ≤ 7/s)
+  await button(page, '应用后效果').click()
+  assert.match(await node.innerText(), /第 1 次查询.*未登录天数 ≤ 7/s)
 })

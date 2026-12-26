@@ -181,39 +181,6 @@
   padding: 10px 12px;
   line-height: 1.45;
 }
-.aiProposal > div {
-  margin-top: 9px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px 8px;
-}
-.aiProposal > div button {
-  padding: 0;
-  color: var(--accent);
-  font-weight: 550;
-  font-size: 12px;
-}
-.aiProposal > div button:not(:disabled):hover {
-  text-decoration: underline;
-}
-.aiProposal > div p {
-  width: 100%;
-  font-size: 12px;
-  color: #4c5574;
-  margin: 0;
-}
-.aiChange {
-  margin-left: auto;
-  font-size: 12px;
-}
-.aiChange s {
-  text-decoration: none;
-  background: #f4e7e4;
-  color: #9c432c;
-  padding: 1px 4px;
-  border-radius: 4px;
-}
 .copilot:has(article:last-child .aiProposal footer)
   > form
   textarea:not(:focus):placeholder-shown {
@@ -226,8 +193,23 @@
   flex: none;
 }
 
-.aiProposal b {
+.aiProposal header {
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+}
+.aiProposal header small {
+  margin: 0 0 0 auto;
+}
+.aiProposal .previewLink {
   color: var(--accent);
+  margin-right: auto;
+  padding-inline: 0;
+}
+.aiProposal > p[role='status'] {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #515a72;
 }
 .aiProposal footer {
   display: flex;

@@ -50,7 +50,11 @@ test('T05 · 错单定位、拒绝后确认两项修复，独立重跑才改变�
     await button('开始预审').click()
     await button(decision).waitFor()
     const patch = page.locator('.aiProposal').last()
-    assert.equal(await patch.locator('div').count(), 2)
+    await page
+      .getByRole('group', { name: '提案预览' })
+      .getByText(/仿真使用原稿/)
+      .waitFor()
+    assert.equal(await patch.getByRole('rowheader').count(), 2)
     const panel = page.locator('.copilot [role="log"]')
     const [log, preview, report] = await Promise.all([
       panel.boundingBox(),

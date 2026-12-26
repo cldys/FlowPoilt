@@ -80,10 +80,12 @@ export function Palette({
   add,
   count,
   close,
+  readOnly,
 }: {
   add: (type: NodeType) => void
   count: number
   close: () => void
+  readOnly: boolean
 }) {
   const [q, setQ] = useState('')
   const groups = [...new Set(nodeTypes.map((k) => registry[k].group))]
@@ -119,8 +121,8 @@ export function Palette({
               {keys.map((k) => (
                 <button
                   key={k}
-                  disabled={count >= 100}
-                  draggable={count < 100}
+                  disabled={readOnly || count >= 100}
+                  draggable={!readOnly && count < 100}
                   onDragStart={(e) => {
                     e.dataTransfer.setData('application/flowpilot', k)
                     e.dataTransfer.effectAllowed = 'copy'

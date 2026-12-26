@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Sparkles, X, ArrowUp, Square, Check, LoaderCircle, RotateCw } from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
 import { Knowledge, Reference } from './knowledge'
-import { fitOptions } from './canvas'
+import { fitOptions, type DraftProposal, type PreviewTarget } from './canvas'
+import { ProposalSummary } from './proposal'
 import {
   rewardBrief,
   type SimulationExample,
   simulationExample,
   workflowDocument,
-  type Proposal,
+  type WorkflowDocument,
   type Citation,
   type AiCall,
   type AiInput,
@@ -24,7 +25,7 @@ type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
   steps: string[]
   call?: AiCall
   messageId?: string
-  patch?: Proposal
+  patch?: DraftProposal
   sample?: SimulationExample
   citations?: Citation[]
   state: 'active' | 'done' | 'error' | 'stopped'
@@ -114,13 +115,20 @@ function CallDetails({ call }: { call: AiCall }) {
   )
 }
 
+type PreviewProps = {
+  preview?: DraftProposal
+  showPreview: Dispatch<SetStateAction<PreviewTarget | undefined>>
+}
+
 export function Copilot({
   store,
   open,
   reviewTarget,
   previewCase,
+  preview,
+  showPreview,
   close,
-}: {
+}: PreviewProps & {
   store: EditorStore
   open: boolean
   reviewTarget?: { runId: string; brief?: string }
@@ -191,6 +199,7 @@ export function Copilot({
       ? { instruction: retry.instruction, source: retry.source, review: retry.review }
       : { instruction: input.trim(), source, review }
     if (!session || !question.instruction || active.current) return
+    showPreview(undefined)
     const controller = new AbortController()
     active.current = controller
     const { doc, saved } = store.getState()
@@ -206,6 +215,11 @@ export function Copilot({
         controller.signal,
         (event) => {
           if (active.current !== controller || controller.signal.aborted) return
+          const patch =
+            event.type === 'done' && event.patch && event.messageId
+              ? { ...event.patch, sourceDoc: doc }
+              : undefined
+          if (patch) showPreview({ patch })
           update((t) => {
             switch (event.type) {
               case 'tool':
@@ -223,7 +237,7 @@ export function Copilot({
                   ...t,
                   state: 'done',
                   call: event.call,
-                  patch: event.patch,
+                  patch,
                   citations: event.citations,
                   sample: event.sample,
                   messageId: event.messageId,
@@ -383,7 +397,13 @@ export function Copilot({
               <Reference item={item} key={item.id + '-' + item.ordinal} />
             ))}
             {t.patch && t.messageId && (
-              <Preview patch={t.patch} id={t.messageId} store={store} close={close} />
+              <Preview
+                patch={t.patch}
+                id={t.messageId}
+                store={store}
+                preview={preview}
+                showPreview={showPreview}
+              />
             )}
             {t.call && <CallDetails call={t.call} />}
           </article>
@@ -471,20 +491,32 @@ function Preview({
   patch,
   id,
   store,
-  close,
-}: {
-  patch: Proposal
+  preview,
+  showPreview,
+}: PreviewProps & {
+  patch: DraftProposal
   id: string
   store: EditorStore
-  close: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState('')
+  const [applied, setApplied] = useState<WorkflowDocument>()
   const flow = useReactFlow()
+  const conflict = '草稿或提案已变化，请重新核对后生成新提案。'
+  const { doc, saved } = store.getState()
+  const stale = doc !== patch.sourceDoc || patch.revision !== saved.revision
+  const status = result || (stale ? conflict : '')
+  function locate(nodeId: string) {
+    if (!status) showPreview({ patch, focus: nodeId })
+    else if (doc === applied && !preview) {
+      const pos = doc.layout[nodeId]
+      if (!pos) return
+      store.getState().select(nodeId)
+      void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
+    }
+  }
   async function decide(decision: 'reject' | 'apply') {
-    const { doc, saved } = store.getState()
     setBusy(true)
-    const conflict = '草稿或提案已变化，请重新核对后生成新提案。'
     try {
       const reply = await api(
         '/ai/proposals/' + id + '/decision',
@@ -508,54 +540,53 @@ function Preview({
       })
       if (!doc.definition.nodes.length)
         requestAnimationFrame(() => void flow.fitView(fitOptions))
+      setApplied(store.getState().doc)
       setResult('已应用到画布，可撤销。请独立复测并保存。')
     } catch (e) {
       setResult(
         e instanceof ApiError && e.status === 409 ? conflict : '操作失败。请重新生成提案。',
       )
     } finally {
+      showPreview((target) => (target?.patch === patch ? undefined : target))
       setBusy(false)
     }
   }
   return (
     <section className="aiProposal">
-      <strong>变更预览 · 修订 {patch.revision}</strong>
-      {!result && <span className="aiPending">{busy ? '确认中' : '待确认'}</span>}
-      {patch.changes.map((item, i) => (
-        <div key={i}>
-          <button
-            title={'定位节点 · ' + item.nodeId}
-            disabled={!patch.before.layout[item.nodeId]}
-            onClick={() => {
-              const pos = store.getState().doc.layout[item.nodeId]
-              if (pos) {
-                if (window.matchMedia('(max-width:960px)').matches) close()
-                store.getState().select(item.nodeId)
-                void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
-              }
-            }}
-          >
-            {item.label} {patch.before.layout[item.nodeId] ? '↗' : ''}
-          </button>
-          <span className="aiChange">
-            {item.from !== '—' && (
-              <>
-                <s>{item.from}</s> →{' '}
-              </>
-            )}
-            <b>{item.to}</b>
-          </span>
-          {item.reason && <p>{item.reason}</p>}
-        </div>
-      ))}
-      {result ? (
-        <p role="status">{result}</p>
+      <header>
+        <strong>
+          {patch.before.definition.nodes.length
+            ? '修改 ' + patch.changes.length + ' 项配置'
+            : '新建流程'}
+        </strong>
+        {!status && <span className="aiPending">{busy ? '确认中' : '待确认'}</span>}
+        <small>基于修订 {patch.revision}</small>
+      </header>
+      <ProposalSummary
+        patch={patch}
+        locate={!status || (doc === applied && !preview) ? locate : undefined}
+      />
+      {status ? (
+        <p role="status">{status}</p>
       ) : (
         <footer>
+          {preview !== patch && (
+            <button
+              className="previewLink"
+              disabled={busy}
+              onClick={() => showPreview({ patch })}
+            >
+              在画布预览
+            </button>
+          )}
           <button disabled={busy} onClick={() => void decide('reject')}>
             拒绝
           </button>
-          <button disabled={busy} className="primary" onClick={() => void decide('apply')}>
+          <button
+            disabled={busy || (!!preview && preview !== patch)}
+            className="primary"
+            onClick={() => void decide('apply')}
+          >
             确认应用
           </button>
         </footer>

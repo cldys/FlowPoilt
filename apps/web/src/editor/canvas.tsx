@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Background,
   Controls,
@@ -11,11 +11,13 @@ import {
   type Node,
   type NodeProps,
 } from '@xyflow/react'
-import { CircleAlert, MousePointerClick } from 'lucide-react'
+import { CircleAlert, Eye, MousePointerClick, X } from 'lucide-react'
 import {
   nodeTypes,
   registry,
   type NodeType,
+  type Proposal,
+  type WorkflowDocument,
   type WorkflowNode,
   type Port,
   type Problem,
@@ -23,19 +25,28 @@ import {
 } from '@flowpilot/contracts'
 import { useStore } from 'zustand'
 import { Glyph, colors } from './panels'
+import { conditionText } from './condition-text'
 import { connect, describe, portLabel, type Point, type EditorStore } from './model'
 
-type Card = Node<{ node: WorkflowNode; issue?: string }, 'card'>
-function NodeCard({ data: { node, issue } }: NodeProps<Card>) {
+export type DraftProposal = Proposal & { sourceDoc: WorkflowDocument }
+export type PreviewTarget = { patch: DraftProposal; original?: boolean; focus?: string }
+
+type Card = Node<{ node: WorkflowNode; issue?: string; text: string; change?: string }, 'card'>
+function NodeCard({ data: { node, issue, text, change } }: NodeProps<Card>) {
   const meta = registry[node.type]
   return (
-    <div className={'nodeCard' + (issue ? ' warning' : '')} title={issue ?? describe(node)}>
+    <div
+      className={'nodeCard' + (issue ? ' warning' : '')}
+      title={issue ? issue + ' · ' + text : text}
+      data-change={change}
+    >
       {meta.group !== '触发' && <Handle type="target" position={Position.Top} />}
       <Glyph type={node.type} />
-      <div>
+      <div className={node.type === 'condition' ? 'conditionText' : undefined}>
         <strong>{meta.label}</strong>
-        <small>{describe(node)}</small>
+        <small>{text}</small>
       </div>
+      {change && <span className="nodeChange">{change}</span>}
       {issue && <CircleAlert className="flag" size={15} />}
       {meta.ports.map((p) => (
         <Handle
@@ -59,16 +70,44 @@ export function Canvas({
   issues,
   select,
   add,
-  trail,
+  trail: simulation,
+  preview,
+  showPreview,
 }: {
   store: EditorStore
   issues: Problem[]
   select: (id?: string) => void
   add: (type: NodeType, at?: Point) => void
   trail?: SimulationStep[]
+  preview?: PreviewTarget
+  showPreview: (target?: PreviewTarget) => void
 }) {
-  const { doc, edit, selected } = useStore(store)
+  const { doc: draft, edit, selected } = useStore(store)
   const flow = useReactFlow()
+  const board = useRef<HTMLDivElement>(null)
+  const patch = preview?.patch
+  const trail = preview ? undefined : simulation
+  const doc = patch && !preview?.original ? patch.after : draft
+  const comparing = !!patch?.before.definition.nodes.length
+  const framePreview = useEffectEvent(() => {
+    const pos = preview?.focus && doc.layout[preview.focus]
+    if (pos) void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1 })
+    else void flow.fitView(fitOptions)
+  })
+  // Preview has its own framing. Never persist it as the editor's viewport.
+  useLayoutEffect(() => {
+    if (!patch) return
+    const previous = flow.getViewport()
+    const resize = new ResizeObserver(() => framePreview())
+    resize.observe(board.current!)
+    return () => {
+      resize.disconnect()
+      void flow.setViewport(previous)
+    }
+  }, [patch, flow])
+  useLayoutEffect(() => {
+    if (preview?.focus) framePreview()
+  }, [preview])
   const [drag, setDrag] = useState<{ id: string; position: Point }>()
   const visited = useMemo(() => {
     const current = new Map(doc.definition.nodes.map((n) => [n.id, n.type]))
@@ -83,21 +122,37 @@ export function Canvas({
     })
     return { ids, routes }
   }, [doc.definition.nodes, trail])
-  const nodes = useMemo<Card[]>(
-    () =>
-      doc.definition.nodes.map((node) => ({
+  const nodes = useMemo<Card[]>(() => {
+    const changed = new Set(patch?.changes.map((item) => item.nodeId))
+    return doc.definition.nodes.map((node) => {
+      const text =
+        node.type === 'condition' ? conditionText(node, doc.definition) : describe(node)
+      const change =
+        !patch || preview?.original
+          ? undefined
+          : !patch.before.layout[node.id]
+            ? '新增'
+            : changed.has(node.id)
+              ? '已修改'
+              : undefined
+      return {
         id: node.id,
         type: 'card',
         width: 210,
         height: 70,
-        position: drag?.id === node.id ? drag.position : doc.layout[node.id]!,
-        data: { node, issue: issues.find((i) => i.nodeId === node.id)?.message },
-        selected: node.id === selected,
+        position: !patch && drag?.id === node.id ? drag.position : doc.layout[node.id]!,
+        data: {
+          node,
+          text,
+          change,
+          issue: patch ? undefined : issues.find((i) => i.nodeId === node.id)?.message,
+        },
+        selected: node.id === (preview ? preview.focus : selected),
         className: visited.ids.has(node.id) ? 'inTrail' : undefined,
-        ariaLabel: registry[node.type].label + ' ' + node.id,
-      })),
-    [doc, drag, issues, selected, visited],
-  )
+        ariaLabel: [registry[node.type].label, text, change].filter(Boolean).join(' · '),
+      }
+    })
+  }, [doc, drag, issues, selected, visited, patch, preview])
   const edges = useMemo(
     () =>
       doc.definition.edges.map((e) => {
@@ -119,6 +174,7 @@ export function Canvas({
   )
   return (
     <div
+      ref={board}
       className="board"
       onDragOver={(e) => {
         e.preventDefault()
@@ -126,6 +182,7 @@ export function Canvas({
       }}
       onDrop={(e) => {
         e.preventDefault()
+        if (preview) return
         const type = e.dataTransfer.getData('application/flowpilot') as NodeType
         if (nodeTypes.includes(type)) {
           const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })
@@ -133,6 +190,34 @@ export function Canvas({
         }
       }}
     >
+      {preview && (
+        <div className="previewBar" role="group" aria-label="提案预览">
+          <strong>
+            <Eye size={16} />
+            只读预览{simulation && ' · 仿真使用原稿'}
+          </strong>
+          {comparing && (
+            <div>
+              <button
+                aria-pressed={!!preview.original}
+                onClick={() => showPreview({ patch: preview.patch, original: true })}
+              >
+                当前流程
+              </button>
+              <button
+                aria-pressed={!preview.original}
+                onClick={() => showPreview({ patch: preview.patch })}
+              >
+                应用后效果
+              </button>
+            </div>
+          )}
+          <button onClick={() => showPreview()} title="退出预览 (Esc)">
+            <X size={14} />
+            退出预览
+          </button>
+        </div>
+      )}
       <ReactFlow<Card>
         nodes={nodes}
         edges={edges}
@@ -145,22 +230,29 @@ export function Canvas({
         multiSelectionKeyCode={null}
         deleteKeyCode={null}
         selectionKeyCode={null}
-        onNodeClick={(_, n) => select(n.id)}
-        onPaneClick={() => select()}
-        onNodeDragStart={(_, n) => select(n.id)}
+        nodesDraggable={!preview}
+        nodesConnectable={!preview}
+        elementsSelectable={!preview}
+        // Keep pointer events for the full configuration tooltip in read-only mode.
+        onNodeClick={(_, n) => {
+          if (!preview) select(n.id)
+        }}
+        onPaneClick={preview ? undefined : () => select()}
+        onNodeDragStart={preview ? undefined : (_, n) => select(n.id)}
         onNodeDrag={(_, n) => setDrag({ id: n.id, position: n.position })}
         onNodeDragStop={(_, n) => {
           setDrag(undefined)
+          if (preview) return
           edit((d) => {
             d.layout[n.id] = n.position
           })
         }}
         onConnect={(c) => {
-          if (c.sourceHandle && c.source !== c.target)
+          if (!preview && c.sourceHandle && c.source !== c.target)
             edit(connect(c.source, c.sourceHandle as Port, c.target))
         }}
         onEdgeDoubleClick={(_, e) => {
-          edit(connect(e.source, e.sourceHandle as Port, ''))
+          if (!preview) edit(connect(e.source, e.sourceHandle as Port, ''))
         }}
       >
         <Background color="#cfd4e4" gap={19} size={1.1} />

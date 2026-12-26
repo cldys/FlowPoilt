@@ -27,7 +27,7 @@ import {
   type WorkflowDocument,
 } from '@flowpilot/contracts'
 import { api, ApiError, queryClient } from '../api'
-import { Canvas, fitOptions } from './canvas'
+import { Canvas, fitOptions, type PreviewTarget } from './canvas'
 import { Copilot } from './copilot'
 import { SimulationLab } from './simulation'
 import { Palette, Inspector } from './panels'
@@ -66,6 +66,14 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
   const [notice, setNotice] = useState('')
   const [assistant, setAssistant] = useState(false)
+  const [target, showPreview] = useState<PreviewTarget>()
+  const preview =
+    assistant && target?.patch.sourceDoc === doc && target.patch.revision === saved.revision
+      ? target
+      : undefined
+  useEffect(() => {
+    if (target && !preview) showPreview(undefined)
+  }, [target, preview])
   const [reviewTarget, setReviewTarget] = useState<{ runId: string; brief?: string }>()
   const [candidate, setCandidate] = useState<{
     key: number
@@ -192,12 +200,17 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector('.editor dialog[open]')) return
+      if (preview && e.key === 'Escape') {
+        showPreview(undefined)
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
-        submit()
+        if (!preview) submit()
         return
       }
       if ((e.target as HTMLElement).closest('input,textarea,select,dialog')) return
+      if (preview) return
       if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
         e.preventDefault()
         if (e.shiftKey || e.key.toLowerCase() === 'y') redo()
@@ -229,7 +242,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             aria-label="撤销"
             title="撤销 (⌘/Ctrl Z)"
             onClick={undo}
-            disabled={!past.length}
+            disabled={!!preview || !past.length}
           >
             <Undo2 size={17} />
           </button>
@@ -237,7 +250,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             aria-label="重做"
             title="重做 (⌘/Ctrl Shift Z)"
             onClick={redo}
-            disabled={!future.length}
+            disabled={!!preview || !future.length}
           >
             <Redo2 size={17} />
           </button>
@@ -245,23 +258,25 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             aria-label="自动布局"
             title="自动布局"
             onClick={() => layout.mutate(doc)}
-            disabled={!doc.definition.nodes.length || layout.isPending}
+            disabled={!!preview || !doc.definition.nodes.length || layout.isPending}
           >
             <Network size={16} />
             <span>{layout.isPending ? '布局中' : '自动布局'}</span>
           </button>
-          <Transfer
-            store={store}
-            invalid={!!invalid.length}
-            notify={setNotice}
-            applied={() =>
-              openNode(
-                store.getState().doc.definition.nodes.find((n) => n.type === 'condition')?.id,
-              )
-            }
-          />
+          {!preview && (
+            <Transfer
+              store={store}
+              invalid={!!invalid.length}
+              notify={setNotice}
+              applied={() =>
+                openNode(
+                  store.getState().doc.definition.nodes.find((n) => n.type === 'condition')?.id,
+                )
+              }
+            />
+          )}
           <button
-            disabled={validate.isPending}
+            disabled={!!preview || validate.isPending}
             onClick={() => {
               if (invalid.length) {
                 setReport({ source: doc, issues })
@@ -288,6 +303,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             aria-label="仿真预检"
             title="仿真预检"
             aria-pressed={lab}
+            disabled={!!preview && !lab}
             onClick={() => {
               setCandidate(undefined)
               setLab(!lab)
@@ -299,7 +315,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             <FlaskConical size={16} />
             <span>仿真预检</span>
           </button>
-          <button className="primary" disabled={save.isPending} onClick={submit}>
+          <button className="primary" disabled={!!preview || save.isPending} onClick={submit}>
             <Save size={16} />
             {save.isPending ? '保存中' : '保存'}
           </button>
@@ -321,17 +337,26 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             属性
           </button>
         </div>
-        <Palette add={add} count={doc.definition.nodes.length} close={() => setSide('none')} />
+        <Palette
+          readOnly={!!preview}
+          add={add}
+          count={doc.definition.nodes.length}
+          close={() => setSide('none')}
+        />
         <Canvas
           store={store}
           issues={issues}
           select={openNode}
           add={add}
           trail={lab ? trail : undefined}
+          preview={preview}
+          showPreview={showPreview}
         />
         <Copilot
           store={store}
           open={assistant}
+          preview={preview?.patch}
+          showPreview={showPreview}
           reviewTarget={reviewTarget}
           previewCase={(sample, brief) => {
             if (
