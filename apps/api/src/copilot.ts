@@ -23,6 +23,7 @@ import {
   validateGraph,
   type AiEvent,
   type AiCall,
+  type AiErrorCode,
   type AiInput,
 } from '@flowpilot/contracts'
 import { recordCall, requestModel, retrieve } from '@flowpilot/database'
@@ -33,6 +34,20 @@ import { decide, intent, propose } from './proposals'
 import { Services } from './services'
 import { graphPrompt } from './copilot-graph'
 import { generatePreflight } from './preflight'
+
+const modelErrors: Record<AiErrorCode, string> = {
+  stream_limit: '回复数据流过长，请缩小提问范围后重试。',
+  content_limit: '回复内容过长，请缩小提问范围后重试。',
+  output_limit: '模型输出已达上限，请简化问题后重试。',
+  interrupted: '模型连接中断，请重新生成。',
+  authentication: '模型服务认证失败，请检查服务配置。',
+  insufficient_balance: '模型服务余额不足，请联系管理员。',
+  rate_limit: '模型请求过于频繁，请稍后重试。',
+  timeout: '模型请求超时，请重试。',
+  invalid_response: '模型返回格式异常，请重新生成。',
+  provider_error: '模型服务暂时不可用，请稍后重试。',
+  cancelled: '已停止生成。',
+}
 
 function instructions(empty: boolean) {
   return [
@@ -96,7 +111,7 @@ export class CopilotController {
   @Get('calls')
   async calls(@Actor() user: Session) {
     return (await this.services.connect()).query(
-      `SELECT id,message_id AS "messageId",execution_id AS "executionId",node_id AS "nodeId",attempt,model,prompt_version AS "promptVersion",provider_id AS "providerId",status,input_tokens AS "inputTokens",output_tokens AS "outputTokens",elapsed_ms AS "elapsedMs",created_at AS "createdAt" FROM ai_calls WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100`,
+      `SELECT id,message_id AS "messageId",execution_id AS "executionId",node_id AS "nodeId",attempt,model,prompt_version AS "promptVersion",provider_id AS "providerId",status,input_tokens AS "inputTokens",output_tokens AS "outputTokens",elapsed_ms AS "elapsedMs",diagnostics,created_at AS "createdAt" FROM ai_calls WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100`,
       [user.profile.id],
     )
   }
@@ -376,14 +391,13 @@ export class CopilotController {
         signal.aborted ? 'cancelled' : 'failed',
       ])
       if (!signal.aborted) {
+        const code = call?.diagnostics?.errorCode
         const reason =
           error instanceof BadRequestException
             ? error.message
-            : call?.status === 'timeout'
-              ? '模型请求超时，请重试。'
-              : call?.status === 'failed'
-                ? '模型未返回完整回复，请检查模型服务后重试。'
-                : '暂时无法处理本次建议，请重新核对后再试。'
+            : code
+              ? modelErrors[code]
+              : '暂时无法处理本次建议，请重新核对后再试。'
         emit({ type: 'error', text: reason + '画布未修改。', call })
       }
     } finally {

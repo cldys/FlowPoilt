@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { requestModel } from '../../packages/database/dist/model.js'
+
+const done = 'data: [DONE]\n\n'
+const frame = (delta, finish_reason = null) =>
+  'data: ' +
+  JSON.stringify({
+    id: 'stream-fixture',
+    model: 'deepseek-flash',
+    object: 'chat.completion.chunk',
+    choices: [{ index: 0, delta, finish_reason }],
+  }) +
+  '\n\n'
+
+async function receive(t, body, options = {}) {
+  const stub = t.mock.method(globalThis, 'fetch', async () => new Response(body))
+  let call, result, error
+  let text = ''
+  try {
+    result = await requestModel(
+      { port: 1, model: 'fixture' },
+      {
+        promptVersion: 'copilot-v3',
+        attempt: 1,
+        messages: [],
+        onText: (part) => (text += part),
+        log: async (record) => {
+          call = record
+        },
+        ...options,
+      },
+    )
+  } catch (cause) {
+    error = cause
+  } finally {
+    stub.mock.restore()
+  }
+  return { result, call, error, text }
+}
+
+test('逐字小帧超过旧上限，跨 UTF-8 分块和缺少用量仍完整接收', async (t) => {
+  const data = frame({ content: '券' }).repeat(2000) + frame({}, 'stop') + done
+  assert.ok(data.length > 262144)
+  const bytes = new TextEncoder().encode(data)
+  const split = bytes.indexOf(0xe5) + 1
+  const body = new ReadableStream({
+    start(c) {
+      c.enqueue(bytes.slice(0, split))
+      c.enqueue(bytes.slice(split))
+      c.close()
+    },
+  })
+  const { result, text, call, error } = await receive(t, body)
+  assert.ifError(error)
+  assert.equal(result.content, '券'.repeat(2000))
+  assert.equal(text, result.content)
+  assert.equal(call.outputTokens, undefined)
+  assert.deepEqual(call.diagnostics, {
+    httpStatus: 200,
+    contentChars: 2000,
+    streamChars: data.length,
+    finishReason: 'stop',
+    done: true,
+  })
+})
+
+for (const [promptVersion, limit] of [
+  ['copilot-v3', 4194304],
+  ['preflight-v1', 4194304],
+  ['review-v2', 1048576],
+  ['review-v1', 262144],
+]) {
+  test(promptVersion + ' 的协议上限允许恰好到达，超出一个字符即拒绝', async (t) => {
+    const answer = frame({ content: '完成' }, 'stop') + done
+    const data = ':'.padEnd(limit - answer.length - 2) + '\n\n' + answer
+    const ok = await receive(t, data, { promptVersion })
+    assert.ifError(ok.error)
+    assert.equal(ok.result.content, '完成')
+    const failed = await receive(t, ':' + data, { promptVersion })
+    assert.ok(failed.error)
+    assert.equal(failed.call.diagnostics.errorCode, 'stream_limit')
+    assert.equal(failed.call.diagnostics.streamChars, limit + 1)
+  })
+}
+
+test('正文与工具参数共享独立预算，超过时不下发越界正文', async (t) => {
+  const tool = { name: 'propose', description: '', parameters: {} }
+  const content = '甲'.repeat(262142)
+  const part = { index: 0, function: { name: 'propose', arguments: '{}' } }
+  const last = frame({ tool_calls: [part] }, 'tool_calls') + done
+  const ok = await receive(t, frame({ content }) + last, { tool })
+  assert.ifError(ok.error)
+  assert.deepEqual(ok.result.proposal, {})
+  assert.equal(ok.call.diagnostics.contentChars, content.length)
+  const over = await receive(t, frame({ content: content + '乙' }) + last, { tool })
+  assert.equal(over.call.diagnostics.errorCode, 'content_limit')
+  const extra = await receive(
+    t,
+    frame({ content }) + frame({ content: '越界了' }, 'stop') + done,
+  )
+  assert.equal(extra.call.diagnostics.errorCode, 'content_limit')
+  assert.equal(extra.text.length, content.length)
+})
+
+test('区分断流、截断、无效帧和服务异常，保护用量和诊断字段', async (t) => {
+  const start = frame({ content: '部分' })
+  const usage = 'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":2}}\n\n'
+  for (const [suffix, code] of [
+    [frame({}, 'stop'), 'interrupted'],
+    [frame({}, 'length') + done, 'output_limit'],
+    [frame({}, 'sensitive-value') + done, 'invalid_response'],
+    ['data: {"error":{"message":"sensitive-value"}}\n\n', 'provider_error'],
+    ['data: not-json\n\n', 'invalid_response'],
+    [done, 'invalid_response'],
+    [
+      frame(
+        { tool_calls: [{ index: 0, function: { name: 'propose', arguments: '{' } }] },
+        'tool_calls',
+      ) + done,
+      'invalid_response',
+    ],
+  ]) {
+    const { error, call } = await receive(t, start + usage + suffix, {
+      tool: { name: 'propose', description: '', parameters: {} },
+    })
+    assert.ok(error)
+    assert.equal(call.status, 'failed')
+    assert.equal(call.diagnostics.errorCode, code)
+    assert.equal(call.outputTokens, 2)
+    assert.doesNotMatch(JSON.stringify(call) + error.message, /sensitive-value/)
+  }
+})
+
+test('上游错误帧的用量保留，畸形选项不能与后续合法工具拼成提案', async (t) => {
+  const failure = await receive(
+    t,
+    'data: {"usage":{"completion_tokens":4},"error":{"message":"SECRET"}}\n\n',
+  )
+  assert.equal(failure.call.outputTokens, 4)
+  assert.equal(failure.call.diagnostics.errorCode, 'provider_error')
+  const part = { index: 0, function: { name: 'propose', arguments: '{}' } }
+  const tool = { name: 'propose', description: '', parameters: {} }
+  const invalid = await receive(
+    t,
+    'data: {"choices":[null]}\n\n' + frame({ tool_calls: [part] }, 'tool_calls') + done,
+    { tool },
+  )
+  assert.equal(invalid.result, undefined)
+  assert.equal(invalid.call.diagnostics.errorCode, 'invalid_response')
+})
+
+test('兼容独立的用量事件，非流式错误页面归为响应格式异常', async (t) => {
+  const usage = 'data: {"usage":{"prompt_tokens":12,"completion_tokens":2}}\n\n'
+  const { error, call } = await receive(t, frame({ content: '完整' }, 'stop') + usage + done)
+  assert.ifError(error)
+  assert.equal(call.outputTokens, 2)
+  assert.equal(call.inputTokens, 12)
+  const invalid = await receive(t, '<html>unexpected</html>')
+  assert.equal(invalid.call.diagnostics.errorCode, 'invalid_response')
+  for (const body of [': keep-alive\n\n', 'data: {']) {
+    const early = await receive(t, body)
+    assert.equal(early.call.diagnostics.errorCode, 'interrupted')
+  }
+})
+
+test('拒绝工具参数中损坏的 UTF-8，避免替换字符混入提案', async (t) => {
+  const part = { index: 0, function: { name: 'propose', arguments: '{"value":"~"}' } }
+  const bytes = new TextEncoder().encode(frame({ tool_calls: [part] }, 'tool_calls') + done)
+  bytes[bytes.indexOf(126)] = 255
+  const failed = await receive(t, bytes, {
+    tool: { name: 'propose', description: '', parameters: {} },
+  })
+  assert.equal(failed.call.status, 'failed')
+  assert.equal(failed.call.diagnostics.errorCode, 'invalid_response')
+})
+
+test('主动取消和本机超时分别记录，即便尚未收到首帧', async (t) => {
+  for (const status of ['timeout', 'cancelled']) {
+    const controller = new AbortController()
+    const aborted = AbortSignal.abort()
+    const timer = t.mock.method(AbortSignal, 'timeout', () =>
+      status === 'timeout' ? aborted : controller.signal,
+    )
+    const { call, error } = await receive(t, frame({ content: '迟到' }, 'stop') + done, {
+      signal: status === 'cancelled' ? aborted : undefined,
+    })
+    timer.mock.restore()
+    assert.ok(error)
+    assert.equal(call.status, status)
+    assert.equal(call.diagnostics.errorCode, status)
+    assert.equal(call.diagnostics.done, false)
+    assert.equal(call.diagnostics.contentChars, 0)
+  }
+})

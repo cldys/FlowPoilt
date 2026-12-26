@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { AiCall, AiDiagnostics, AiErrorCode } from '@flowpilot/contracts'
 import type { EntityManager } from 'typeorm'
 type LocalGateway = { port: number; model: string; provider?: 'local' }
 export type Gateway = LocalGateway | { provider: 'deepseek'; model: string }
@@ -33,17 +34,6 @@ export function localGateway(): LocalGateway | undefined {
   )
     return { port, model }
 }
-type Call = {
-  id: string
-  model: string
-  promptVersion: string
-  attempt: number
-  status: string
-  elapsedMs: number
-  providerId?: string
-  inputTokens?: number
-  outputTokens?: number
-}
 export type ModelRequest = {
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
   promptVersion: string
@@ -52,17 +42,17 @@ export type ModelRequest = {
   tool?: { name: string; description: string; parameters: object }
   json?: boolean
   onText?: (delta: string) => void
-  log: (call: Call) => Promise<void>
+  log: (call: AiCall) => Promise<void>
 }
 export function recordCall(
   tx: EntityManager,
   owner: string,
   ref: { messageId: string } | { executionId: string; nodeId: string },
-  c: Call,
+  c: AiCall,
 ) {
   return tx.query(
-    `INSERT INTO ai_calls(id,owner_id,message_id,execution_id,node_id,attempt,model,prompt_version,status,elapsed_ms,provider_id,input_tokens,output_tokens)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    `INSERT INTO ai_calls(id,owner_id,message_id,execution_id,node_id,attempt,model,prompt_version,status,elapsed_ms,provider_id,input_tokens,output_tokens,diagnostics)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [
       c.id,
       owner,
@@ -77,35 +67,178 @@ export function recordCall(
       c.providerId,
       c.inputTokens,
       c.outputTokens,
+      c.diagnostics,
     ],
   )
 }
 function tokens(x: unknown) {
   return typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 ? x : undefined
 }
+
+class ModelError extends Error {
+  constructor(readonly code: AiErrorCode) {
+    super('模型响应不可用或不完整')
+  }
+}
+
+function httpFailure(status: number): AiErrorCode {
+  switch (status) {
+    case 401:
+      return 'authentication'
+    case 402:
+      return 'insufficient_balance'
+    case 429:
+      return 'rate_limit'
+    case 408:
+    case 504:
+      return 'timeout'
+    default:
+      return 'provider_error'
+  }
+}
+
+function finishReason(value: unknown): AiDiagnostics['finishReason'] {
+  switch (value) {
+    case 'stop':
+    case 'length':
+    case 'tool_calls':
+    case 'content_filter':
+    case 'insufficient_system_resource':
+      return value
+    default:
+      return 'other'
+  }
+}
+
+const contentLimit = 262144
+
+function failureCode(error: unknown): AiErrorCode {
+  if (error instanceof ModelError) return error.code
+  if (
+    error instanceof SyntaxError ||
+    (error instanceof TypeError &&
+      'code' in error &&
+      error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA')
+  )
+    return 'invalid_response'
+  return 'interrupted'
+}
+
+async function readStream(
+  chunks: AsyncIterable<string>,
+  request: ModelRequest,
+  call: AiCall,
+  diagnostics: AiDiagnostics,
+  signal: AbortSignal,
+  streamLimit: number,
+) {
+  let buffer = '',
+    content = '',
+    args = '',
+    tool = '',
+    sawSse = false
+  for await (const chunk of chunks) {
+    signal.throwIfAborted()
+    // SSE metadata repeats for every token. Budget the full stream separately from output.
+    diagnostics.streamChars += chunk.length
+    if (diagnostics.streamChars > streamLimit) throw new ModelError('stream_limit')
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      if (line.startsWith(':')) sawSse = true
+      if (!line.startsWith('data:')) continue
+      sawSse = true
+      const data = line.slice(5).trim()
+      if (data === '[DONE]') {
+        diagnostics.done = true
+        break
+      }
+      const frame = JSON.parse(data)
+      if (frame?.usage) {
+        call.inputTokens = tokens(frame.usage.prompt_tokens) ?? call.inputTokens
+        call.outputTokens = tokens(frame.usage.completion_tokens) ?? call.outputTokens
+      }
+      if (frame?.error) throw new ModelError('provider_error')
+      if (typeof frame?.id === 'string' && /^[\w.:-]{1,128}$/.test(frame.id))
+        call.providerId = frame.id
+      if (frame?.usage && frame.choices === undefined) continue
+      if (!Array.isArray(frame?.choices)) throw new ModelError('invalid_response')
+      if (frame.choices.length === 0) continue
+      const choice = frame.choices[0]
+      if (
+        diagnostics.finishReason ||
+        frame.choices.length !== 1 ||
+        !choice ||
+        typeof choice !== 'object' ||
+        Array.isArray(choice)
+      )
+        throw new ModelError('invalid_response')
+      if (choice.finish_reason != null)
+        diagnostics.finishReason = finishReason(choice.finish_reason)
+      const delta = choice.delta
+      const text = delta?.content ?? ''
+      const parts = delta?.tool_calls ?? []
+      if (typeof text !== 'string' || text.includes('\0') || !Array.isArray(parts))
+        throw new ModelError('invalid_response')
+      diagnostics.contentChars += text.length
+      for (const part of parts) {
+        const name = part?.function?.name ?? ''
+        const fragment = part?.function?.arguments ?? ''
+        if (
+          !request.tool ||
+          part?.index !== 0 ||
+          typeof name !== 'string' ||
+          typeof fragment !== 'string'
+        )
+          throw new ModelError('invalid_response')
+        tool += name
+        args += fragment
+      }
+      if (diagnostics.contentChars + args.length > contentLimit)
+        throw new ModelError('content_limit')
+      if (text) {
+        content += text
+        request.onText?.(text)
+      }
+    }
+    if (diagnostics.done) break
+  }
+  const finish = diagnostics.finishReason
+  if (!sawSse && diagnostics.streamChars && !/^(?:data:|:)/.test(buffer))
+    throw new ModelError('invalid_response')
+  if (finish === 'length') throw new ModelError('output_limit')
+  if (finish === 'insufficient_system_resource') throw new ModelError('provider_error')
+  if (!diagnostics.done) throw new ModelError('interrupted')
+  if (tool || args) {
+    if (tool !== request.tool?.name || finish !== 'tool_calls')
+      throw new ModelError('invalid_response')
+    return { content, proposal: JSON.parse(args) }
+  }
+  if (!content.trim() || finish !== 'stop') throw new ModelError('invalid_response')
+  return { content, proposal: undefined }
+}
+
 // Fixed destinations only. Never attach cloud credentials to the loopback gateway.
 export async function requestModel(gateway: Gateway, request: ModelRequest) {
   const start = performance.now()
-  const call: Call = {
+  const diagnostics: AiDiagnostics = { contentChars: 0, streamChars: 0, done: false }
+  const call: AiCall = {
     id: randomUUID(),
     model: gateway.model,
     promptVersion: request.promptVersion,
     attempt: request.attempt,
     status: 'failed',
     elapsedMs: 0,
+    diagnostics,
   }
   const preflight = request.promptVersion === 'preflight-v1'
   const composing = request.promptVersion === 'copilot-v3' || preflight
   const reviewing = request.promptVersion === 'review-v2'
   const timeout = AbortSignal.timeout(composing || reviewing ? 45000 : 15000)
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout
-  let content = '',
-    args = '',
-    tool = '',
-    complete = false,
-    finish = '',
-    size = 0
+  const streamLimit = composing ? 4 * 1024 * 1024 : reviewing ? 1024 * 1024 : 262144
   try {
+    signal.throwIfAborted()
     const cloud = gateway.provider === 'deepseek'
     const url = cloud
       ? 'https://api.deepseek.com/chat/completions'
@@ -116,7 +249,7 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     }
     if (cloud) {
       const key = process.env.DEEPSEEK_API_KEY?.trim()
-      if (!key) throw Error()
+      if (!key) throw new ModelError('authentication')
       headers.Authorization = 'Bearer ' + key
     }
     const response = await fetch(url, {
@@ -140,62 +273,31 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
         ...(request.json ? { response_format: { type: 'json_object' } } : {}),
       }),
     })
-    if (!response.ok || !response.body) throw Error()
-    let buffer = ''
-    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-      signal.throwIfAborted()
-      size += chunk.length
-      // Structured preflight cases may span thousands of token-sized SSE frames.
-      if (size > (preflight ? 2 * 1024 * 1024 : 262144)) throw Error()
-      buffer += chunk
-      const lines = buffer.split('\n')
-      buffer = lines.pop()!
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue
-        const data = line.slice(5).trim()
-        if (data === '[DONE]') {
-          complete = true
-          break
-        }
-        const frame = JSON.parse(data)
-        if (frame.error) throw Error()
-        if (typeof frame.id === 'string' && /^[\w.:-]{1,128}$/.test(frame.id))
-          call.providerId = frame.id
-        if (frame.usage) {
-          call.inputTokens = tokens(frame.usage.prompt_tokens)
-          call.outputTokens = tokens(frame.usage.completion_tokens)
-        }
-        const choice = frame.choices?.[0]
-        if (!choice) continue
-        if (choice.finish_reason) finish = choice.finish_reason
-        const delta = choice.delta
-        if (delta?.content) {
-          if (typeof delta.content !== 'string' || delta.content.includes('\0')) throw Error()
-          content += delta.content
-          request.onText?.(delta.content)
-        }
-        for (const part of delta?.tool_calls ?? []) {
-          if (!request.tool || part.index !== 0) throw Error()
-          tool += part.function?.name ?? ''
-          args += part.function?.arguments ?? ''
-        }
-      }
-      if (complete) break
+    diagnostics.httpStatus = response.status
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      throw new ModelError(httpFailure(response.status))
     }
-    if (
-      !complete ||
-      (!content.trim() && !tool) ||
-      (tool
-        ? tool !== request.tool?.name || finish !== 'tool_calls'
-        : finish !== 'stop' || args)
+    if (!response.body) throw new ModelError('invalid_response')
+    const result = await readStream(
+      response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })),
+      request,
+      call,
+      diagnostics,
+      signal,
+      streamLimit,
     )
-      throw Error()
-    const proposal = tool ? JSON.parse(args) : undefined
     call.status = 'completed'
-    return { content, proposal, call }
-  } catch {
-    call.status = request.signal?.aborted ? 'cancelled' : timeout.aborted ? 'timeout' : 'failed'
-    throw Error('模型响应不可用或不完整')
+    return { ...result, call }
+  } catch (error) {
+    const code = request.signal?.aborted
+      ? 'cancelled'
+      : timeout.aborted
+        ? 'timeout'
+        : failureCode(error)
+    diagnostics.errorCode = code
+    call.status = code === 'cancelled' || code === 'timeout' ? code : 'failed'
+    throw new ModelError(code)
   } finally {
     call.elapsedMs = Math.round(performance.now() - start)
     await request.log(call)

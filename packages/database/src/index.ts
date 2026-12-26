@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { CallDiagnostics1797292815000 } from './migrations/1797292815000-call-diagnostics'
 import { RetireScenes1797292814000 } from './migrations/1797292814000-retire-scenes'
 import { Scenes1797292813000 } from './migrations/1797292813000-scenes'
 import { Retrieval1797292812000 } from './migrations/1797292812000-retrieval'
@@ -46,6 +47,7 @@ export function createDatabase(config: Config) {
       Retrieval1797292812000,
       Scenes1797292813000,
       RetireScenes1797292814000,
+      CallDiagnostics1797292815000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

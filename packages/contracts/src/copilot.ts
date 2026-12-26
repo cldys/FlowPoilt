@@ -15,6 +15,32 @@ export const aiInput = z.strictObject({
   source: z.enum(['demo', 'model', 'knowledge', 'cases', 'preflight']),
 })
 export type AiInput = z.infer<typeof aiInput>
+export type AiErrorCode =
+  | 'stream_limit'
+  | 'content_limit'
+  | 'output_limit'
+  | 'interrupted'
+  | 'authentication'
+  | 'insufficient_balance'
+  | 'rate_limit'
+  | 'timeout'
+  | 'invalid_response'
+  | 'provider_error'
+  | 'cancelled'
+export type AiDiagnostics = {
+  httpStatus?: number
+  errorCode?: AiErrorCode
+  contentChars: number
+  streamChars: number
+  finishReason?:
+    | 'stop'
+    | 'tool_calls'
+    | 'length'
+    | 'content_filter'
+    | 'insufficient_system_resource'
+    | 'other'
+  done: boolean
+}
 export type AiCall = {
   id: string
   attempt: number
@@ -25,6 +51,7 @@ export type AiCall = {
   inputTokens?: number
   outputTokens?: number
   elapsedMs: number
+  diagnostics?: AiDiagnostics | null
 }
 export type AiEvent =
   | { type: 'tool' | 'text'; text: string }
