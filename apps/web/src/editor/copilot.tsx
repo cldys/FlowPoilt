@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Sparkles, X, ArrowUp, Square, Check, LoaderCircle } from 'lucide-react'
+import { Sparkles, X, ArrowUp, Square, Check, LoaderCircle, RotateCw } from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
 import { Knowledge, Reference } from './knowledge'
 import { fitOptions } from './canvas'
@@ -17,10 +17,9 @@ import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
 import { messages, type Session } from './ai-stream'
-type Turn = {
-  instruction: string
-  source: AiInput['source']
+type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
   answer: string
+  error?: string
   steps: string[]
   call?: AiCall
   messageId?: string
@@ -62,7 +61,9 @@ function Progress({ turn }: { turn: Turn }) {
     state === 'stopped'
       ? '已停止'
       : state === 'error'
-        ? '未完成'
+        ? turn.answer
+          ? '回复未完成'
+          : '未完成'
         : turn.patch
           ? '已生成提案'
           : '已完成'
@@ -82,6 +83,32 @@ function Progress({ turn }: { turn: Turn }) {
           <li key={i}>{step}</li>
         ))}
       </ol>
+    </details>
+  )
+}
+
+function CallDetails({ call }: { call: AiCall }) {
+  const info = call.diagnostics
+  return (
+    <details>
+      <summary>调用明细 · {call.elapsedMs} ms</summary>
+      {call.model} · {call.promptVersion} · 第 {call.attempt} 次<br />
+      请求 {call.id}
+      <br />
+      供应方 {call.providerId ?? '未知'}
+      <br />
+      输入 {call.inputTokens ?? '未知'} · 输出 {call.outputTokens ?? '未知'}
+      {info && (
+        <>
+          <br />
+          HTTP {info.httpStatus ?? '未知'}
+          {info.errorCode && ' · 错误码 ' + info.errorCode}
+          <br />
+          正文 {info.contentChars} · 数据流 {info.streamChars} 字符
+          <br />
+          结束原因 {info.finishReason ?? '未知'} · {info.done ? '已收到' : '未收到'} [DONE]
+        </>
+      )}
     </details>
   )
 }
@@ -157,24 +184,26 @@ export function Copilot({
     active.current = null
     update((t) => ({ ...t, state: 'stopped', answer: '已停止，未修改画布。' }))
   }
-  async function send() {
-    if (!session || !input.trim() || active.current) return
+  async function send(retry?: Turn) {
+    const question = retry
+      ? { instruction: retry.instruction, source: retry.source, review: retry.review }
+      : { instruction: input.trim(), source, review }
+    if (!session || !question.instruction || active.current) return
     const controller = new AbortController()
     active.current = controller
     const { doc, saved } = store.getState()
-    const instruction = input.trim()
-    setReview(undefined)
-    setInput('')
-    setTurns((list) => [
-      ...list,
-      { instruction, source, answer: '', steps: [], state: 'active' },
-    ])
+    if (!retry) {
+      setReview(undefined)
+      setInput('')
+    }
+    setTurns((list) => [...list, { ...question, answer: '', steps: [], state: 'active' }])
     try {
       await messages(
         session.id,
-        { instruction, document: doc, revision: saved.revision, source, review },
+        { ...question, document: doc, revision: saved.revision },
         controller.signal,
         (event) => {
+          if (active.current !== controller || controller.signal.aborted) return
           update((t) => {
             switch (event.type) {
               case 'tool':
@@ -186,7 +215,7 @@ export function Copilot({
                   steps: t.answer ? t.steps : [...t.steps, '接收回复'],
                 }
               case 'error':
-                return { ...t, state: 'error', answer: event.text, call: event.call }
+                return { ...t, state: 'error', error: event.text, call: event.call }
               case 'done':
                 return {
                   ...t,
@@ -202,14 +231,18 @@ export function Copilot({
         },
       )
     } catch (e) {
-      if (!controller.signal.aborted)
+      if (active.current === controller && !controller.signal.aborted)
         update((t) => ({
           ...t,
           state: 'error',
-          answer:
-            e instanceof ApiError && e.status === 409
-              ? '草稿修订已过期，请重新打开并核对。'
-              : '回复中断或画布配置无效，请校验后重试。',
+          error:
+            e instanceof ApiError
+              ? e.status === 409
+                ? '草稿或报告已变化，请重新打开并核对。'
+                : e.status === 400
+                  ? '请检查指令与画布配置。'
+                  : e.message
+              : '接收回复时连接中断，请重新生成。画布未修改。',
         }))
     } finally {
       if (active.current === controller) active.current = null
@@ -316,7 +349,22 @@ export function Copilot({
           <article key={i}>
             <p className="aiQuestion">{t.instruction}</p>
             {t.state !== 'active' && <Progress turn={t} />}
-            {t.answer && <p className={t.state === 'error' ? 'aiWarning' : ''}>{t.answer}</p>}
+            {t.state === 'error' && (
+              <div className="aiFailure">
+                <p className="aiWarning" role="alert">
+                  {t.error}
+                </p>
+                <button type="button" disabled={busy} onClick={() => void send(t)}>
+                  <RotateCw size={14} aria-hidden />
+                  重新生成
+                </button>
+                <small>
+                  {t.review ? '按原预审目标' : '按当前画布'}
+                  {t.source === 'model' && ' · ' + session?.modelLabel}
+                </small>
+              </div>
+            )}
+            {t.answer && <p>{t.answer}</p>}
             {t.state === 'active' && <Progress turn={t} />}
             {t.sample && (
               <button
@@ -332,17 +380,7 @@ export function Copilot({
             {t.patch && t.messageId && (
               <Preview patch={t.patch} id={t.messageId} store={store} close={close} />
             )}
-            {t.call && (
-              <details>
-                <summary>调用明细 · {t.call.elapsedMs} ms</summary>
-                {t.call.model} · {t.call.promptVersion} · 第 {t.call.attempt} 次<br />
-                请求 {t.call.id}
-                <br />
-                供应方 {t.call.providerId ?? '未知'}
-                <br />
-                输入 {t.call.inputTokens ?? '未知'} · 输出 {t.call.outputTokens ?? '未知'}
-              </details>
-            )}
+            {t.call && <CallDetails call={t.call} />}
           </article>
         ))}
       </div>

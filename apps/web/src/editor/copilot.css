@@ -206,6 +206,38 @@
 .aiWarning {
   color: #ae4914;
 }
+.aiFailure {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid #df985e;
+  background: #fff8f1;
+  border-radius: 3px 8px 8px 3px;
+}
+.aiFailure .aiWarning {
+  flex-basis: 100%;
+  margin: 0;
+  color: #903f12;
+}
+.aiFailure button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 550;
+  background: white;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  color: var(--accent);
+}
+.aiFailure small {
+  flex: 1 1 110px;
+  color: var(--muted);
+}
 .copilot form {
   padding-top: 10px;
   border-top: 1px solid var(--stroke);
