@@ -14,9 +14,11 @@ import {
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
 import './copilot.css'
+import { CopilotAnswer } from './copilot-answer'
+import { useCopilotScroll } from './copilot-scroll'
 import { useCopilotWidth } from './copilot-width'
 import { messages, type Session } from './ai-stream'
-type Turn = Pick<AiInput, 'instruction' | 'review'> & {
+export type Turn = Pick<AiInput, 'instruction' | 'review'> & {
   answer: string
   error?: string
   steps: string[]
@@ -38,12 +40,13 @@ function Progress({ turn }: { turn: Turn }) {
     const current = steps.at(-1) ?? '正在发送请求'
     return (
       <div role="status" className="aiProgress">
-        {steps.slice(0, -1).map((step, i) => (
-          <span key={i}>
-            <Check size={14} aria-hidden />
-            {step}
-          </span>
-        ))}
+        {!turn.answer &&
+          steps.slice(0, -1).map((step, i) => (
+            <span key={i}>
+              <Check size={14} aria-hidden />
+              {step}
+            </span>
+          ))}
         <strong aria-current="step">
           <LoaderCircle size={15} aria-hidden />
           {current}
@@ -140,8 +143,8 @@ export function Copilot({
   }, [reviewTarget])
   const [turns, setTurns] = useState<Turn[]>([])
   const active = useRef<AbortController | null>(null)
-  const log = useRef<HTMLDivElement>(null)
   const busy = turns.at(-1)?.state === 'active'
+  const { logProps, jump } = useCopilotScroll(open, turns)
   useEffect(() => {
     if (!open || session) return
     let live = true
@@ -161,18 +164,6 @@ export function Copilot({
     }
   }, [open, session, store])
   useEffect(() => () => active.current?.abort(), [])
-  useEffect(() => {
-    const panel = log.current
-    if (!open || !panel) return
-    // Follow the active step, then start at the result so long reviews don't hide their findings.
-    const result = panel.querySelector('article:last-child .aiTrace')
-    if (result) {
-      panel.scrollTop +=
-        result.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8
-    } else {
-      panel.scrollTop = panel.scrollHeight
-    }
-  }, [turns, open])
   function update(fn: (turn: Turn) => Turn) {
     setTurns((list) => [...list.slice(0, -1), fn(list.at(-1)!)])
   }
@@ -195,6 +186,21 @@ export function Copilot({
       setInput('')
     }
     setTurns((list) => [...list, { ...question, answer: '', steps: [], state: 'active' }])
+    // Parse at most once per paint during bursts. Flush before any change of state.
+    let pending = ''
+    let frame: number | undefined
+    function flushText() {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      frame = undefined
+      if (!pending || controller.signal.aborted) return
+      const text = pending
+      pending = ''
+      update((t) => ({
+        ...t,
+        answer: t.answer + text,
+        steps: t.answer ? t.steps : [...t.steps, '接收回复'],
+      }))
+    }
     try {
       await messages(
         session.id,
@@ -202,39 +208,42 @@ export function Copilot({
         controller.signal,
         (event) => {
           if (active.current !== controller || controller.signal.aborted) return
-          const patch =
-            event.type === 'done' && event.patch && event.messageId
-              ? { ...event.patch, sourceDoc: doc }
-              : undefined
-          if (patch) showPreview({ patch })
-          update((t) => {
-            switch (event.type) {
-              case 'tool':
-                return { ...t, steps: [...t.steps, event.text] }
-              case 'discardText':
-                return { ...t, answer: '' }
-              case 'text':
-                return {
-                  ...t,
-                  answer: t.answer + event.text,
-                  steps: t.answer ? t.steps : [...t.steps, '接收回复'],
-                }
-              case 'error':
-                return { ...t, state: 'error', error: event.text, call: event.call }
-              case 'done':
-                return {
-                  ...t,
-                  state: 'done',
-                  call: event.call,
-                  patch,
-                  citations: event.citations,
-                  messageId: event.messageId,
-                }
+          if (event.type === 'text') {
+            pending += event.text
+            frame ??= requestAnimationFrame(flushText)
+            return
+          }
+          flushText()
+          switch (event.type) {
+            case 'tool':
+              return update((t) => ({ ...t, steps: [...t.steps, event.text] }))
+            case 'discardText':
+              return update((t) => ({ ...t, answer: '' }))
+            case 'error':
+              return update((t) => ({
+                ...t,
+                state: 'error',
+                error: event.text,
+                call: event.call,
+              }))
+            case 'done': {
+              const patch =
+                event.patch && event.messageId ? { ...event.patch, sourceDoc: doc } : undefined
+              if (patch) showPreview({ patch })
+              return update((t) => ({
+                ...t,
+                state: 'done',
+                call: event.call,
+                patch,
+                citations: event.citations,
+                messageId: event.messageId,
+              }))
             }
-          })
+          }
         },
       )
     } catch (e) {
+      flushText()
       if (active.current === controller && !controller.signal.aborted)
         update((t) => ({
           ...t,
@@ -273,7 +282,7 @@ export function Copilot({
           <X size={16} />
         </button>
       </div>
-      <div className="aiLog" ref={log} role="log">
+      <div className="aiLog" {...logProps} role="log">
         <h3>一起检查营销流程</h3>
         <p>
           {error ||
@@ -318,7 +327,7 @@ export function Copilot({
         {turns.map((t, i) => (
           <article key={i}>
             <p className="aiQuestion">{t.instruction}</p>
-            {t.state !== 'active' && <Progress turn={t} />}
+            <Progress turn={t} />
             {t.state === 'error' && (
               <div className="aiFailure">
                 <p className="aiWarning" role="alert">
@@ -333,8 +342,15 @@ export function Copilot({
                 </small>
               </div>
             )}
-            {t.answer && <p>{t.answer}</p>}
-            {t.state === 'active' && <Progress turn={t} />}
+            {t.answer && (
+              <CopilotAnswer
+                text={t.answer}
+                state={t.state}
+                literal={
+                  !!t.review || t.citations !== undefined || t.steps.includes('检索可见知识')
+                }
+              />
+            )}
             {t.citations?.map((item) => (
               <Reference item={item} key={item.id + '-' + item.ordinal} />
             ))}
@@ -351,6 +367,7 @@ export function Copilot({
           </article>
         ))}
       </div>
+      {jump}
       <form
         onSubmit={(e) => {
           e.preventDefault()

@@ -118,9 +118,11 @@ test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', asyn
   const saved = await api('workflows', { title: '知识验证', brief: '' }, 'admin')
   const page = await browser(saved.id, 'admin', '')
   await page.getByRole('button', { name: '知识库', exact: true }).click()
-  await page
-    .getByLabel('导入文本文件')
-    .setInputFiles({ name: 'K1.txt', mimeType: 'text/plain', buffer: Buffer.from(k1.body) })
+  await page.getByLabel('导入文本文件').setInputFiles({
+    name: 'K1.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(k1.body.replace('100 元', '**100 元**')),
+  })
   await page.getByLabel('文档名称').waitFor()
   await page.getByLabel('可见范围').selectOption('public')
   await page.getByRole('button', { name: '上传并索引' }).click()
@@ -131,12 +133,14 @@ test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', asyn
   await page.getByRole('button', { name: 'Copilot', exact: true }).click()
   await send(page, '赠券金额是多少')
   await page.getByText(/出处 · K1/).click()
+  assert.match(await page.getByRole('log').locator('.aiAnswer').innerText(), /\*\*100 元\*\*/)
   await page.locator('mark').waitFor()
   assert.match(await page.locator('mark').innerText(), /20 元券/)
   await send(page, '生日奖励是什么')
   await page.getByText(/未找到依据/).waitFor()
   await page.getByRole('log').getByText('知识库检索', { exact: true }).nth(1).waitFor()
-  assert.equal(await page.locator('.aiLog article').last().getByRole('button').count(), 0)
+  const last = page.locator('.aiLog article').last()
+  assert.deepEqual(await last.getByRole('button').allTextContents(), ['复制回答'])
 })
 
 test('模型先给出未经查证的金额再检索时，撤回正文，只展示可见原句', async (t) => {

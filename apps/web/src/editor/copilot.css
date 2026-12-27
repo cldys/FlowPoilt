@@ -83,6 +83,31 @@
   overflow-wrap: anywhere;
   line-height: 1.65;
   min-height: 0;
+  overscroll-behavior: contain;
+}
+.aiScrollActions {
+  position: relative;
+  flex: none;
+  height: 0;
+}
+.aiScrollActions button {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--stroke);
+  border-radius: 50%;
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 2px 8px #2328451c;
+}
+.aiScrollActions button:hover {
+  background: #f5f4ff;
+  color: var(--accent);
 }
 .aiLog blockquote {
   margin: 6px 0;
@@ -109,6 +134,14 @@
 .aiLog summary {
   cursor: pointer;
 }
+.aiLog article > details {
+  margin-top: 4px;
+  line-height: inherit;
+}
+.aiLog article > .aiTrace {
+  display: block;
+  margin-top: 0;
+}
 .aiTrace span + span::before {
   content: ' · ';
 }
@@ -118,7 +151,7 @@
 }
 .aiProgress {
   font-size: 12px;
-  margin: 8px 0;
+  margin: 0;
   display: grid;
   gap: 3px;
   color: var(--muted);

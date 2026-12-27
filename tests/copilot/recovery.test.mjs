@@ -91,14 +91,15 @@ test('浏览器只收到部分事件后连接结束，保留片段，重试可�
     (route) =>
       route.fulfill({
         contentType: 'text/event-stream',
-        body: 'data: {"type":"text","text":"浏览器已收到的开头"}\n\n',
+        body: 'data: {"type":"text","text":"**浏览器已收到的开头"}\n\n',
       }),
     { times: 1 },
   )
   await send(page, '解释当前流程')
   const log = page.getByRole('log')
   await log.locator('.aiWarning').waitFor()
-  assert.match(await log.innerText(), /浏览器已收到的开头/)
+  assert.equal(await log.locator('strong').innerText(), '浏览器已收到的开头')
+  assert.equal(await log.locator('.aiCursor').count(), 0)
   assert.match(await log.innerText(), /回复未完成/)
   assert.equal(await log.getByText(/调用明细/).count(), 0)
   await button(log, '重新生成').click()

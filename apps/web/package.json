@@ -17,10 +17,14 @@
     "lucide-react": "^0.550.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.9.0",
+    "remark-gfm": "^4.0.1",
+    "remend": "^1.5.3",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/hast": "^3.0.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
