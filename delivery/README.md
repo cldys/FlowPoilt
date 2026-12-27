@@ -34,7 +34,9 @@ pnpm dev
 
 Vite 将 `/api` 转发到本机 4187 端口。若[健康检查](http://127.0.0.1:5187/api/health)返回 503，检查 PostgreSQL（15437）、Redis（16387）和 Worker 心跳。网页支持热更新，修改服务端或共享包后另开终端运行 `pnpm build`。按 Ctrl+C 停止开发进程，运行 `pnpm infra:stop` 停止数据库和 Redis 并保留卷。
 
-**可选模型**　默认配置可离线运行。如需启用 DeepSeek 和百炼，将 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY` 放在根目录 `.env`，在开发库迁移后用 `pnpm dev:models` 启动。先检查待执行任务。模型请求、知识库索引与检索可能外发数据并计费，只使用获准的合成数据。
+**开发模型配置**　根目录 `.env` 有 `DEEPSEEK_API_KEY` 时，`pnpm dev` 会为 API 和 Worker 启用 DeepSeek。启动前先检查待执行任务，模型请求可能外发数据并计费，只使用获准的合成数据。显式设置的 `FLOWPILOT_AI_PROVIDER` 优先。可用 `FLOWPILOT_AI_PROVIDER=off pnpm dev` 关闭模型。没有配置模型也能启动工作台。
+
+知识库默认在本地检索。要同时启用 DeepSeek 和百炼云端检索，请在根目录 `.env` 配好上述密钥和 `DASHSCOPE_API_KEY`，用 `pnpm dev:models` 启动。云端索引和检索也可能外发数据并计费。
 
 ## 升级与恢复
 

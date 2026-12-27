@@ -30,3 +30,27 @@ test('配置错误不回显密钥值', () => {
 test('健康响应缺少依赖信息时拒绝解析', () => {
   assert.equal(contracts.healthSchema.safeParse({ ready: true }).success, false)
 })
+
+test('开发启动按密钥启用对话模型，尊重显式配置，云端检索独立', async (t) => {
+  const { modelGateway, retrievalProvider } = await import('../packages/database/dist/index.js')
+  const prior = process.env
+  t.after(() => {
+    process.env = prior
+  })
+  process.env = {}
+  process.env.DEEPSEEK_API_KEY = 'synthetic'
+  assert.equal(modelGateway(), undefined)
+  process.env.npm_lifecycle_event = 'dev'
+  assert.deepEqual(modelGateway(), { provider: 'deepseek', model: 'deepseek-flash' })
+  assert.equal(retrievalProvider(), undefined)
+  process.env.FLOWPILOT_AI_PROVIDER = 'off'
+  assert.equal(modelGateway(), undefined)
+  process.env.FLOWPILOT_AI_PROVIDER = 'local'
+  process.env.FLOWPILOT_MODEL_PORT = '1234'
+  process.env.FLOWPILOT_MODEL_NAME = 'test-model'
+  assert.deepEqual(modelGateway(), { port: 1234, model: 'test-model' })
+  delete process.env.FLOWPILOT_AI_PROVIDER
+  delete process.env.FLOWPILOT_MODEL_PORT
+  process.env.DEEPSEEK_API_KEY = ' '
+  assert.equal(modelGateway(), undefined)
+})

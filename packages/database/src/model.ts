@@ -16,6 +16,9 @@ export function modelGateway(): Gateway | undefined {
     case 'off':
       return
     case undefined:
+      if (process.env.npm_lifecycle_event === 'dev' && process.env.DEEPSEEK_API_KEY?.trim())
+        return deepSeekGateway()
+      return localGateway()
     case 'local':
       return localGateway()
     default:
