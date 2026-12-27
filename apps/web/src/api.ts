@@ -26,7 +26,8 @@ export async function api(
   method = body ? 'POST' : 'GET',
   signal?: AbortSignal,
 ) {
-  const timeout = AbortSignal.timeout(8000)
+  // A knowledge query may wait for both embedding and reranking (15s each).
+  const timeout = AbortSignal.timeout(path === '/knowledge/ask' ? 35000 : 8000)
   const result = await fetch('/api' + path, {
     method,
     headers: { 'X-FlowPilot': 'web', 'Content-Type': 'application/json' },

@@ -118,6 +118,7 @@ test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', asyn
   const saved = await api('workflows', { title: '知识验证', brief: '' }, 'admin')
   const page = await browser(saved.id, 'admin', '')
   await page.getByRole('button', { name: '知识库', exact: true }).click()
+  await page.getByRole('tab', { name: '文档管理' }).click()
   await page.getByLabel('导入文本文件').setInputFiles({
     name: 'K1.txt',
     mimeType: 'text/plain',

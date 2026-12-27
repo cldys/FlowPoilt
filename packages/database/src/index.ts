@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { KnowledgeTurns1797292816000 } from './migrations/1797292816000-knowledge-turns'
 import { CallDiagnostics1797292815000 } from './migrations/1797292815000-call-diagnostics'
 import { RetireScenes1797292814000 } from './migrations/1797292814000-retire-scenes'
 import { Scenes1797292813000 } from './migrations/1797292813000-scenes'
@@ -48,6 +49,7 @@ export function createDatabase(config: Config) {
       Scenes1797292813000,
       RetireScenes1797292814000,
       CallDiagnostics1797292815000,
+      KnowledgeTurns1797292816000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

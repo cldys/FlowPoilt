@@ -169,6 +169,7 @@ test('知识库默认使用百炼，可选本机索引，引用重排原句并�
   const flow = await api('workflows', { title: '引用验证', brief: '' }, 'admin')
   const p = await browser(flow.id, 'admin', '')
   await p.getByRole('button', { name: '知识库', exact: true }).click()
+  await p.getByRole('tab', { name: '文档管理' }).click()
   const mode = p.getByLabel('索引方式')
   assert.equal(await mode.inputValue(), 'cloud')
   await p.getByText(/文档片段将发给百炼/).waitFor()

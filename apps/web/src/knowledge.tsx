@@ -1,8 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { KnowledgeDoc, Profile } from '@flowpilot/contracts'
-import { BookOpen, FileText, FileUp, Library, RefreshCw, Upload } from 'lucide-react'
+import {
+  BookOpen,
+  FileText,
+  FileUp,
+  Library,
+  MessagesSquare,
+  RefreshCw,
+  Upload,
+} from 'lucide-react'
 import { api, ApiError } from './api'
+import { KnowledgeQA } from './knowledge-qa'
 import './knowledge.css'
 
 const statusLabels = {
@@ -13,6 +22,7 @@ const statusLabels = {
 
 export default function Knowledge({ who }: { who: Profile }) {
   const admin = who.permissions.includes('admin:manage')
+  const [tab, setTab] = useState('qa')
   const list = useQuery<{
     documents: KnowledgeDoc[]
     canUpload: boolean
@@ -31,71 +41,134 @@ export default function Knowledge({ who }: { who: Profile }) {
   const denied = list.error instanceof ApiError && list.error.status === 403
   return (
     <>
-      <div className="pageTitle">
-        <div>
-          <h1>知识库</h1>
-          <p>在 Copilot 中直接提问，助手会按需检索你有权查看的文档并引用原文。</p>
+      <div className="pageTitle knowledgeHeader">
+        <h1>知识库</h1>
+        <div role="tablist" aria-label="知识库">
+          {[
+            { id: 'qa', label: '知识问答', Icon: MessagesSquare },
+            { id: 'docs', label: '文档管理', Icon: Library },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              id={id + '-tab'}
+              role="tab"
+              aria-selected={tab === id}
+              aria-controls={id}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(e) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+                e.preventDefault()
+                const next =
+                  e.key === 'Home'
+                    ? 'qa'
+                    : e.key === 'End'
+                      ? 'docs'
+                      : tab === 'qa'
+                        ? 'docs'
+                        : 'qa'
+                setTab(next)
+                document.getElementById(next + '-tab')?.focus()
+              }}
+            >
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
         </div>
       </div>
-      <div className="knowledgePage">
-        <section aria-label="文档列表">
-          <div className="toolbar">
-            <h2 className="sectionTitle">
-              <Library size={18} />
-              文档列表
-              {list.isSuccess && <span>{list.data.documents.length}</span>}
-            </h2>
-            <button
-              className="refreshCampaigns"
-              aria-label="刷新文档"
-              title="刷新文档"
-              disabled={list.isFetching}
-              onClick={refresh}
-            >
-              <RefreshCw size={16} />
+      <div id="qa" role="tabpanel" aria-labelledby="qa-tab" hidden={tab !== 'qa'}>
+        {tab === 'qa' && list.isPending && (
+          <div className="list empty" role="status">
+            正在加载文档…
+          </div>
+        )}
+        {tab === 'qa' && list.isError && (
+          <div className="list empty">
+            <b role="alert">{denied ? list.error.message : '文档加载失败'}</b>
+            <button className="clearFilters" disabled={list.isFetching} onClick={refresh}>
+              重试
             </button>
           </div>
-          <div className="list">
-            {list.isPending ? (
-              <div className="empty" role="status">
-                正在加载文档…
-              </div>
-            ) : list.isError ? (
-              <div className="empty">
-                <b role="alert">{denied ? list.error.message : '文档加载失败'}</b>
-                <button className="clearFilters" onClick={refresh} disabled={list.isFetching}>
-                  重试
+        )}
+        {!denied && list.data && (
+          <KnowledgeQA
+            key={who.id + admin}
+            owner={who.id}
+            active={tab === 'qa' && list.isSuccess}
+            documents={list.data.documents}
+            cloudEnabled={list.data.cloudEnabled}
+            refresh={refresh}
+          />
+        )}
+      </div>
+      <div id="docs" role="tabpanel" aria-labelledby="docs-tab" hidden={tab !== 'docs'}>
+        <div className="knowledgePage">
+          {tab === 'docs' && (
+            <section aria-label="文档列表">
+              <div className="toolbar">
+                <h2 className="sectionTitle">
+                  <Library size={18} />
+                  文档列表
+                  {list.isSuccess && <span>{list.data.documents.length}</span>}
+                </h2>
+                <button
+                  className="refreshCampaigns"
+                  aria-label="刷新文档"
+                  title="刷新文档"
+                  disabled={list.isFetching}
+                  onClick={refresh}
+                >
+                  <RefreshCw size={16} />
                 </button>
               </div>
-            ) : !list.data.documents.length ? (
-              <div className="empty" role="status">
-                <BookOpen size={28} />
-                <b>暂无可见文档</b>
-                {admin && list.data.canUpload
-                  ? '上传第一份活动规则，索引完成后即可提问。'
-                  : '管理员公开的文档会显示在这里。'}
-              </div>
-            ) : (
-              list.data.documents.map((doc) => (
-                <article className="row" key={doc.id}>
-                  <span className="itemIcon">
-                    <FileText size={19} />
-                  </span>
-                  <div>
-                    <b>{doc.title}</b>
-                    <p data-status={doc.status}>
-                      {doc.visibility === 'public' ? '工作区公开' : '仅自己'} ·{' '}
-                      {statusLabels[doc.status]} · {doc.cloud ? '百炼' : '本地'}
-                    </p>
+              <div className="list">
+                {list.isPending ? (
+                  <div className="empty" role="status">
+                    正在加载文档…
                   </div>
-                </article>
-              ))
-            )}
-          </div>
-        </section>
-        {admin && !denied && list.data?.canUpload && (
-          <UploadDocument cloudEnabled={list.data.cloudEnabled} refresh={refresh} />
-        )}
+                ) : list.isError ? (
+                  <div className="empty">
+                    <b role="alert">{denied ? list.error.message : '文档加载失败'}</b>
+                    <button
+                      className="clearFilters"
+                      onClick={refresh}
+                      disabled={list.isFetching}
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : !list.data.documents.length ? (
+                  <div className="empty" role="status">
+                    <BookOpen size={28} />
+                    <b>暂无可见文档</b>
+                    {admin && list.data.canUpload
+                      ? '上传第一份活动规则，索引完成后即可提问。'
+                      : '管理员公开的文档会显示在这里。'}
+                  </div>
+                ) : (
+                  list.data.documents.map((doc) => (
+                    <article className="row" key={doc.id}>
+                      <span className="itemIcon">
+                        <FileText size={19} />
+                      </span>
+                      <div>
+                        <b>{doc.title}</b>
+                        <p data-status={doc.status}>
+                          {doc.visibility === 'public' ? '工作区公开' : '仅自己'} ·{' '}
+                          {statusLabels[doc.status]} · {doc.cloud ? '百炼' : '本地'}
+                        </p>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+            </section>
+          )}
+          {admin && !denied && list.data?.canUpload && (
+            <UploadDocument cloudEnabled={list.data.cloudEnabled} refresh={refresh} />
+          )}
+        </div>
       </div>
     </>
   )

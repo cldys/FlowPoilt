@@ -93,6 +93,24 @@ export const knowledgeUpload = z.strictObject({
   cloud: z.boolean().default(false),
 })
 export const knowledgeQuestion = z.strictObject({ question: plain(500) })
+export const knowledgeAsk = knowledgeQuestion
+  .extend({
+    requestId: z.uuid(),
+    sessionId: z.uuid().optional(),
+    previousId: z.uuid().optional(),
+    documentId: z.uuid().optional(),
+  })
+  .refine((q) => Boolean(q.sessionId) === Boolean(q.previousId))
+export type KnowledgeAsk = z.infer<typeof knowledgeAsk>
+export type KnowledgeSession = { id: string; title: string; updatedAt: string }
+export type KnowledgeTurn = {
+  id: string
+  question: string
+  documentId: string | null
+  citations: Citation[]
+  unavailable: boolean
+}
+export type KnowledgeConversation = { id: string; turns: KnowledgeTurn[] }
 export const searchKnowledgeArgs = z.strictObject({})
 export const searchKnowledgeTool = {
   name: 'search_knowledge',
