@@ -34,9 +34,9 @@ pnpm dev
 
 Vite 将 `/api` 转发到本机 4187 端口。若[健康检查](http://127.0.0.1:5187/api/health)返回 503，检查 PostgreSQL（15437）、Redis（16387）和 Worker 心跳。网页支持热更新，修改服务端或共享包后另开终端运行 `pnpm build`。按 Ctrl+C 停止开发进程，运行 `pnpm infra:stop` 停止数据库和 Redis 并保留卷。
 
-**开发模型配置**　根目录 `.env` 有 `DEEPSEEK_API_KEY` 时，`pnpm dev` 会为 API 和 Worker 启用 DeepSeek。启动前先检查待执行任务，模型请求可能外发数据并计费，只使用获准的合成数据。显式设置的 `FLOWPILOT_AI_PROVIDER` 优先。可用 `FLOWPILOT_AI_PROVIDER=off pnpm dev` 关闭模型。没有配置模型也能启动工作台。
+**开发模型配置**　在根目录 `.env` 配置 `DEEPSEEK_API_KEY` 和北京地域的 `DASHSCOPE_API_KEY`，运行 `pnpm dev` 即可为 API 和 Worker 同时启用 DeepSeek 对话与百炼检索。只配置一把密钥时仅自动启用对应服务，没有密钥也能启动工作台。显式设置的 `FLOWPILOT_AI_PROVIDER` 和 `FLOWPILOT_RETRIEVAL_PROVIDER` 优先。要关闭两项服务，可运行 `FLOWPILOT_AI_PROVIDER=off FLOWPILOT_RETRIEVAL_PROVIDER=off pnpm dev`。
 
-知识库默认在本地检索。要同时启用 DeepSeek 和百炼云端检索，请在根目录 `.env` 配好上述密钥和 `DASHSCOPE_API_KEY`，用 `pnpm dev:models` 启动。云端索引和检索也可能外发数据并计费。
+启动前请检查待执行任务和待索引文档。云端调用可能外发数据并计费，只使用获准的合成数据。启用百炼后，知识库上传表单默认使用百炼向量索引与重排，可改选「仅在本机索引」。已有本地文档不会自动上传。
 
 ## 升级与恢复
 

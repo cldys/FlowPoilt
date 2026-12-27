@@ -152,7 +152,10 @@ export function retrievalProvider() {
     case 'dashscope':
       return dashScope()
     case 'off':
+      return
     case undefined:
+      if (process.env.npm_lifecycle_event === 'dev' && process.env.DASHSCOPE_API_KEY?.trim())
+        return dashScope()
       return
     default:
       throw Error('未知的检索模型配置')

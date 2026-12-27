@@ -31,7 +31,7 @@ test('健康响应缺少依赖信息时拒绝解析', () => {
   assert.equal(contracts.healthSchema.safeParse({ ready: true }).success, false)
 })
 
-test('开发启动按密钥启用对话模型，尊重显式配置，云端检索独立', async (t) => {
+test('开发启动按密钥分别启用 DeepSeek 和百炼，尊重显式配置', async (t) => {
   const { modelGateway, retrievalProvider } = await import('../packages/database/dist/index.js')
   const prior = process.env
   t.after(() => {
@@ -39,12 +39,19 @@ test('开发启动按密钥启用对话模型，尊重显式配置，云端检�
   })
   process.env = {}
   process.env.DEEPSEEK_API_KEY = 'synthetic'
+  process.env.DASHSCOPE_API_KEY = 'synthetic-vector'
   assert.equal(modelGateway(), undefined)
+  assert.equal(retrievalProvider(), undefined)
   process.env.npm_lifecycle_event = 'dev'
   assert.deepEqual(modelGateway(), { provider: 'deepseek', model: 'deepseek-flash' })
+  assert.equal(typeof retrievalProvider()?.embed, 'function')
+  process.env.FLOWPILOT_RETRIEVAL_PROVIDER = 'off'
   assert.equal(retrievalProvider(), undefined)
+  assert.equal(modelGateway()?.provider, 'deepseek')
+  delete process.env.FLOWPILOT_RETRIEVAL_PROVIDER
   process.env.FLOWPILOT_AI_PROVIDER = 'off'
   assert.equal(modelGateway(), undefined)
+  assert.equal(typeof retrievalProvider()?.rank, 'function')
   process.env.FLOWPILOT_AI_PROVIDER = 'local'
   process.env.FLOWPILOT_MODEL_PORT = '1234'
   process.env.FLOWPILOT_MODEL_NAME = 'test-model'
@@ -53,4 +60,9 @@ test('开发启动按密钥启用对话模型，尊重显式配置，云端检�
   delete process.env.FLOWPILOT_MODEL_PORT
   process.env.DEEPSEEK_API_KEY = ' '
   assert.equal(modelGateway(), undefined)
+  assert.ok(retrievalProvider())
+  process.env.DASHSCOPE_API_KEY = ' '
+  assert.equal(retrievalProvider(), undefined)
+  process.env.FLOWPILOT_RETRIEVAL_PROVIDER = 'dashscope'
+  assert.throws(retrievalProvider, /百炼/)
 })

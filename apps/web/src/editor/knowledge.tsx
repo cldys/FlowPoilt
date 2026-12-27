@@ -39,7 +39,7 @@ export function Knowledge({ ask }: { ask: () => void }) {
     [body, setBody] = useState(''),
     [visibility, setVisibility] = useState('private')
   const [notice, setNotice] = useState('')
-  const [cloud, setCloud] = useState(false)
+  const [preferCloud, setPreferCloud] = useState(true)
   const list = useQuery<{
     documents: KnowledgeDoc[]
     canUpload: boolean
@@ -51,12 +51,12 @@ export function Knowledge({ ask }: { ask: () => void }) {
     refetchInterval: (q) =>
       q.state.data?.documents.some((d) => d.status === 'pending') ? 1500 : false,
   })
+  const cloud = !!list.data?.cloudEnabled && preferCloud
   const upload = useMutation({
     mutationFn: () => api('/knowledge', { title, body, visibility, cloud }),
     onSuccess: () => {
       setTitle('')
       setBody('')
-      setCloud(false)
       setNotice('已提交，索引完成后即可提问。')
       void list.refetch()
     },
@@ -123,7 +123,7 @@ export function Knowledge({ ask }: { ask: () => void }) {
               索引方式
               <select
                 value={cloud ? 'cloud' : 'local'}
-                onChange={(e) => setCloud(e.target.value === 'cloud')}
+                onChange={(e) => setPreferCloud(e.target.value === 'cloud')}
               >
                 <option value="local">仅在本机索引</option>
                 <option value="cloud">百炼向量检索与重排</option>
@@ -146,7 +146,7 @@ export function Knowledge({ ask }: { ask: () => void }) {
               <option value="public">工作区公开</option>
             </select>
             <button className="primary" disabled={upload.isPending || body.length > 50000}>
-              上传并索引
+              {cloud ? '上传并用百炼索引' : '上传并索引'}
             </button>
           </div>
         </form>
