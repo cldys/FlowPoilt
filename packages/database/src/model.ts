@@ -42,9 +42,10 @@ export type ModelRequest = {
   promptVersion: string
   attempt: number
   signal?: AbortSignal
-  tool?: { name: string; description: string; parameters: object }
+  tools?: { name: string; description: string; parameters: object }[]
   json?: boolean
   onText?: (delta: string) => void
+  onToolName?: (name: string) => void
   log: (call: AiCall) => Promise<void>
 }
 export function recordCall(
@@ -192,7 +193,7 @@ async function readStream(
         const name = part?.function?.name ?? ''
         const fragment = part?.function?.arguments ?? ''
         if (
-          !request.tool ||
+          !request.tools?.length ||
           part?.index !== 0 ||
           (part.function !== undefined && !isObject(part.function)) ||
           typeof name !== 'string' ||
@@ -201,6 +202,7 @@ async function readStream(
           throw new ModelError('invalid_response')
         tool += name
         args += fragment
+        if (name && request.tools.some((item) => item.name === tool)) request.onToolName?.(tool)
       }
       if (diagnostics.contentChars + args.length > contentLimit)
         throw new ModelError('content_limit')
@@ -218,12 +220,12 @@ async function readStream(
   if (finish === 'insufficient_system_resource') throw new ModelError('provider_error')
   if (!diagnostics.done) throw new ModelError('interrupted')
   if (tool || args) {
-    if (tool !== request.tool?.name || finish !== 'tool_calls')
+    if (!request.tools?.some((item) => item.name === tool) || finish !== 'tool_calls')
       throw new ModelError('invalid_response')
-    return { content, proposal: JSON.parse(args) }
+    return { content, toolCall: { name: tool, arguments: JSON.parse(args) as unknown } }
   }
   if (!content.trim() || finish !== 'stop') throw new ModelError('invalid_response')
-  return { content, proposal: undefined }
+  return { content, toolCall: undefined }
 }
 
 // Fixed destinations only. Never attach cloud credentials to the loopback gateway.
@@ -240,7 +242,7 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     diagnostics,
   }
   const preflight = request.promptVersion === 'preflight-v1'
-  const composing = request.promptVersion === 'copilot-v3' || preflight
+  const composing = request.promptVersion === 'copilot-v4' || preflight
   const reviewing = request.promptVersion === 'review-v2'
   const timeout = AbortSignal.timeout(composing || reviewing ? 45000 : 15000)
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout
@@ -272,12 +274,14 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
         ...(cloud
           ? {
               thinking: { type: 'disabled' },
-              max_tokens: composing ? 8192 : request.tool || reviewing ? 2048 : 512,
+              max_tokens: composing ? 8192 : request.tools?.length || reviewing ? 2048 : 512,
             }
           : {}),
         stream: true,
         stream_options: { include_usage: true },
-        ...(request.tool ? { tools: [{ type: 'function', function: request.tool }] } : {}),
+        ...(request.tools?.length
+          ? { tools: request.tools.map((tool) => ({ type: 'function', function: tool })) }
+          : {}),
         ...(request.json ? { response_format: { type: 'json_object' } } : {}),
       }),
     })

@@ -97,7 +97,7 @@ test(
     const initial = await ledger(db)
     assert.deepEqual(initial.demo_actions, [])
     assert.deepEqual(initial.ai_calls.map((call) => call.prompt_version).sort(), [
-      'copilot-v3',
+      'copilot-v4',
       'review-v1',
     ])
     await click(page, '提交审批')

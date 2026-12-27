@@ -91,6 +91,7 @@ test('真实模型 · 跨场景编排和预审不覆盖草稿', async (t) => {
       })
       const last = events.at(-1)
       const answer = events
+        .slice(events.findLastIndex((e) => e.type === 'discardText') + 1)
         .filter((e) => e.type === 'text' || e.type === 'error')
         .map((e) => e.text)
         .join('')
@@ -111,7 +112,7 @@ test('真实模型 · 跨场景编排和预审不覆盖草稿', async (t) => {
       )
       assert.deepEqual(await api('workflows/' + saved.id), saved)
       assert.equal(status, 'completed')
-      assert.equal(promptVersion, review ? 'review-v2' : 'copilot-v3')
+      assert.equal(promptVersion, review ? 'review-v2' : 'copilot-v4')
       assert.equal(last.type, 'done')
       check({ patch: last.patch, answer })
     })

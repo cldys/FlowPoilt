@@ -32,7 +32,6 @@ test('重新生成只重发一次原问题，读取最新画布并保留输入�
   await button(page, '保存').click()
   await page.getByText('修订 2 · 已保存').waitFor()
   await button(page, 'Copilot').click()
-  await page.getByLabel('回复来源').selectOption('knowledge')
   const input = page.getByLabel('给助手的指令')
   await input.fill('先留在输入框')
   assert.equal(sent.length, 1)
@@ -45,7 +44,10 @@ test('重新生成只重发一次原问题，读取最新画布并保留输入�
   await button(page, '确认应用').waitFor()
   assert.equal(sent.length, 2)
   assert.equal(calls, 2)
-  assert.equal(sent[1].source, 'model')
+  assert.deepEqual(
+    sent.map((request) => request.source),
+    ['model', 'model'],
+  )
   assert.equal(sent[1].instruction, instruction)
   assert.equal(sent[1].revision, 2)
   assert.equal(
@@ -83,5 +85,8 @@ test('重新生成报告预审时保留原文和对应的仿真报告', async (t
   assert.equal(sent.length, 2)
   assert.equal(sent[1].review.runId, run.id)
   assert.equal(sent[1].instruction, contracts.rewardBrief)
-  assert.equal(sent[1].source, 'model')
+  assert.deepEqual(
+    sent.map((request) => request.source),
+    ['model', 'model'],
+  )
 })

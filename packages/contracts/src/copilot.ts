@@ -12,7 +12,7 @@ export const aiInput = z.strictObject({
   revision: z.int().positive(),
   review: z.strictObject({ runId: z.uuid().optional() }).optional(),
   document: workflowDocument,
-  source: z.enum(['model', 'knowledge', 'preflight']),
+  source: z.enum(['model', 'preflight']),
 })
 export type AiInput = z.infer<typeof aiInput>
 export type AiErrorCode =
@@ -55,6 +55,7 @@ export type AiCall = {
 }
 export type AiEvent =
   | { type: 'tool' | 'text'; text: string }
+  | { type: 'discardText' }
   | { type: 'error'; text: string; call?: AiCall }
   | {
       type: 'done'
@@ -92,6 +93,12 @@ export const knowledgeUpload = z.strictObject({
   cloud: z.boolean().default(false),
 })
 export const knowledgeQuestion = z.strictObject({ question: plain(500) })
+export const searchKnowledgeArgs = z.strictObject({})
+export const searchKnowledgeTool = {
+  name: 'search_knowledge',
+  description: '用用户的原问题查证其有权读取的业务规则和文档，返回原文出处。无参数。',
+  parameters: z.toJSONSchema(searchKnowledgeArgs),
+}
 export type Citation = {
   id: string
   title: string

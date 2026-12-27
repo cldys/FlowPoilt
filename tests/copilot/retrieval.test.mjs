@@ -37,10 +37,15 @@ function simulated(t, options = {}) {
     assert.equal(init.redirect, 'error')
     if (url === 'https://api.deepseek.com/chat/completions') {
       assert.ok(init.headers.Authorization === 'Bearer synthetic-chat')
-      const delta = { content: JSON.stringify({ choice: options.choice ?? 1 }) }
+      const delta = body.tools
+        ? {
+            tool_calls: [{ index: 0, function: { name: 'search_knowledge', arguments: '{}' } }],
+          }
+        : { content: JSON.stringify({ choice: options.choice ?? 1 }) }
+      const finish_reason = body.tools ? 'tool_calls' : 'stop'
       return new Response(
         'data: ' +
-          JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] }) +
+          JSON.stringify({ choices: [{ delta, finish_reason }] }) +
           '\n\ndata: [DONE]\n\n',
       )
     }
@@ -109,15 +114,20 @@ test('本地历史不出站，百炼只重排有权读取的候选，异常索�
   const flow = await draft()
   const session = await api('ai/sessions', { workflowId: flow.id })
   const input = {
-    source: 'knowledge',
+    source: 'model',
     instruction: query.question,
     document: flow.document,
     revision: 1,
   }
   assert.equal((await ask(session, input)).at(-1).type, 'error')
   assert.ok(!JSON.stringify(cloud.sent.at(-1)).match(/本机保留|保密/))
+  options.duplicate = true
+  const failed = await ask(session, input)
+  assert.equal(failed.at(-1).type, 'error')
+  assert.match(failed.at(-1).text, /百炼检索/)
+  assert.ok(!failed.some((event) => event.type === 'text' || event.patch || event.citations))
   const n = cloud.sent.length
-  for (const source of ['demo', 'cases']) {
+  for (const source of ['demo', 'cases', 'knowledge']) {
     const rejected = await http('ai/sessions/' + session.id + '/messages', { ...input, source })
     assert.equal(rejected.status, 400)
   }
@@ -157,12 +167,7 @@ test('知识库默认使用百炼，可选本机索引，引用重排原句并�
   const cloud = simulated(t)
   const { api, db, browser } = await lab(t, cloud)
   const flow = await api('workflows', { title: '引用验证', brief: '' }, 'admin')
-  const p = await browser(flow.id, 'admin')
-  const source = p.getByLabel('回复来源')
-  await source
-    .locator('option', { hasText: 'DeepSeek · deepseek-flash' })
-    .waitFor({ state: 'attached' })
-  assert.equal(await source.inputValue(), 'model')
+  const p = await browser(flow.id, 'admin', '')
   await p.getByRole('button', { name: '知识库', exact: true }).click()
   const mode = p.getByLabel('索引方式')
   assert.equal(await mode.inputValue(), 'cloud')
@@ -182,12 +187,23 @@ test('知识库默认使用百炼，可选本机索引，引用重排原句并�
   await database.indexNextDocument(db, cloud.retrieval)
   await p.getByText(/可检索 · 本地/).waitFor()
   assert.equal(await mode.inputValue(), 'local')
-  await p.getByText('根据文档提问').click()
-  assert.equal(await source.inputValue(), 'knowledge')
+  await p.goto(new URL('#/workflows/' + flow.id, p.url()).href)
+  await p.getByRole('button', { name: 'Copilot', exact: true }).click()
+  await p
+    .getByRole('log')
+    .getByText(/云端问答会将问题与获准原句/)
+    .waitFor()
+  assert.equal(await p.getByLabel('回复来源').count(), 0)
+  assert.equal(await p.getByRole('button', { name: '知识库', exact: true }).count(), 0)
   await send(p, '赠券金额是多少')
   await p.getByText(/出处 · 会员活动 · 第 2 段 · 百炼重排/).click()
   assert.match(await p.locator('mark').innerText(), /20 元/)
   await p.getByText(/调用明细/).click()
   await p.getByText(/deepseek-flash · citation-v1/).waitFor()
   assert.ok(!JSON.stringify(cloud.sent).includes('本机保留'))
+  const calls = await api('ai/calls', undefined, 'admin')
+  assert.deepEqual(calls.map((c) => c.promptVersion).sort(), ['citation-v1', 'copilot-v4'])
+  assert.equal(calls[0].messageId, calls[1].messageId)
+  const query = cloud.sent.find((body) => body.input?.[0] === '赠券金额是多少')
+  assert.equal(query.model, 'text-embedding-v4')
 })

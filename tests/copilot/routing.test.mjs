@@ -11,6 +11,7 @@ test('拒绝已移除的来源及非模型预审，既不记录消息也不调�
   for (const body of [
     { source: 'demo' },
     { source: 'cases' },
+    { source: 'knowledge' },
     { source: 'demo', review: {} },
     { source: 'knowledge', review: {} },
     { source: 'preflight', review: {} },

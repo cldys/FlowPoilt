@@ -1,0 +1,105 @@
+.knowledgePage {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+}
+.knowledgePage section {
+  flex: 1;
+  min-width: 0;
+}
+.knowledgePage .row {
+  gap: 14px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.knowledgePage .itemIcon {
+  flex: none;
+  background: #eeecff;
+  color: var(--accent);
+}
+.knowledgePage .row p {
+  margin-top: 5px;
+  color: #59617b;
+  font-size: 13px;
+}
+.knowledgePage .row [data-status='failed'] {
+  color: #ac3042;
+}
+.knowledgeUpload {
+  width: clamp(390px, 41%, 440px);
+}
+.knowledgeUpload label {
+  margin: 0;
+}
+.knowledgeFile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 38px;
+}
+.knowledgeFile input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.knowledgeFile:focus-within {
+  outline: 3px solid #afa8fc;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.knowledgeUpload fieldset {
+  margin: 0;
+  padding: 22px;
+  display: grid;
+  gap: 18px;
+}
+.knowledgeUpload fieldset :is(input, textarea, select) {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: inherit;
+  background: white;
+  border: 1px solid #d9ddea;
+  border-radius: 10px;
+}
+.knowledgeUpload fieldset :is(input, textarea, select):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #5948ee12;
+}
+.knowledgeUpload textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+.knowledgeOptions {
+  display: flex;
+  gap: 14px;
+}
+.knowledgeOptions label {
+  flex: 1 0 auto;
+}
+.knowledgeUpload small {
+  color: #59617b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.knowledgeUpload [role='alert'],
+.knowledgeUpload [role='status'] {
+  margin: 0;
+  font-size: 13px;
+}
+.knowledgeUpload [role='status'] {
+  color: #086849;
+}
+.knowledgeUpload fieldset:enabled .primary:disabled {
+  cursor: not-allowed;
+}

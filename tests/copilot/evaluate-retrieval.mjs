@@ -94,7 +94,7 @@ test('A05 A06 · 百炼文档索引、问题向量、重排和 DeepSeek 引用',
     const session = await api('ai/sessions', { workflowId: flow.id })
     const question = async (instruction) => {
       const events = await ask(session, {
-        source: 'knowledge',
+        source: 'model',
         revision: 1,
         document: flow.document,
         instruction,
@@ -103,12 +103,13 @@ test('A05 A06 · 百炼文档索引、问题向量、重排和 DeepSeek 引用',
       return {
         citations: events.at(-1).citations,
         text: events
+          .slice(events.findLastIndex((e) => e.type === 'discardText') + 1)
           .filter((e) => e.type === 'text')
           .map((e) => e.text)
           .join(''),
       }
     }
-    const result = await question('赠券金额是多少')
+    const result = await question('会员满额礼赠券金额是多少')
     assert.equal(result.text, quote)
     assert.equal(result.citations[0].id, k1.id)
     assert.ok(Number.isFinite(result.citations[0].rerankScore))
@@ -119,7 +120,12 @@ test('A05 A06 · 百炼文档索引、问题向量、重排和 DeepSeek 引用',
       assert.match(answer.text, /未找到依据/)
     }
     assert.ok(!traffic.some((x) => x.stage === 'operator' && x.restricted))
-    assert.equal((await api('ai/calls')).length, 1)
+    assert.deepEqual((await api('ai/calls')).map((call) => call.promptVersion).sort(), [
+      'citation-v1',
+      'copilot-v4',
+      'copilot-v4',
+      'copilot-v4',
+    ])
     stage = 'admin'
     const [admin] = await api('knowledge/search', { question: '内部测试标记是什么' }, 'admin')
     assert.equal(admin.id, k2.id)

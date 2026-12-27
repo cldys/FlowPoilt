@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Sparkles, X, ArrowUp, Square, Check, LoaderCircle, RotateCw } from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
-import { Knowledge, Reference } from './knowledge'
+import { Reference } from './knowledge'
 import { fitOptions, type DraftProposal, type PreviewTarget } from './canvas'
 import { ProposalSummary } from './proposal'
 import {
@@ -16,7 +16,7 @@ import type { EditorStore } from './model'
 import './copilot.css'
 import { useCopilotWidth } from './copilot-width'
 import { messages, type Session } from './ai-stream'
-type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
+type Turn = Pick<AiInput, 'instruction' | 'review'> & {
   answer: string
   error?: string
   steps: string[]
@@ -27,9 +27,8 @@ type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
   state: 'active' | 'done' | 'error' | 'stopped'
 }
 
-// Selecting a model does not guarantee a call. A local check may have ended the turn.
-function originLabel({ citations, source, call, state }: Turn) {
-  if (citations || source === 'knowledge') return '知识库检索'
+function originLabel({ citations, call, state }: Turn) {
+  if (citations !== undefined) return '知识库检索'
   if (!call && state === 'done') return '未调用模型'
 }
 
@@ -129,15 +128,11 @@ export function Copilot({
 }) {
   const [session, setSession] = useState<Session>()
   const panel = useCopilotWidth(open)
-  const [library, setLibrary] = useState(false)
   const [error, setError] = useState('')
-  const [source, setSource] = useState<'model' | 'knowledge'>('model')
   const [input, setInput] = useState('')
   const [review, setReview] = useState<AiInput['review']>()
   function startReview(target: AiInput['review'], brief?: string) {
-    setLibrary(false)
     setReview(target)
-    setSource('model')
     setInput(brief ?? store.getState().saved.brief)
   }
   useEffect(() => {
@@ -168,7 +163,7 @@ export function Copilot({
   useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
     const panel = log.current
-    if (!open || library || !panel) return
+    if (!open || !panel) return
     // Follow the active step, then start at the result so long reviews don't hide their findings.
     const result = panel.querySelector('article:last-child .aiTrace')
     if (result) {
@@ -177,7 +172,7 @@ export function Copilot({
     } else {
       panel.scrollTop = panel.scrollHeight
     }
-  }, [turns, open, library])
+  }, [turns, open])
   function update(fn: (turn: Turn) => Turn) {
     setTurns((list) => [...list.slice(0, -1), fn(list.at(-1)!)])
   }
@@ -188,10 +183,9 @@ export function Copilot({
   }
   async function send(retry?: Turn) {
     const question = retry
-      ? { instruction: retry.instruction, source: retry.source, review: retry.review }
-      : { instruction: input.trim(), source, review }
-    if (!session || !question.instruction || active.current) return
-    if (question.source === 'model' && !session.available) return
+      ? { instruction: retry.instruction, review: retry.review }
+      : { instruction: input.trim(), review }
+    if (!session?.available || !question.instruction || active.current) return
     showPreview(undefined)
     const controller = new AbortController()
     active.current = controller
@@ -204,7 +198,7 @@ export function Copilot({
     try {
       await messages(
         session.id,
-        { ...question, document: doc, revision: saved.revision },
+        { ...question, source: 'model', document: doc, revision: saved.revision },
         controller.signal,
         (event) => {
           if (active.current !== controller || controller.signal.aborted) return
@@ -217,6 +211,8 @@ export function Copilot({
             switch (event.type) {
               case 'tool':
                 return { ...t, steps: [...t.steps, event.text] }
+              case 'discardText':
+                return { ...t, answer: '' }
               case 'text':
                 return {
                   ...t,
@@ -257,8 +253,6 @@ export function Copilot({
     }
   }
   const nodes = store.getState().doc.definition.nodes
-  const model = source === 'model'
-  const unavailable = model && session?.available === false
   return (
     <aside
       style={open ? { width: panel.width } : { display: 'none' }}
@@ -274,43 +268,28 @@ export function Copilot({
         <button disabled={busy} onClick={() => startReview({})}>
           规则预审
         </button>
-        <button disabled={busy} onClick={() => setLibrary(!library)}>
-          {library ? '返回对话' : '知识库'}
-        </button>
         {panel.toggle}
         <button aria-label="关闭助手" onClick={close}>
           <X size={16} />
         </button>
       </div>
-      {open && library && (
-        <Knowledge
-          ask={() => {
-            setLibrary(false)
-            setReview(undefined)
-            setSource('knowledge')
-          }}
-        />
-      )}
-      <div
-        className="aiLog"
-        style={library ? { display: 'none' } : undefined}
-        ref={log}
-        role="log"
-      >
+      <div className="aiLog" ref={log} role="log">
         <h3>一起检查营销流程</h3>
         <p>
           {error ||
             (!session
               ? '正在建立会话…'
-              : !model
-                ? '知识库问答仅引用你有权限查看的原文。'
-                : session.available
-                  ? '发送后，' + session.modelLabel + ' 将读取你的指令和当前流程。'
-                  : '')}{' '}
+              : session.available
+                ? '发送后，' +
+                  session.modelLabel +
+                  ' 将读取你的指令和当前流程，按需检索你有权查看的文档。'
+                : '')}{' '}
           助手无权审批、发布或发放权益。
-          {session?.cloudSearch && ' 云端问答会将问题与获准原句交给已启用的模型。'}
+          {session?.available &&
+            session.cloudSearch &&
+            ' 云端问答会将问题与获准原句交给已启用的模型。'}
         </p>
-        {!turns.length && !review && model && session?.available && (
+        {!turns.length && !review && session?.available && (
           <>
             <button className="aiHint" onClick={() => setInput('检查当前画布的流程结构')}>
               检查当前画布的流程结构
@@ -350,8 +329,7 @@ export function Copilot({
                   重新生成
                 </button>
                 <small>
-                  {t.review ? '按原预审目标' : '按当前画布'}
-                  {t.source === 'model' && ' · ' + session?.modelLabel}
+                  {t.review ? '按原预审目标' : '按当前画布'} · {session?.modelLabel}
                 </small>
               </div>
             )}
@@ -374,16 +352,14 @@ export function Copilot({
         ))}
       </div>
       <form
-        hidden={library}
         onSubmit={(e) => {
           e.preventDefault()
           void send()
         }}
       >
-        {unavailable && (
+        {session?.available === false && (
           <small className="aiWarning" role="status">
             模型不可用，请检查服务配置。
-            {review ? '取消预审后可选择知识库问答。' : '仍可选择知识库问答。'}
           </small>
         )}
         {review && (
@@ -408,29 +384,12 @@ export function Copilot({
         <textarea
           aria-label="给助手的指令"
           rows={3}
-          placeholder={
-            review
-              ? '请粘贴独立的活动规则原文…'
-              : model
-                ? '描述活动规则或想调整的条件…'
-                : '输入想查阅的知识库问题…'
-          }
+          placeholder={review ? '请粘贴独立的活动规则原文…' : '描述活动规则、调整条件或提问…'}
           maxLength={2000}
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
         <div>
-          <select
-            aria-label="回复来源"
-            disabled={busy || !!review || !session}
-            value={source}
-            onChange={(e) => setSource(e.target.value === 'knowledge' ? 'knowledge' : 'model')}
-          >
-            <option value="model" disabled={!session?.available}>
-              {session?.available ? session.modelLabel : '模型服务'}
-            </option>
-            {!review && <option value="knowledge">知识库问答</option>}
-          </select>
           {busy ? (
             <button key="stop" type="button" onClick={stop}>
               <Square size={13} />
@@ -440,7 +399,7 @@ export function Copilot({
             <button
               key="send"
               className="primary"
-              disabled={!session || unavailable || !input.trim()}
+              disabled={!session?.available || !input.trim()}
             >
               <ArrowUp size={14} />
               {review ? '开始预审' : '发送'}

@@ -57,6 +57,7 @@ import './workspace.css'
 const Editor = lazy(() => import('./editor'))
 const Approvals = lazy(() => import('./approvals'))
 const Runs = lazy(() => import('./runs'))
+const Knowledge = lazy(() => import('./knowledge'))
 
 const starters = [
   {
@@ -597,9 +598,11 @@ export function Workspace({
       ? 'approvals'
       : canEdit && route.startsWith('#/executions')
         ? 'runs'
-        : route === '#/activity' || !canAccess
-          ? 'history'
-          : 'drafts'
+        : canEdit && route === '#/knowledge'
+          ? 'knowledge'
+          : route === '#/activity' || !canAccess
+            ? 'history'
+            : 'drafts'
   useEffect(() => {
     function navigate() {
       const next = location.hash
@@ -650,6 +653,14 @@ export function Workspace({
               执行中心
             </button>
           )}
+          {canEdit && (
+            <button
+              aria-pressed={tab === 'knowledge'}
+              onClick={() => (location.hash = '/knowledge')}
+            >
+              知识库
+            </button>
+          )}
         </nav>
         <ServiceStatus />
         <AvatarMenu key={entry} name={who.displayName} active={tab === 'history'} />
@@ -676,6 +687,10 @@ export function Workspace({
         ) : canEdit && tab === 'runs' ? (
           <Suspense fallback={<div className="empty">读取执行记录…</div>}>
             <Runs user={who.id} route={route} key={route} />
+          </Suspense>
+        ) : tab === 'knowledge' ? (
+          <Suspense fallback={<div className="empty">读取知识库…</div>}>
+            <Knowledge who={who} />
           </Suspense>
         ) : tab === 'drafts' ? (
           <>

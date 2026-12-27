@@ -93,9 +93,6 @@
   max-height: 200px;
   overflow: auto;
 }
-.aiLog article.aiProposal {
-  margin-top: 8px;
-}
 .aiLog h3 {
   font-size: 15px;
   margin: 10px 0 4px;
@@ -188,6 +185,7 @@
 }
 .copilot > form textarea {
   max-height: 12dvh;
+  margin-bottom: 8px;
 }
 .copilot > form {
   flex: none;
@@ -264,14 +262,10 @@
 .copilot form button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
-.copilot form select {
-  width: auto;
-  max-width: calc(100% - 96px);
-}
 .copilot form button {
+  margin-left: auto;
   font-size: 13px;
   padding: 8px 12px;
 }

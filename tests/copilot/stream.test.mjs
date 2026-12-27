@@ -21,7 +21,7 @@ async function receive(t, body, options = {}) {
     result = await requestModel(
       { port: 1, model: 'fixture' },
       {
-        promptVersion: 'copilot-v3',
+        promptVersion: 'copilot-v4',
         attempt: 1,
         messages: [],
         onText: (part) => (text += part),
@@ -66,7 +66,7 @@ test('逐字小帧超过旧上限，跨 UTF-8 分块和缺少用量仍完整接�
 })
 
 for (const [promptVersion, limit] of [
-  ['copilot-v3', 4194304],
+  ['copilot-v4', 4194304],
   ['preflight-v1', 4194304],
   ['review-v2', 1048576],
   ['review-v1', 262144],
@@ -89,11 +89,11 @@ test('正文与工具参数共享独立预算，超过时不下发越界正文',
   const content = '甲'.repeat(262142)
   const part = { index: 0, function: { name: 'propose', arguments: '{}' } }
   const last = frame({ tool_calls: [part] }, 'tool_calls') + done
-  const ok = await receive(t, frame({ content }) + last, { tool })
+  const ok = await receive(t, frame({ content }) + last, { tools: [tool] })
   assert.ifError(ok.error)
-  assert.deepEqual(ok.result.proposal, {})
+  assert.deepEqual(ok.result.toolCall, { name: 'propose', arguments: {} })
   assert.equal(ok.call.diagnostics.contentChars, content.length)
-  const over = await receive(t, frame({ content: content + '乙' }) + last, { tool })
+  const over = await receive(t, frame({ content: content + '乙' }) + last, { tools: [tool] })
   assert.equal(over.call.diagnostics.errorCode, 'content_limit')
   const extra = await receive(
     t,
@@ -122,7 +122,7 @@ test('区分断流、截断、无效帧和服务异常，保护用量和诊断�
     ],
   ]) {
     const { error, call } = await receive(t, start + usage + suffix, {
-      tool: { name: 'propose', description: '', parameters: {} },
+      tools: [{ name: 'propose', description: '', parameters: {} }],
     })
     assert.ok(error)
     assert.equal(call.status, 'failed')
@@ -144,7 +144,7 @@ test('上游错误帧的用量保留，畸形选项不能与后续合法工具�
   const invalid = await receive(
     t,
     'data: {"choices":[null]}\n\n' + frame({ tool_calls: [part] }, 'tool_calls') + done,
-    { tool },
+    { tools: [tool] },
   )
   assert.equal(invalid.result, undefined)
   assert.equal(invalid.call.diagnostics.errorCode, 'invalid_response')
@@ -179,7 +179,7 @@ test('不能跨候选或跳过损坏的工具片段拼接提案', async (t) => {
     { delta: { tool_calls: [{ index: 0, function: '5' }] } },
   ]) {
     const invalid = 'data: ' + JSON.stringify({ choices: [choice] }) + '\n\n'
-    const { call, result } = await receive(t, start + invalid + last + done, { tool })
+    const { call, result } = await receive(t, start + invalid + last + done, { tools: [tool] })
     assert.equal(call.diagnostics.errorCode, 'invalid_response')
     assert.equal(result, undefined)
   }
@@ -190,7 +190,7 @@ test('拒绝工具参数中损坏的 UTF-8，避免替换字符混入提案', as
   const bytes = new TextEncoder().encode(frame({ tool_calls: [part] }, 'tool_calls') + done)
   bytes[bytes.indexOf(126)] = 255
   const failed = await receive(t, bytes, {
-    tool: { name: 'propose', description: '', parameters: {} },
+    tools: [{ name: 'propose', description: '', parameters: {} }],
   })
   assert.equal(failed.call.status, 'failed')
   assert.equal(failed.call.diagnostics.errorCode, 'invalid_response')
@@ -212,5 +212,34 @@ test('主动取消和本机超时分别记录，即便尚未收到首帧', async
     assert.equal(call.diagnostics.errorCode, status)
     assert.equal(call.diagnostics.done, false)
     assert.equal(call.diagnostics.contentChars, 0)
+  }
+})
+
+test('对话允许模型分片选择检索，拒绝未声明的工具和同一轮多个调用', async (t) => {
+  const tools = ['propose', 'search_knowledge'].map((name) => ({
+    name,
+    description: '',
+    parameters: {},
+  }))
+  const start = frame({
+    tool_calls: [{ index: 0, function: { name: 'search_', arguments: '{' } }],
+  })
+  const end = frame(
+    { tool_calls: [{ index: 0, function: { name: 'knowledge', arguments: '}' } }] },
+    'tool_calls',
+  )
+  const success = await receive(t, start + end + done, { tools })
+  assert.deepEqual(success.result?.toolCall, { name: 'search_knowledge', arguments: {} })
+  const extra = { index: 1, function: { name: 'propose', arguments: '{}' } }
+  for (const data of [
+    frame(
+      { tool_calls: [{ index: 0, function: { name: 'publish', arguments: '{}' } }] },
+      'tool_calls',
+    ),
+    start + frame({ tool_calls: [extra] }) + end,
+  ]) {
+    const { call, result } = await receive(t, data + done, { tools })
+    assert.equal(call.diagnostics.errorCode, 'invalid_response')
+    assert.equal(result, undefined)
   }
 })
