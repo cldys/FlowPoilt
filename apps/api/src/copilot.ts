@@ -27,6 +27,7 @@ import {
   type AiErrorCode,
 } from '@flowpilot/contracts'
 import {
+  currentCitations,
   recordCall,
   requestModel,
   retrieve,
@@ -316,17 +317,25 @@ export class CopilotController {
           if (!searchKnowledgeArgs.safeParse(action.arguments).success)
             throw new BadRequestException('模型检索指令无效，请重新生成。')
           await tool('检索可见知识')
+          const admin = user.profile.permissions.includes('admin:manage')
           citations = await retrieve(
             db,
             owner,
-            user.profile.permissions.includes('admin:manage'),
+            admin,
             input.instruction,
             this.services.retrieval,
             signal,
           )
           if (gateway.provider === 'deepseek' && citations[0]?.rerankScore !== undefined) {
             await tool('等待模型核对引用')
-            citations = await selectCitation(gateway, input.instruction, citations, signal, log)
+            const selected = await selectCitation(
+              gateway,
+              input.instruction,
+              citations,
+              signal,
+              log,
+            )
+            citations = await currentCitations(db, owner, admin, selected)
           }
           text(citations[0]?.quote ?? '在可见文档中未找到依据，请补充规则原文。')
         } else if (action?.name === 'propose') {

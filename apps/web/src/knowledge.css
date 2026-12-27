@@ -6,9 +6,11 @@
 .knowledgePage section {
   flex: 1;
   min-width: 0;
+  scroll-margin-top: 20px;
 }
 .knowledgePage .row {
-  gap: 14px;
+  gap: 12px;
+  padding: 16px 20px;
   font-size: 15px;
   overflow-wrap: anywhere;
 }
@@ -17,91 +19,235 @@
   background: #eeecff;
   color: var(--accent);
 }
-.knowledgePage .row p {
+.documentInfo {
+  flex: 1;
+  min-width: 0;
+}
+.documentInfo p {
   margin-top: 5px;
   color: #59617b;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.6;
 }
-.knowledgePage .row [data-status='failed'] {
+.documentInfo em {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--accent);
+  font-style: normal;
+}
+.documentState {
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 7px;
+  background: #efedff;
+  color: #5949c2;
+  white-space: nowrap;
+}
+.documentState[data-status='pending'] {
+  background: #f0f2f7;
+  color: #59617b;
+}
+.documentState[data-status='ready'] {
+  background: #e2f8ef;
+  color: #06694d;
+}
+.documentState[data-status='failed'] {
+  background: #ffecef;
   color: #ac3042;
 }
-.knowledgeUpload {
-  width: clamp(390px, 41%, 440px);
+.documentActions {
+  display: flex;
+  color: #677089;
 }
-.knowledgeUpload label {
+.documentActions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.documentActions button:hover {
+  color: var(--accent);
+  background: #f4f3ff;
+}
+.documentActions button:last-child:hover {
+  color: #ac3042;
+  background: #fff1f4;
+}
+.knowledgeBatch {
+  display: grid;
+  gap: 12px;
+  padding: 18px 22px;
+  font-size: 13px;
+  background: #fafaff;
+  border-bottom: 1px solid var(--line);
+  color: #515a74;
+  font-variant-numeric: tabular-nums;
+}
+.knowledgeBatch > div,
+.knowledgeBatch label,
+.knowledgeBatch button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.knowledgeBatch > div:first-child {
+  justify-content: space-between;
+}
+.knowledgeBatch label {
+  color: #191c32;
   margin: 0;
+  gap: 8px;
+}
+.knowledgeBatch select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  font: inherit;
+  font-weight: 400;
+  padding: 6px;
+  color: inherit;
+}
+.knowledgeBatch progress {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #eaeaf6;
+  accent-color: var(--accent);
+}
+.knowledgeBatch progress::-webkit-progress-bar {
+  background: #eaeaf6;
+}
+.knowledgeBatch progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.knowledgeBatch button {
+  gap: 5px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.knowledgeBatch button:hover {
+  text-decoration: underline;
+}
+.knowledgePage [data-error='true'],
+.knowledgePage .documentError,
+.knowledgeUpload [role='alert'] {
+  color: #ac3042;
+}
+.list > .documentError {
+  font-size: 13px;
+  padding: 14px 20px;
+}
+.knowledgeUpload {
+  width: clamp(336px, 36%, 390px);
+  position: sticky;
+  top: 20px;
+  min-width: 0;
+}
+.knowledgeUpload .toolbar {
+  min-height: 38px;
+}
+.knowledgeUpload .list,
+.importSelection,
+.importScope {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.knowledgeUpload small {
+  font-size: 13px;
+  color: #59617b;
+  line-height: 1.7;
+  font-weight: 400;
 }
 .knowledgeFile {
   position: relative;
-  display: flex;
-  align-items: center;
+  display: grid;
+  justify-items: center;
   gap: 6px;
+  margin: 0;
+  padding: 20px 12px;
+  background: #f9f8ff;
+  border-radius: 12px;
+  border: 1px dashed #aca2f6;
   color: var(--accent);
-  font-size: 13px;
-  min-height: 38px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.knowledgeFile:hover {
+  background: #f1efff;
 }
 .knowledgeFile input {
   position: absolute;
   inset: 0;
   width: 100%;
+  height: 100%;
   opacity: 0;
   cursor: pointer;
+}
+.knowledgeFile:has(:disabled) {
+  opacity: 0.65;
+}
+.knowledgeFile input:disabled {
+  cursor: not-allowed;
 }
 .knowledgeFile:focus-within {
   outline: 3px solid #afa8fc;
   outline-offset: 3px;
-  border-radius: 6px;
 }
-.knowledgeUpload fieldset {
+.importScope,
+.importSelection {
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+.importChanges {
   margin: 0;
-  padding: 22px;
-  display: grid;
-  gap: 18px;
-}
-.knowledgeUpload fieldset :is(input, textarea, select) {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  padding: 10px 12px;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 400;
-  color: inherit;
-  background: white;
-  border: 1px solid #d9ddea;
-  border-radius: 10px;
-}
-.knowledgeUpload fieldset :is(input, textarea, select):focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px #5948ee12;
-}
-.knowledgeUpload textarea {
-  resize: vertical;
-  min-height: 120px;
-}
-.knowledgeOptions {
-  display: flex;
-  gap: 14px;
-}
-.knowledgeOptions label {
-  flex: 1 0 auto;
-}
-.knowledgeUpload small {
-  color: #59617b;
+  padding: 8px 12px;
   font-size: 13px;
+  color: #59617b;
+  background: #f6f7fb;
+  border-radius: 10px;
   line-height: 1.6;
 }
-.knowledgeUpload [role='alert'],
-.knowledgeUpload [role='status'] {
-  margin: 0;
+.importChanges summary {
+  color: var(--accent);
+  font-weight: 550;
+}
+.importChanges summary span {
+  display: inline-block;
+  margin-right: 12px;
+}
+.importChanges ul {
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 150px;
+  overflow-y: auto;
+  list-style: none;
+}
+.importChanges li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+.importChanges li b {
+  flex: none;
+}
+.importSelection .actions {
+  margin-top: 6px;
+}
+.knowledgeUpload p {
   font-size: 13px;
 }
 .knowledgeUpload [role='status'] {
   color: #086849;
-}
-.knowledgeUpload fieldset:enabled .primary:disabled {
-  cursor: not-allowed;
 }
 .knowledgeHeader {
   padding: 32px 0 24px;

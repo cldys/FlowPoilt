@@ -86,12 +86,18 @@ export const preflightResult = z.union([
     purposes: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), plain(300)),
   }),
 ])
-export const knowledgeUpload = z.strictObject({
-  title: plain(120),
-  body: plain(50000),
-  visibility: z.enum(['public', 'private']),
-  cloud: z.boolean().default(false),
+export const knowledgeDelete = z.strictObject({
+  replacesId: z.uuid().nullable(),
+  candidateId: z.uuid().nullable(),
 })
+export type KnowledgeDelete = z.infer<typeof knowledgeDelete>
+export type KnowledgePreview = {
+  token: string
+  added: string[]
+  replaced: string[]
+  skipped: string[]
+  rejected: string[]
+}
 export const knowledgeQuestion = z.strictObject({ question: plain(500) })
 export const knowledgeAsk = knowledgeQuestion
   .extend({
@@ -130,7 +136,11 @@ export type KnowledgeDoc = {
   id: string
   title: string
   visibility: 'public' | 'private'
-  status: 'pending' | 'ready' | 'failed'
+  status: 'pending' | 'embedding' | 'indexing' | 'ready' | 'failed'
+  createdAt: string
+  batchId: string | null
+  replacesId: string | null
+  error: string | null
 }
 export const classificationOutput = z.strictObject({ category: z.string().min(1).max(30) })
 export const copyOutput = z.strictObject({ text: z.string().trim().min(1).max(1000) })

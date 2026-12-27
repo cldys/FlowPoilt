@@ -19,11 +19,11 @@ function requestKnowledge(frame, args = {}) {
   frame({ choices: [{ delta: { tool_calls: [tool] }, finish_reason: 'tool_calls' }] })
 }
 test('A05 A06 · 索引、原文引用、权限先于召回、无依据与角色撤销', async (t) => {
-  const { api, http, db, ask, actors, gateway } = await lab(t)
+  const { seedKnowledge, api, http, db, ask, actors, gateway } = await lab(t)
   await gateway((_, frame) => requestKnowledge(frame))
-  assert.equal((await http('knowledge', k1)).status, 403)
-  const a = await api('knowledge', k1, 'admin')
-  const b = await api('knowledge', k2, 'admin')
+  assert.equal((await http('knowledge/imports', k1)).status, 403)
+  const a = await seedKnowledge(k1)
+  const b = await seedKnowledge(k2)
   const search = (question, actor) => api('knowledge/search', { question }, actor)
   assert.deepEqual(await search('赠券金额是多少'), [])
   await Promise.all([database.indexNextDocument(db), database.indexNextDocument(db)])
@@ -55,7 +55,7 @@ test('A05 A06 · 索引、原文引用、权限先于召回、无依据与角色
   assert.equal((await http('knowledge/' + b.id, undefined, 'admin')).status, 404)
 })
 test('普通对话按模型工具检索，知识答案不进入后续模型历史，关键词不决定路由', async (t) => {
-  const { api, draft, ask, gateway, db } = await lab(t)
+  const { seedKnowledge, api, draft, ask, gateway, db } = await lab(t)
   const saved = await draft(contracts.template('welcome'))
   const session = await api('ai/sessions', { workflowId: saved.id })
   const requests = []
@@ -64,7 +64,7 @@ test('普通对话按模型工具检索，知识答案不进入后续模型历�
     if (requests.length === 1) return requestKnowledge(frame)
     frame({ choices: [{ delta: { content: '只读画布说明' }, finish_reason: 'stop' }] })
   })
-  const doc = await api('knowledge', { ...k1, body: '补签期限为七天。' }, 'admin')
+  const doc = await seedKnowledge({ ...k1, body: '补签期限为七天。' })
   await database.indexNextDocument(db)
   const run = (instruction) =>
     ask(session, {
@@ -113,24 +113,12 @@ test('拒绝模型指定检索范围，失败不返回引用或提案', async (t
 })
 
 test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', async (t) => {
-  const { api, db, browser, gateway } = await lab(t)
+  const { seedKnowledge, api, db, browser, gateway } = await lab(t)
   await gateway((_, frame) => requestKnowledge(frame))
   const saved = await api('workflows', { title: '知识验证', brief: '' }, 'admin')
-  const page = await browser(saved.id, 'admin', '')
-  await page.getByRole('button', { name: '知识库', exact: true }).click()
-  await page.getByRole('tab', { name: '文档管理' }).click()
-  await page.getByLabel('导入文本文件').setInputFiles({
-    name: 'K1.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from(k1.body.replace('100 元', '**100 元**')),
-  })
-  await page.getByLabel('文档名称').waitFor()
-  await page.getByLabel('可见范围').selectOption('public')
-  await page.getByRole('button', { name: '上传并索引' }).click()
-  await page.getByText(/等待索引/).waitFor()
+  await seedKnowledge({ ...k1, body: k1.body.replace('100 元', '**100 元**') })
   await database.indexNextDocument(db)
-  await page.getByText(/工作区公开 · 可检索/).waitFor()
-  await page.goto(new URL('#/workflows/' + saved.id, page.url()).href)
+  const page = await browser(saved.id, 'admin', 'workflows/' + saved.id)
   await page.getByRole('button', { name: 'Copilot', exact: true }).click()
   await send(page, '赠券金额是多少')
   await page.getByText(/出处 · K1/).click()
@@ -145,9 +133,9 @@ test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', asyn
 })
 
 test('模型先给出未经查证的金额再检索时，撤回正文，只展示可见原句', async (t) => {
-  const { draft, api, db, gateway, browser } = await lab(t)
+  const { seedKnowledge, draft, api, db, gateway, browser } = await lab(t)
   const saved = await draft()
-  await api('knowledge', k1, 'admin')
+  await seedKnowledge(k1)
   await database.indexNextDocument(db)
   let attempt = 0
   await gateway((_, frame, response) => {

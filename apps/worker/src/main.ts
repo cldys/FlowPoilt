@@ -4,7 +4,8 @@ import { NestFactory } from '@nestjs/core'
 import Redis from 'ioredis'
 import { Worker } from 'bullmq'
 import { heartbeatKey, readConfig, redisOptions } from '@flowpilot/config'
-import { createDatabase, indexNextDocument, retrievalProvider } from '@flowpilot/database'
+import { createDatabase, retrievalProvider } from '@flowpilot/database'
+import { knowledgeWorker } from './knowledge'
 import { runtimeQueue } from './runtime'
 
 @Injectable()
@@ -31,8 +32,10 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
   private stopped = false
   private runtime?: ReturnType<typeof runtimeQueue>
   private lastError = 0
-  private readonly retrieval = retrievalProvider()
-  private indexing?: Promise<void>
+  private readonly indexing = knowledgeWorker(this.db, retrievalProvider(), () => {
+    this.logger.error('知识索引任务失败')
+    this.lastError = Date.now()
+  })
 
   async onModuleInit() {
     this.redis.on('error', () => {})
@@ -48,20 +51,10 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
     try {
       if (!this.db.isInitialized) await this.db.initialize()
       const [schema] = await this.db.query(
-        "SELECT to_regclass('public.execution_outbox') AS outbox,to_regclass('public.knowledge_docs') AS knowledge",
+        "SELECT to_regclass('public.execution_outbox') AS outbox,to_regclass('public.knowledge_index_leases') AS knowledge",
       )
       // Remote embedding batches must not starve the independent readiness heartbeat.
-      if (schema.knowledge && !this.stopped && !this.indexing) {
-        this.indexing = indexNextDocument(this.db, this.retrieval)
-          .then(() => {})
-          .catch(() => {
-            this.logger.error('知识索引任务失败')
-            this.lastError = Date.now()
-          })
-          .finally(() => {
-            this.indexing = undefined
-          })
-      }
+      if (schema.knowledge && !this.stopped) this.indexing.poll()
       if (!this.runtime && schema.outbox && !this.stopped) {
         this.runtime = runtimeQueue(this.db, this.config, (error) => {
           if (Date.now() - this.lastError > 10000)
@@ -88,8 +81,7 @@ class ReadinessWorker implements OnModuleInit, OnApplicationShutdown {
   async onApplicationShutdown() {
     this.stopped = true
     clearTimeout(this.timer)
-    await this.runtime?.close()
-    await this.indexing
+    await Promise.all([this.runtime?.close(), this.indexing.close()])
     await this.worker.close()
     this.redis.disconnect()
     if (this.db.isInitialized) await this.db.destroy()

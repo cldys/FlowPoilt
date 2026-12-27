@@ -126,6 +126,8 @@ const eventTitles: Record<string, string> = {
   'workflow.created': '创建草稿',
   'workflow.updated': '修改草稿',
   'knowledge.created': '上传知识文档',
+  'knowledge.deleted': '删除知识文档',
+  'knowledge.retried': '重试知识文档索引',
   'ai.apply': '确认编排建议',
   'ai.reject': '拒绝编排建议',
 }

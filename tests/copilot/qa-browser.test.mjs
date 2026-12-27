@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { database, lab } from './fixture.mjs'
 
 async function setup(t) {
-  const { api, db, browser, actors } = await lab(t)
+  const { seedKnowledge, api, db, browser, actors } = await lab(t)
   const upload = async (title, body) => {
-    const doc = await api('knowledge', { title, body, visibility: 'public' }, 'admin')
+    const doc = await seedKnowledge({ title, body, visibility: 'public' })
     await database.indexNextDocument(db)
     return doc.id
   }
@@ -132,14 +132,14 @@ test('问答失败保留问题，重试只写一轮，权限撤销后隐藏已�
 
 test('百炼开启时按范围提示外发，所选文档失效后不扩大范围或泄露历史原句', async (t) => {
   // No cloud-indexed documents yet. A new one could finish indexing after page load.
-  const { browser, api, db } = await lab(t, {
+  const { seedKnowledge, browser, api, db } = await lab(t, {
     retrieval: { embed: () => assert.fail('不应调用云端') },
   })
-  const doc = await api(
-    'knowledge',
-    { title: '会员权益', body: '优惠券有效期为 7 天。', visibility: 'public' },
-    'admin',
-  )
+  const doc = await seedKnowledge({
+    title: '会员权益',
+    body: '优惠券有效期为 7 天。',
+    visibility: 'public',
+  })
   await database.indexNextDocument(db)
   const page = await browser(null, 'operator', 'knowledge')
   const scope = page.getByLabel('检索范围')

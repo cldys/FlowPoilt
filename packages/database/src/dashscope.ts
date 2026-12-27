@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 
 const base = 'https://dashscope.aliyuncs.com'
 const embedding = 'text-embedding-v4'
+export const embeddingBatchSize = 10
 const ranking = 'qwen3-rerank'
 type Kind = 'query' | 'index' | 'rerank'
 type Call = {
@@ -16,7 +17,10 @@ type Call = {
 }
 type Log = (c: Call) => Promise<void>
 export class RetrievalError extends Error {
-  constructor() {
+  constructor(
+    readonly retryable = false,
+    readonly reason = '百炼返回的向量数据无效',
+  ) {
     super('百炼检索服务暂时不可用')
   }
 }
@@ -30,6 +34,13 @@ export async function recordRetrieval(db: Pick<DataSource, 'query'>, owner: stri
 
 function validId(value: unknown) {
   return typeof value === 'string' && /^[\w.:-]{1,128}$/.test(value) ? value : undefined
+}
+function transportFailure(error: unknown): never {
+  // A TypeError from decoding the provider's schema is permanent. Only classify
+  // failures from the network and response stream as transport errors.
+  if (error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError'))
+    throw new RetrievalError(true, '百炼网络异常或请求超时')
+  throw new RetrievalError()
 }
 async function request<T>(
   kind: Kind,
@@ -52,7 +63,7 @@ async function request<T>(
   }
   try {
     const key = process.env.DASHSCOPE_API_KEY?.trim()
-    if (!key) throw new RetrievalError()
+    if (!key) throw new RetrievalError(false, '未配置百炼检索')
     const timeout = AbortSignal.timeout(15000)
     const response = await fetch(base + path, {
       method: 'POST',
@@ -64,10 +75,16 @@ async function request<T>(
         'X-Request-Id': call.id,
       },
       body: JSON.stringify({ model: call.model, ...body }),
-    })
+    }).catch(transportFailure)
     call.providerId = validId(response.headers.get('x-request-id'))
-    if (!response.ok) throw new RetrievalError()
-    const result = await response.json()
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      if (response.status === 429) throw new RetrievalError(true, '百炼请求频率超限')
+      if (response.status === 408 || response.status >= 500)
+        throw new RetrievalError(true, '百炼服务暂时不可用')
+      throw new RetrievalError(false, '百炼拒绝请求，请检查配置与权限')
+    }
+    const result = await response.json().catch(transportFailure)
     call.providerId = validId(result.request_id ?? result.id) ?? call.providerId
     const tokens = result.usage?.total_tokens ?? result.usage?.input_tokens
     if (Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= 2147483647)
@@ -75,7 +92,8 @@ async function request<T>(
     const parsed = parse(rerank ? result.output?.results : result.data)
     call.status = 'completed'
     return parsed
-  } catch {
+  } catch (error) {
+    if (error instanceof RetrievalError) throw error
     throw new RetrievalError()
   } finally {
     call.elapsedMs = Math.round(performance.now() - start)
@@ -101,8 +119,8 @@ export function dashScope() {
   return {
     async embed(input: string[], kind: 'index' | 'query', log: Log, signal?: AbortSignal) {
       const vectors: string[] = []
-      for (let i = 0; i < input.length; i += 10) {
-        const batch = input.slice(i, i + 10)
+      for (let i = 0; i < input.length; i += embeddingBatchSize) {
+        const batch = input.slice(i, i + embeddingBatchSize)
         const rows = await request(
           kind,
           { input: batch, dimensions: 512, encoding_format: 'float' },

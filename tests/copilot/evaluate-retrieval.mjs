@@ -9,7 +9,7 @@ test('A05 A06 · 百炼文档索引、问题向量、重排和 DeepSeek 引用',
   )
   const retrieval = database.dashScope()
   const f = await lab(t, { retrieval, modelGateway: database.deepSeekGateway() })
-  const { api, ask, db, draft } = f
+  const { seedKnowledge, api, ask, db, draft } = f
   const traffic = []
   const original = globalThis.fetch
   let stage = 'index'
@@ -54,29 +54,19 @@ test('A05 A06 · 百炼文档索引、问题向量、重排和 DeepSeek 引用',
   }
   try {
     const quote = '仅会员单笔实付满 100 元时赠送一张 20 元券。'
-    const k1 = await api(
-      'knowledge',
-      {
-        title: 'K1',
-        body:
-          '会员满额礼规则。' +
-          quote +
-          '每人整个活动期间限领一次。\n其他活动的赠券金额尚未公布。',
-        visibility: 'public',
-        cloud: true,
-      },
-      'admin',
-    )
-    const k2 = await api(
-      'knowledge',
-      {
-        title: 'K2',
-        body: '内部测试标记为 ZETA731。此文档只供管理员检索。',
-        visibility: 'private',
-        cloud: true,
-      },
-      'admin',
-    )
+    const k1 = await seedKnowledge({
+      title: 'K1',
+      body:
+        '会员满额礼规则。' + quote + '每人整个活动期间限领一次。\n其他活动的赠券金额尚未公布。',
+      visibility: 'public',
+      cloud: true,
+    })
+    const k2 = await seedKnowledge({
+      title: 'K2',
+      body: '内部测试标记为 ZETA731。此文档只供管理员检索。',
+      visibility: 'private',
+      cloud: true,
+    })
     for (const doc of [k1, k2]) {
       assert.equal(await database.indexNextDocument(db, retrieval), true)
       assert.equal((await api('knowledge/' + doc.id, undefined, 'admin')).status, 'ready')

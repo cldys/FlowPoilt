@@ -39,6 +39,10 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
   // Optional database clock for isolated scheduling tests. No process or host time changes.
   if (clock) db.options.extra.options = '-c search_path=public,pg_catalog'
   await db.initialize()
+  const browsers = []
+  t.after(async () => {
+    await Promise.all(browsers.map((browser) => browser.close()))
+  })
   t.after(() => db.destroy())
   if (clock) {
     await db.query('CREATE TABLE lab_clock(instant timestamptz NOT NULL)')
@@ -121,11 +125,11 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
     fetch(url + '/api/' + path, {
       method,
       headers: {
-        'Content-Type': 'application/json',
+        ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         'X-Lab-Actor': actor,
         'X-FlowPilot': 'web',
       },
-      body: body && JSON.stringify(body),
+      body: body instanceof FormData ? body : body && JSON.stringify(body),
     })
   async function api(...args) {
     const res = await http(...args)
@@ -144,7 +148,7 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
   }
   async function browser(id, actor = 'operator', route) {
     const instance = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
-    t.after(() => instance.close())
+    browsers.push(instance)
     const page = await instance.newPage({
       extraHTTPHeaders: { 'X-Lab-Actor': actor },
       viewport: { width: 1440, height: 900 },
@@ -179,7 +183,15 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
     services.gateway = { port: server.address().port, model: 'lab-fixed' }
     return services.gateway
   }
-  return { db, actors, http, api, draft, ask, browser, gateway }
+  // Seed legacy documents outside the upload API, including local and private fixtures.
+  async function seedKnowledge({ title, body, visibility = 'public', cloud = false }) {
+    const [doc] = await db.query(
+      'INSERT INTO knowledge_docs(owner_id,title,body,visibility,cloud) VALUES($1,$2,$3,$4,$5) RETURNING *',
+      [actors.admin.id, title, body, visibility, cloud],
+    )
+    return doc
+  }
+  return { db, actors, http, api, draft, ask, browser, gateway, seedKnowledge }
 }
 export async function send(page, text) {
   await page.getByLabel('给助手的指令').fill(text)

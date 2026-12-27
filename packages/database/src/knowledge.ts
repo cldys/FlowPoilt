@@ -1,94 +1,21 @@
 import type { DataSource } from 'typeorm'
 import { recordRetrieval, type Retrieval } from './dashscope'
 import type { Citation } from '@flowpilot/contracts'
+import { features, passages } from './knowledge-text'
 
-// Local feature hashing keeps documents on the host. Use identical Chinese bigrams at indexing and query time.
-function features(text: string) {
-  const normalized = text.normalize('NFKC').toLowerCase()
-  const tokens = new Set<string>()
-  for (const word of normalized.match(/[a-z0-9]{1,40}|[\p{Script=Han}]+/gu) ?? []) {
-    if (!/\p{Script=Han}/u.test(word)) tokens.add(word)
-    else {
-      const chars = Array.from(word)
-      for (let i = 1; i < chars.length; i++) tokens.add(chars[i - 1]! + chars[i]!)
-    }
-  }
-  if (/券/.test(text)) tokens.add('礼券')
-  if (/限领|只能领/.test(text)) tokens.add('限领')
-  const vector = new Array<number>(384).fill(0)
-  for (const token of tokens) {
-    let hash = 2166136261
-    for (const ch of token) hash = Math.imul(hash ^ ch.codePointAt(0)!, 16777619)
-    const slot = (hash >>> 0) % 384
-    vector[slot] = vector[slot]! + (hash < 0 ? -1 : 1)
-  }
-  return { terms: [...tokens], vector: JSON.stringify(vector) }
-}
-function passages(body: string) {
-  const chunks: string[] = []
-  const paragraphs: number[] = []
-  let paragraph = 0
-  for (const p of body.split(/\n+/)) {
-    if (p.trim()) paragraph++
-    let block = ''
-    for (const sentence of p.match(/[^。！？!?]+[。！？!?]?/gu) ?? []) {
-      if (block && block.length + sentence.length > 380) {
-        chunks.push(block)
-        block = ''
-      }
-      block += sentence
-      while (block.length > 480) {
-        const cut = /[\uD800-\uDBFF]/.test(block[479]!) ? 479 : 480
-        chunks.push(block.slice(0, cut))
-        block = block.slice(cut)
-      }
-    }
-    if (block.trim()) chunks.push(block)
-    while (paragraphs.length < chunks.length) paragraphs.push(paragraph)
-  }
-  if (!chunks.length || chunks.length > 300) throw Error('无可索引内容或分段过多')
-  return { chunks, paragraphs }
-}
 export function paragraphNumbers(body: string) {
-  return passages(body).paragraphs
+  return Array.from(passages(body), (part) => part.paragraph)
 }
-export async function indexNextDocument(db: DataSource, provider?: Retrieval) {
-  return db.transaction(async (tx) => {
-    const [doc] = await tx.query(
-      "SELECT id,body,owner_id,cloud FROM knowledge_docs WHERE status='pending' AND (NOT cloud OR $1) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
-      [!!provider],
-    )
-    if (!doc) return false
-    const calls: Parameters<typeof recordRetrieval>[2][] = []
-    await tx.query('SAVEPOINT indexing')
-    try {
-      const { chunks: parts } = passages(doc.body)
-      const embeddings: string[] = doc.cloud
-        ? await provider!.embed(parts, 'index', async (c) => {
-            calls.push(c)
-          })
-        : []
-      for (const [index, passage] of parts.entries()) {
-        const f = features(passage)
-        await tx.query(
-          "INSERT INTO knowledge_chunks(document_id,ordinal,passage,terms,embedding,embedding_v4) VALUES($1,$2,$3,to_tsvector('simple',$4),$5::vector,$6::vector)",
-          [doc.id, index + 1, passage, f.terms.join(' '), f.vector, embeddings[index] ?? null],
-        )
-      }
-      await tx.query("UPDATE knowledge_docs SET status='ready' WHERE id=$1", [doc.id])
-    } catch {
-      await tx.query('ROLLBACK TO SAVEPOINT indexing')
-      await tx.query("UPDATE knowledge_docs SET status='failed' WHERE id=$1", [doc.id])
-    }
-    for (const call of calls) await recordRetrieval(tx, doc.owner_id, call)
-    return true
-  })
-}
+
 // Apply permissions before either retrieval branch. The same guard is used for direct links.
 export const visibleDocs = "(d.visibility='public' OR ($2::boolean AND d.owner_id=$1))"
 
 // Provider calls can outlive a role grant. Check again before reranking and saving.
-export async function retainsKnowledgeAccess(db: DataSource, owner: string, admin: boolean) {
+export async function retainsKnowledgeAccess(
+  db: Pick<DataSource, 'query'>,
+  owner: string,
+  admin: boolean,
+) {
   const [access] = await db.query(
     `SELECT bool_or(permission_code='workflow:manage-own') AS allowed,
             bool_or(permission_code='admin:manage') AS admin
@@ -173,7 +100,23 @@ export async function retrieve(
   signal?: AbortSignal,
 ): Promise<Citation[]> {
   const rows = await candidates(db, owner, admin, question, provider, signal)
-  return selectQuotes(rows, question)
+  return currentCitations(db, owner, admin, selectQuotes(rows, question))
+}
+
+// A provider may have been waiting on a document that was deleted or replaced.
+export async function currentCitations(
+  db: DataSource,
+  owner: string,
+  admin: boolean,
+  citations: Citation[],
+): Promise<Citation[]> {
+  if (!citations.length || !(await retainsKnowledgeAccess(db, owner, admin))) return []
+  const docs: { id: string }[] = await db.query(
+    `SELECT id FROM knowledge_docs d WHERE ${visibleDocs} AND status='ready' AND id=ANY($3::uuid[])`,
+    [owner, admin, citations.map((c) => c.id)],
+  )
+  const available = new Set(docs.map((d) => d.id))
+  return citations.filter((c) => available.has(c.id))
 }
 function selectQuotes(rows: Hit[], question: string, statementsOnly = false) {
   const results: Citation[] = []

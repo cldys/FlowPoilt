@@ -1,3 +1,4 @@
+import { DeleteDialog } from './knowledge-delete'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
@@ -71,50 +72,6 @@ function Answer({
         !citations.length && <p>在当前范围内未找到依据，请补充活动名称或调整检索范围。</p>
       )}
     </article>
-  )
-}
-
-function DeleteDialog({
-  session,
-  busy,
-  error,
-  close,
-  confirm,
-}: {
-  session: KnowledgeSession
-  busy: boolean
-  error: boolean
-  close: () => void
-  confirm: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => element.close()
-  }, [])
-  return (
-    <dialog
-      className="draftDialog campaignDialog"
-      ref={dialog}
-      aria-labelledby="delete-session"
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) close()
-      }}
-    >
-      <h2 id="delete-session">删除这条会话？</h2>
-      <p>「{session.title}」的问答记录将永久删除，知识库文档会保留。</p>
-      {error && <p role="alert">删除失败，请重试。</p>}
-      <div className="actions">
-        <button className="secondary" disabled={busy} onClick={close}>
-          取消
-        </button>
-        <button className="primary qaRemove" disabled={busy} onClick={confirm}>
-          {busy ? '正在删除…' : '确认删除'}
-        </button>
-      </div>
-    </dialog>
   )
 }
 
@@ -422,7 +379,8 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
       </section>
       {deleting && (
         <DeleteDialog
-          session={deleting}
+          heading="删除这条会话？"
+          message={'「' + deleting.title + '」的问答记录将永久删除，知识库文档会保留。'}
           close={() => setDeleting(undefined)}
           busy={remove.isPending}
           error={remove.isError}

@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { KnowledgeImport1797292817000 } from './migrations/1797292817000-knowledge-import'
 import { KnowledgeTurns1797292816000 } from './migrations/1797292816000-knowledge-turns'
 import { CallDiagnostics1797292815000 } from './migrations/1797292815000-call-diagnostics'
 import { RetireScenes1797292814000 } from './migrations/1797292814000-retire-scenes'
@@ -9,6 +10,7 @@ import { Releases1797292811000 } from './migrations/1797292811000-releases'
 import { Approvals1797292810000 } from './migrations/1797292810000-approvals'
 import { Knowledge1797292809000 } from './migrations/1797292809000-knowledge'
 export * from './knowledge'
+export * from './knowledge-index'
 import { Proposals1797292808000 } from './migrations/1797292808000-proposals'
 import { Copilot1797292807000 } from './migrations/1797292807000-copilot'
 export * from './model'
@@ -50,6 +52,7 @@ export function createDatabase(config: Config) {
       RetireScenes1797292814000,
       CallDiagnostics1797292815000,
       KnowledgeTurns1797292816000,
+      KnowledgeImport1797292817000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

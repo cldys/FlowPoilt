@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { lab, database } from './fixture.mjs'
 
 async function setup(t, retrieval) {
-  const { db, api, actors } = await lab(t, { retrieval })
+  const { seedKnowledge, db, api, actors } = await lab(t, { retrieval })
   return {
     async add(title, body, cloud = false, visibility = 'public') {
-      const doc = await api('knowledge', { title, body, cloud, visibility }, 'admin')
+      const doc = await seedKnowledge({ title, body, cloud, visibility })
       await database.indexNextDocument(db, retrieval)
       return doc.id
     },

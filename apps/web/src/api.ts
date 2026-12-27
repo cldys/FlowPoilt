@@ -7,7 +7,10 @@ import {
 } from '@flowpilot/contracts'
 
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly detail?: string,
+  ) {
     super(
       status === 401
         ? '登录已失效'
@@ -26,12 +29,17 @@ export async function api(
   method = body ? 'POST' : 'GET',
   signal?: AbortSignal,
 ) {
-  // A knowledge query may wait for both embedding and reranking (15s each).
-  const timeout = AbortSignal.timeout(path === '/knowledge/ask' ? 35000 : 8000)
+  // Large multipart imports and knowledge queries need longer than regular JSON requests.
+  const multipart = body instanceof FormData
+  const timeout = AbortSignal.timeout(
+    multipart ? 300000 : path === '/knowledge/ask' ? 35000 : 8000,
+  )
   const result = await fetch('/api' + path, {
     method,
-    headers: { 'X-FlowPilot': 'web', 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
+    headers: multipart
+      ? { 'X-FlowPilot': 'web' }
+      : { 'X-FlowPilot': 'web', 'Content-Type': 'application/json' },
+    body: multipart ? body : body ? JSON.stringify(body) : undefined,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   if (!result.ok) {
@@ -39,7 +47,11 @@ export async function api(
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'profile' })
       queryClient.setQueryData(['profile'], null)
     }
-    throw new ApiError(result.status)
+    const detail =
+      path.startsWith('/knowledge/') && [400, 409].includes(result.status)
+        ? (await result.json().catch(() => null))?.message
+        : undefined
+    throw new ApiError(result.status, typeof detail === 'string' ? detail : undefined)
   }
   return result.status === 204 ? null : result.json()
 }

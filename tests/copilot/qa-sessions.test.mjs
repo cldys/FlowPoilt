@@ -18,8 +18,8 @@ const spring = {
   visibility: 'public',
 }
 const question = '春季活动赠券金额是多少？'
-async function upload({ api, db }, doc) {
-  const { id } = await api('knowledge', doc, 'admin')
+async function upload({ seedKnowledge, db }, doc) {
+  const { id } = await seedKnowledge(doc)
   assert.ok(await database.indexNextDocument(db))
   return id
 }
@@ -117,8 +117,8 @@ test('请求幂等、并发末轮校验和删除仅影响当前会话', async (t
 })
 
 test('校验独立问答请求，不接受未完成索引、非法范围或客户端注入上下文', async (t) => {
-  const { api, http } = await lab(t)
-  const { id } = await api('knowledge', spring, 'admin')
+  const { seedKnowledge, api, http } = await lab(t)
+  const { id } = await seedKnowledge(spring)
   assert.equal((await http(ask, input(question, undefined, id))).status, 422)
   for (const fields of [
     { question: ' ' },
@@ -147,8 +147,8 @@ test('百炼检索失败可重试，等待期间撤权不保存、不返回原�
       return docs.map((_, index) => ({ index, score: 1 }))
     },
   }
-  const { api, http, actors, db } = await lab(t, { retrieval })
-  const doc = await api('knowledge', { ...spring, cloud: true }, 'admin')
+  const { seedKnowledge, api, http, actors, db } = await lab(t, { retrieval })
+  const doc = await seedKnowledge({ ...spring, cloud: true })
   await database.indexNextDocument(db, retrieval)
   const body = input(question, undefined, doc.id)
   assert.equal((await http(ask, body)).status, 503)
@@ -190,8 +190,8 @@ test('问题向量生成期间撤销管理员权限，私有原文不能发给�
       return docs.map((_, index) => ({ index, score: 1 }))
     },
   }
-  const { api, http, actors, db } = await lab(t, { retrieval })
-  const doc = await api('knowledge', { ...spring, visibility: 'private', cloud: true }, 'admin')
+  const { seedKnowledge, api, http, actors, db } = await lab(t, { retrieval })
+  const doc = await seedKnowledge({ ...spring, visibility: 'private', cloud: true })
   await database.indexNextDocument(db, retrieval)
   const result = await http(ask, input(question, undefined, doc.id), 'admin')
   assert.equal(result.status, 403)
