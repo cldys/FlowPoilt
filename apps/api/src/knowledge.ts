@@ -9,12 +9,18 @@ import {
   Param,
   ParseUUIDPipe,
   BadRequestException,
+  ConflictException,
   UploadedFiles,
   ForbiddenException,
   ServiceUnavailableException,
   NotFoundException,
 } from '@nestjs/common'
-import { knowledgeAsk, knowledgeDelete, knowledgeQuestion } from '@flowpilot/contracts'
+import {
+  knowledgeAsk,
+  knowledgeDelete,
+  knowledgeQuestion,
+  type KnowledgeStage,
+} from '@flowpilot/contracts'
 import { askKnowledge, conversation, deleteConversation } from './knowledge-sessions'
 import { retrieve, visibleDocs, RetrievalError } from '@flowpilot/database'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
@@ -22,10 +28,16 @@ import { ImportFiles, importDocuments, manageDocuments, type Upload } from './kn
 import { Services } from './services'
 
 const admin = (user: Session) => user.profile.permissions.includes('admin:manage')
+type PendingQuestion = {
+  signature: string
+  stage: KnowledgeStage
+  response: ReturnType<typeof askKnowledge>
+}
 @Controller('knowledge')
 @UseGuards(SessionGuard)
 @Needs('workflow:manage-own')
 export class KnowledgeController {
+  private readonly progress = new Map<string, PendingQuestion>()
   constructor(private readonly services: Services) {}
   @Get()
   async list(@Actor() user: Session) {
@@ -35,7 +47,13 @@ export class KnowledgeController {
         replaces_id AS "replacesId",error FROM knowledge_docs d WHERE ${visibleDocs} ORDER BY created_at DESC,id`,
       [user.profile.id, admin(user)],
     )
-    return { canUpload: admin(user), documents, cloudEnabled: !!this.services.retrieval }
+    return {
+      canUpload: admin(user),
+      documents,
+      cloudEnabled: !!this.services.retrieval,
+      generationEnabled:
+        !!this.services.retrieval && this.services.gateway?.provider === 'deepseek',
+    }
   }
   private ensureManager(user: Session) {
     if (!admin(user) || !user.profile.permissions.includes('workflow:manage-own'))
@@ -116,7 +134,7 @@ export class KnowledgeController {
   async calls(@Actor() user: Session) {
     const db = await this.services.connect()
     return db.query(
-      `SELECT id,kind,model,provider_id AS "providerId",tokens,elapsed_ms AS "elapsedMs",status,created_at AS "createdAt" FROM knowledge_calls WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100`,
+      `SELECT id,kind,model,provider_id AS "providerId",tokens,elapsed_ms AS "elapsedMs",status,created_at AS "createdAt" FROM knowledge_calls WHERE owner_id=$1 AND kind IN ('index','query','rerank') ORDER BY created_at DESC LIMIT 100`,
       [user.profile.id],
     )
   }
@@ -139,22 +157,42 @@ export class KnowledgeController {
   async remove(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
     return deleteConversation(await this.services.connect(), user.profile.id, id)
   }
+  @Get('progress/:requestId')
+  stage(@Actor() user: Session, @Param('requestId', ParseUUIDPipe) id: string) {
+    return { stage: this.progress.get(user.profile.id + '/' + id)?.stage ?? null }
+  }
   @Post('ask')
   async ask(@Actor() user: Session, @Body() body: unknown) {
     const parsed = knowledgeAsk.safeParse(body)
     if (!parsed.success) throw new BadRequestException()
-    try {
-      return await askKnowledge(
-        await this.services.connect(),
-        user.profile.id,
-        admin(user),
+    const key = user.profile.id + '/' + parsed.data.requestId
+    const db = await this.services.connect()
+    const signature = JSON.stringify([user.sessionId, admin(user), parsed.data])
+    const pending = this.progress.get(key)
+    if (pending && pending.signature !== signature) throw new ConflictException()
+    const current: PendingQuestion = pending ?? {
+      signature,
+      stage: 'search',
+      response: askKnowledge(
+        db,
+        { owner: user.profile.id, admin: admin(user), authSessionId: user.sessionId },
         parsed.data,
         this.services.retrieval,
-      )
+        this.services.gateway,
+        (stage) => {
+          current.stage = stage
+        },
+      ),
+    }
+    if (!pending) this.progress.set(key, current)
+    try {
+      return await current.response
     } catch (e) {
       if (e instanceof RetrievalError)
         throw new ServiceUnavailableException('百炼检索暂时不可用')
       throw e
+    } finally {
+      if (this.progress.get(key) === current) this.progress.delete(key)
     }
   }
   @Get(':id')

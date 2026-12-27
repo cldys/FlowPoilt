@@ -3,6 +3,7 @@ import {
   approvalSummary,
   campaignSummary,
   profileSchema,
+  type Citation,
   type LoginInput,
 } from '@flowpilot/contracts'
 
@@ -10,6 +11,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly detail?: string,
+    readonly passages?: Citation[],
   ) {
     super(
       status === 401
@@ -47,11 +49,16 @@ export async function api(
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'profile' })
       queryClient.setQueryData(['profile'], null)
     }
-    const detail =
-      path.startsWith('/knowledge/') && [400, 409].includes(result.status)
-        ? (await result.json().catch(() => null))?.message
+    const generationFailed = path === '/knowledge/ask' && result.status === 502
+    const failure =
+      generationFailed || (path.startsWith('/knowledge/') && [400, 409].includes(result.status))
+        ? await result.json().catch(() => null)
         : undefined
-    throw new ApiError(result.status, typeof detail === 'string' ? detail : undefined)
+    throw new ApiError(
+      result.status,
+      typeof failure?.message === 'string' ? failure.message : undefined,
+      generationFailed && Array.isArray(failure?.passages) ? failure.passages : undefined,
+    )
   }
   return result.status === 204 ? null : result.json()
 }

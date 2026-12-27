@@ -1,5 +1,5 @@
-// Local feature hashing keeps documents on the host. Use identical Chinese bigrams at indexing and query time.
-export function features(text: string) {
+// Share the index's literal Chinese bigrams and alphanumeric terms across both query paths.
+export function searchTerms(text: string) {
   const normalized = text.normalize('NFKC').toLowerCase()
   const tokens = new Set<string>()
   for (const word of normalized.match(/[a-z0-9]{1,40}|[\p{Script=Han}]+/gu) ?? []) {
@@ -9,6 +9,12 @@ export function features(text: string) {
       for (let i = 1; i < chars.length; i++) tokens.add(chars[i - 1]! + chars[i]!)
     }
   }
+  return tokens
+}
+
+// Keep legacy aliases and local feature hashing for the original-text search and indexer.
+export function features(text: string) {
+  const tokens = searchTerms(text)
   if (/券/.test(text)) tokens.add('礼券')
   if (/限领|只能领/.test(text)) tokens.add('限领')
   const vector = new Array<number>(384).fill(0)

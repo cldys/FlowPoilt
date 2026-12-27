@@ -244,7 +244,13 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
   const preflight = request.promptVersion === 'preflight-v1'
   const composing = request.promptVersion === 'copilot-v4' || preflight
   const reviewing = request.promptVersion === 'review-v2'
-  const timeout = AbortSignal.timeout(composing || reviewing ? 45000 : 15000)
+  const knowledge =
+    request.promptVersion === 'knowledge-answer-v1' ||
+    request.promptVersion === 'knowledge-rewrite-v1' ||
+    request.promptVersion === 'knowledge-verify-v1'
+  const timeout = AbortSignal.timeout(
+    composing || reviewing ? 45000 : knowledge ? 30000 : 15000,
+  )
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout
   const streamLimit = composing ? 4 * 1024 * 1024 : reviewing ? 1024 * 1024 : 262144
   try {
@@ -274,7 +280,13 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
         ...(cloud
           ? {
               thinking: { type: 'disabled' },
-              max_tokens: composing ? 8192 : request.tools?.length || reviewing ? 2048 : 512,
+              max_tokens: knowledge
+                ? 1000
+                : composing
+                  ? 8192
+                  : request.tools?.length || reviewing
+                    ? 2048
+                    : 512,
             }
           : {}),
         stream: true,

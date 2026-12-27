@@ -135,8 +135,8 @@ export function KnowledgeImport({ cloudEnabled, submitted, refresh }: Props) {
             <div className="importScope">
               <b>工作区公开 · 百炼向量检索与重排</b>
               <small>
-                文档片段将发给百炼。启用 DeepSeek
-                时，可见原句也会用于回答。仅上传允许外发的内容。
+                文档片段将发给百炼。启用 DeepSeek 时，获准的云端片段也会发给 DeepSeek
+                用于回答。仅上传允许外发的内容。
               </small>
             </div>
             {error && <p role="alert">{error}</p>}
@@ -148,6 +148,19 @@ export function KnowledgeImport({ cloudEnabled, submitted, refresh }: Props) {
                 {preview && (
                   <>
                     <Changes key={preview.token} preview={preview} />
+                    {!!preview.duplicates?.length && (
+                      <details className="importChanges importDuplicates">
+                        <summary>
+                          有 {preview.duplicates.length} 篇与其他路径的文档正文相同
+                        </summary>
+                        仍按各自路径导入，不会自动合并或删除。
+                        <ul>
+                          {preview.duplicates.map((name) => (
+                            <li key={name}>{name}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                     {preview.replaced.length > 0 && (
                       <small>
                         已可检索的原版会保留到新版生效。确认后会移除本次替换的同名失败任务。

@@ -1,13 +1,13 @@
 import { DeleteDialog } from './knowledge-delete'
+import { Answer, Passages } from './knowledge-evidence'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
-  Citation,
   KnowledgeAsk,
   KnowledgeConversation,
   KnowledgeDoc,
   KnowledgeSession,
-  KnowledgeTurn,
+  KnowledgeStage,
 } from '@flowpilot/contracts'
 import {
   ArrowUp,
@@ -21,58 +21,34 @@ import {
 } from 'lucide-react'
 import { api, ApiError } from './api'
 
-function Evidence({ citation }: { citation: Citation }) {
-  const { title, ordinal, passage, quote } = citation
-  const at = passage.indexOf(quote)
+const progressLabels: Record<KnowledgeStage, string> = {
+  search: '正在检索文档…',
+  rank: '正在对相关片段重排…',
+  generate: '正在根据原文生成回答…',
+  verify: '正在核验结论和出处…',
+  retry: '正在补充检索…',
+}
+
+function Progress({ requestId }: { requestId?: string }) {
+  const progress = useQuery<{ stage: KnowledgeStage | null }>({
+    queryKey: ['knowledge-progress', requestId],
+    queryFn: ({ signal }) => api('/knowledge/progress/' + requestId, undefined, 'GET', signal),
+    enabled: !!requestId,
+    refetchInterval: 600,
+    gcTime: 0,
+  })
   return (
-    <div className="qaEvidence">
-      <p>{quote}</p>
-      <details>
-        <summary>
-          {title} · 第 {ordinal} 段
-        </summary>
-        <blockquote>
-          {at < 0 ? (
-            passage
-          ) : (
-            <>
-              {passage.slice(0, at)}
-              <mark>{quote}</mark>
-              {passage.slice(at + quote.length)}
-            </>
-          )}
-        </blockquote>
-      </details>
-    </div>
+    <p className="qaNote" role="status">
+      {progressLabels[progress.data?.stage ?? 'search']}
+    </p>
   )
 }
 
-function Answer({
-  turn,
-  documents,
-}: {
-  turn: KnowledgeTurn
-  documents: Map<string, KnowledgeDoc>
-}) {
-  const scope = turn.documentId ? documents.get(turn.documentId)?.title : '全部可见文档'
-  const citations = turn.citations.filter((item) => documents.has(item.id))
-  return (
-    <article>
-      <p className="qaQuestion">{turn.question}</p>
-      <div className="qaSource">
-        <BookOpen size={15} />
-        {scope ?? '原文档不可用'}
-      </div>
-      {citations.map((item, i) => (
-        <Evidence citation={item} key={i} />
-      ))}
-      {turn.unavailable || !scope || citations.length !== turn.citations.length ? (
-        <p className="qaNote">部分引用已不可用，请重新提问。</p>
-      ) : (
-        !citations.length && <p>在当前范围内未找到依据，请补充活动名称或调整检索范围。</p>
-      )}
-    </article>
-  )
+const errorLabels: Record<number, string> = {
+  409: '会话已更新，请先核对记录。',
+  422: '可用文档发生变化，请核对更新后的检索范围。',
+  502: '回答生成或核验失败，问题已保留。',
+  503: '检索服务暂时不可用，问题已保留。',
 }
 
 type Props = {
@@ -80,10 +56,20 @@ type Props = {
   active: boolean
   documents: KnowledgeDoc[]
   cloudEnabled: boolean
+  generationEnabled: boolean
+  admin: boolean
   refresh: () => void
 }
 
-export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }: Props) {
+export function KnowledgeQA({
+  owner,
+  active,
+  documents,
+  cloudEnabled,
+  generationEnabled,
+  admin,
+  refresh,
+}: Props) {
   const [sessionId, setSessionId] = useState('')
   const [selection, setSelection] = useState<string>()
   const [question, setQuestion] = useState('')
@@ -119,7 +105,7 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
     },
     onError: (error) => {
       if (!(error instanceof ApiError)) return
-      if (error.status === 404 || error.status === 409) void conversation.refetch()
+      if (sessionId && [404, 409, 422].includes(error.status)) void conversation.refetch()
       if (error.status === 403 || error.status === 422) refresh()
     },
     onSettled: () => {
@@ -147,8 +133,11 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
   const last = conversation.data?.turns.at(-1)
   const scope = selection ?? last?.documentId ?? ''
   const ready = new Map(documents.filter((d) => d.status === 'ready').map((d) => [d.id, d]))
-  const status = ask.error instanceof ApiError ? ask.error.status : undefined
+  const failure = ask.error instanceof ApiError ? ask.error : undefined
+  const status = failure?.status
   const unavailable = !!scope && (!ready.has(scope) || status === 422)
+  const passages =
+    failure?.passages?.filter(({ id }) => ready.has(id) && (!scope || scope === id)) ?? []
   const cloud = cloudEnabled && (!scope || ready.get(scope)?.cloud)
   const disabled =
     busy || unavailable || !ready.size || (!!sessionId && !conversation.isSuccess)
@@ -238,7 +227,7 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
       </aside>
       <section aria-label="知识问答">
         <div className="qaLog" role="log" aria-label="问答记录" ref={log}>
-          {!sessionId && !ask.isPending ? (
+          {!sessionId && !ask.isPending && !passages.length ? (
             <div className="qaWelcome">
               <BookOpen size={29} />
               <h2>{ready.size ? '想了解什么规则？' : '暂无可检索文档'}</h2>
@@ -265,7 +254,8 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
                 <p>请前往「文档管理」查看索引进度，或联系管理员上传文档。</p>
               )}
             </div>
-          ) : sessionId && conversation.isPending ? (
+          ) : sessionId &&
+            (conversation.isPending || (status === 422 && conversation.isFetching)) ? (
             <p className="empty" role="status">
               正在读取问答…
             </p>
@@ -282,15 +272,22 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
             </div>
           ) : (
             conversation.data?.turns.map((turn) => (
-              <Answer key={turn.id} turn={turn} documents={ready} />
+              <Answer key={turn.id} turn={turn} documents={ready} admin={admin} />
             ))
           )}
           {ask.isPending && (
             <article>
               <p className="qaQuestion">{question}</p>
-              <p className="qaNote" role="status">
-                正在检索文档…
-              </p>
+              <Progress
+                requestId={cloud && generationEnabled ? ask.variables.requestId : undefined}
+              />
+            </article>
+          )}
+          {!!passages.length && (
+            <article>
+              <p className="qaQuestion">{question}</p>
+              <p className="qaNote">本次未生成回答，可先核对相关原文。</p>
+              <Passages documents={ready} citations={passages} />
             </article>
           )}
         </div>
@@ -305,9 +302,10 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
           ) : (
             ask.isError && (
               <p role="alert">
-                {status === 409
-                  ? '会话已更新，请核对记录后重试。'
-                  : '提问失败，问题已保留，请重试。'}
+                {errorLabels[status ?? 0] ?? '提问失败，问题已保留。'}
+                <button type="submit" className="clearFilters" disabled={disabled}>
+                  重试
+                </button>
               </p>
             )
           )}
@@ -371,9 +369,11 @@ export function KnowledgeQA({ owner, active, documents, cloudEnabled, refresh }:
             </div>
           </div>
           <small>
-            {cloud
-              ? '当前问题和获准的云端文档片段可能发送给百炼。本机文档和历史会话不会外发。'
-              : '仅在本机检索。回答引用文档原句。'}
+            {!cloud
+              ? '仅在本机检索。回答引用文档原句。'
+              : generationEnabled
+                ? '当前问题和获准的云端材料可能发给百炼和 DeepSeek。百炼不接收历史对话。DeepSeek 还会接收同会话同范围最近最多三轮仍有效的云端问答。本机文档不外发。'
+                : '当前问题和获准的云端文档片段可能发送给百炼。本机文档和历史会话不会外发。'}
           </small>
         </form>
       </section>

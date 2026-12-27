@@ -1,19 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import {
   ConflictException,
-  ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common'
 import type { DataSource, EntityManager } from 'typeorm'
-import type { Citation, KnowledgeAsk, KnowledgeConversation } from '@flowpilot/contracts'
+import type {
+  Citation,
+  KnowledgeAsk,
+  KnowledgeConversation,
+  KnowledgeTurn,
+  KnowledgeStage,
+} from '@flowpilot/contracts'
+import { answerKnowledge, type Gateway, visibleDocs, type Retrieval } from '@flowpilot/database'
+
 import {
-  answerKnowledge,
-  paragraphNumbers,
-  retainsKnowledgeAccess,
-  visibleDocs,
-  type Retrieval,
-} from '@flowpilot/database'
+  groundedAnswer,
+  positions,
+  checkSources,
+  type Context,
+  type Principal,
+} from './knowledge-answer'
 
 type Reader = Pick<EntityManager, 'query'>
 type Source = {
@@ -22,25 +29,34 @@ type Source = {
   ordinal: number
   start: number
   end: number
+  local?: boolean
 }
 type Turn = {
   id: string
   question: string
   documentId: string | null
   count: number
+  answer: KnowledgeTurn['answer']
+  diagnostics: KnowledgeTurn['diagnostics']
+  dependencies: string[] | null
+  invalid: boolean
   sources: (Source & { title: string; passage: string })[]
 }
 
-// Store positions only. Read the original text through the same visibility gate as search.
-export async function conversation(
+// Read locations through today's permissions. Never return dependency ids to the client.
+async function readTurns(
   db: Reader,
   owner: string,
   admin: boolean,
   id: string,
-  latestOnly = false,
-): Promise<KnowledgeConversation> {
+  recent = false,
+) {
   const rows: Turn[] = await db.query(
-    `SELECT t.id, t.question, t.document_id AS "documentId",
+    `SELECT t.id, t.question, t.document_id AS "documentId",t.answer,t.dependencies,
+       CASE WHEN $2 THEN t.diagnostics END AS diagnostics,
+       EXISTS(SELECT 1 FROM unnest(t.dependencies) AS dep(id)
+         WHERE NOT EXISTS(SELECT 1 FROM knowledge_docs d WHERE d.id=dep.id
+           AND ${visibleDocs} AND d.cloud AND d.status='ready')) AS invalid,
        jsonb_array_length(t.sources) AS count,
        ARRAY(SELECT ref || jsonb_build_object('title',d.title,'passage',c.passage)
          FROM jsonb_array_elements(t.sources) WITH ORDINALITY AS s(ref,idx)
@@ -48,41 +64,63 @@ export async function conversation(
          JOIN knowledge_chunks c ON c.document_id=d.id AND c.ordinal=(ref->>'chunk')::int
          WHERE ${visibleDocs} AND d.status='ready' ORDER BY idx) AS sources
      FROM knowledge_turns t WHERE t.owner_id=$1 AND t.session_id=$3
-     ORDER BY t.position ${latestOnly ? 'DESC LIMIT 1' : 'ASC'}`,
+     ORDER BY t.position ${recent ? 'DESC LIMIT 3' : 'ASC'}`,
     [owner, admin, id],
   )
   if (!rows.length) throw new NotFoundException()
-  return {
-    id,
-    turns: rows.map(({ id, question, documentId, sources, count }) => ({
-      id,
-      question,
-      documentId,
-      unavailable: sources.length < count,
-      citations: sources.map(({ id, chunk, ordinal, title, passage, start, end }) => ({
-        id,
-        title,
-        passage,
-        ordinal: latestOnly ? chunk : ordinal,
-        quote: passage.slice(start, end),
-      })),
-    })),
-  }
+  return rows
 }
 
-async function positions(db: Reader, owner: string, admin: boolean, hits: Citation[]) {
-  if (!hits.length) return []
-  const docs: { id: string; body: string }[] = await db.query(
-    `SELECT id,body FROM knowledge_docs d WHERE ${visibleDocs} AND d.status='ready' AND id=ANY($3::uuid[])`,
-    [owner, admin, hits.map((c) => c.id)],
-  )
-  const paragraphs = new Map(docs.map((d) => [d.id, paragraphNumbers(d.body)]))
-  return hits.map(({ id, ordinal: chunk, passage, quote }): Source => {
-    const ordinal = paragraphs.get(id)?.[chunk - 1]
-    const start = passage.indexOf(quote)
-    if (!ordinal || start < 0) throw new UnprocessableEntityException()
-    return { id, chunk, ordinal, start, end: start + quote.length }
-  })
+function toTurn(row: Turn, useChunks = false): KnowledgeTurn {
+  const { id, question, documentId, answer, sources, count, diagnostics } = row
+  const unavailable = row.invalid || sources.length < count
+  const turn: KnowledgeTurn = { id, question, documentId, unavailable, citations: [] }
+  if (answer && unavailable) return turn
+  if (answer) turn.answer = answer
+  if (diagnostics) turn.diagnostics = diagnostics
+  for (const { id, chunk, ordinal, title, passage, start, end, local } of sources) {
+    const hits = local ? (turn.local ??= []) : turn.citations
+    hits.push({
+      id,
+      title,
+      passage,
+      ordinal: useChunks ? chunk : ordinal,
+      quote: passage.slice(start, end),
+    })
+  }
+  return turn
+}
+
+export async function conversation(
+  db: Reader,
+  owner: string,
+  admin: boolean,
+  id: string,
+): Promise<KnowledgeConversation> {
+  const rows = await readTurns(db, owner, admin, id)
+  return { id, turns: rows.map((row) => toTurn(row)) }
+}
+
+function history(rows: Turn[], documentId: string | null) {
+  const context: Context = { history: [], dependencies: [], anchors: [] }
+  for (const row of rows) {
+    const turn = toTurn(row, true)
+    if (
+      turn.documentId !== documentId ||
+      turn.unavailable ||
+      turn.local ||
+      !turn.answer ||
+      !row.dependencies?.length
+    )
+      break
+    context.history.unshift({
+      question: turn.question,
+      answer: turn.answer.claims.map((c) => c.text).join('\n') || '本轮未找到依据。',
+    })
+    context.dependencies.push(...row.dependencies)
+    context.anchors.push(...turn.citations)
+  }
+  return context
 }
 
 // Serialize only the short write with deletion. No locks are held during external calls.
@@ -129,44 +167,60 @@ async function replay(
 
 export async function askKnowledge(
   db: DataSource,
-  owner: string,
-  admin: boolean,
+  principal: Principal,
   input: KnowledgeAsk,
   provider?: Retrieval,
+  gateway?: Gateway,
+  stage: (value: KnowledgeStage) => void = () => {},
 ) {
+  const { owner, admin } = principal
   const { question, sessionId, previousId, requestId, documentId = null } = input
   const existing = await replay(db, owner, input)
   if (existing) return conversation(db, owner, admin, existing)
-  const last = sessionId
-    ? (await conversation(db, owner, admin, sessionId, true)).turns[0]
-    : undefined
+  const rows = sessionId ? await readTurns(db, owner, admin, sessionId, true) : []
+  const last = rows[0] && toTurn(rows[0], true)
   if (last?.id !== previousId) throw new ConflictException()
-  if (documentId) {
-    const [doc] = await db.query(
-      `SELECT id FROM knowledge_docs d WHERE ${visibleDocs} AND id=$3 AND status='ready'`,
-      [owner, admin, documentId],
-    )
-    if (!doc) throw new UnprocessableEntityException()
-  }
-  const context = last?.documentId === documentId ? last : undefined
-  const hits = await answerKnowledge(
-    db,
-    owner,
-    admin,
-    question,
-    provider,
-    documentId,
-    context?.citations ?? [],
-    context && (context.unavailable || !context.citations.length),
+  const [scope] = await db.query(
+    `SELECT bool_or(d.cloud) AS cloud FROM knowledge_docs d WHERE ${visibleDocs} AND status='ready'
+      AND ($3::uuid IS NULL OR id=$3)`,
+    [owner, admin, documentId],
   )
-  if (!(await retainsKnowledgeAccess(db, owner, admin))) throw new ForbiddenException()
-  const sources = await positions(db, owner, admin, hits)
+  if (documentId && scope.cloud === null) throw new UnprocessableEntityException()
+  const context = last?.documentId === documentId ? last : undefined
+  const generated =
+    provider && scope.cloud && gateway?.provider === 'deepseek'
+      ? await groundedAnswer(
+          db,
+          principal,
+          input,
+          provider,
+          gateway,
+          history(rows, documentId),
+          stage,
+        )
+      : undefined
+  const hits =
+    generated?.citations ??
+    (await answerKnowledge(
+      db,
+      owner,
+      admin,
+      question,
+      provider,
+      documentId,
+      context?.citations ?? [],
+      context && (context.unavailable || !context.citations.length),
+      principal.authSessionId,
+    ))
+  const refs = await positions(db, owner, admin, [...hits, ...(generated?.local ?? [])])
+  const sources = refs.map((r, i) => (i < hits.length ? r : { ...r, local: true }))
   const id = await db.transaction(async (tx) => {
     if (sessionId) await lockSession(tx, owner, sessionId)
+    await checkSources(tx, principal, generated?.dependencies ?? [], true)
     const next = sessionId ?? randomUUID()
     const [saved] = await tx.query(
-      `INSERT INTO knowledge_turns(owner_id,id,session_id,position,question,document_id,sources)
-       VALUES($1,$2,$3,COALESCE((SELECT position FROM knowledge_turns WHERE owner_id=$1 AND session_id=$3 AND id=$4),0)+1,$5,$6,$7)
+      `INSERT INTO knowledge_turns(owner_id,id,session_id,position,question,document_id,sources,answer,dependencies,diagnostics)
+       VALUES($1,$2,$3,COALESCE((SELECT position FROM knowledge_turns WHERE owner_id=$1 AND session_id=$3 AND id=$4),0)+1,$5,$6,$7,$8,$9,$10)
        ON CONFLICT DO NOTHING RETURNING session_id`,
       [
         owner,
@@ -176,6 +230,9 @@ export async function askKnowledge(
         question,
         documentId,
         JSON.stringify(sources),
+        generated?.answer ?? null,
+        generated?.dependencies ?? null,
+        generated?.diagnostics ?? null,
       ],
     )
     if (saved) return next

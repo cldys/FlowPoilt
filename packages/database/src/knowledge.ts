@@ -2,25 +2,31 @@ import type { DataSource } from 'typeorm'
 import { recordRetrieval, type Retrieval } from './dashscope'
 import type { Citation } from '@flowpilot/contracts'
 import { features, passages } from './knowledge-text'
+import { cloudCandidates, evidenceContext, visibleDocs } from './knowledge-evidence'
+
+export { visibleDocs }
 
 export function paragraphNumbers(body: string) {
   return Array.from(passages(body), (part) => part.paragraph)
 }
-
-// Apply permissions before either retrieval branch. The same guard is used for direct links.
-export const visibleDocs = "(d.visibility='public' OR ($2::boolean AND d.owner_id=$1))"
 
 // Provider calls can outlive a role grant. Check again before reranking and saving.
 export async function retainsKnowledgeAccess(
   db: Pick<DataSource, 'query'>,
   owner: string,
   admin: boolean,
+  authSessionId?: string,
 ) {
   const [access] = await db.query(
     `SELECT bool_or(permission_code='workflow:manage-own') AS allowed,
             bool_or(permission_code='admin:manage') AS admin
-       FROM user_roles JOIN role_permissions USING(role_code) WHERE user_id=$1`,
-    [owner],
+       FROM user_roles ur JOIN role_permissions USING(role_code)
+       JOIN users u ON u.id=ur.user_id AND u.active
+       WHERE ur.user_id=$1 AND ($2::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM auth_sessions s WHERE s.id=$2 AND s.user_id=u.id
+           AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+       ))`,
+    [owner, authSessionId ?? null],
   )
   return Boolean(access.allowed && (!admin || access.admin))
 }
@@ -30,13 +36,15 @@ async function candidates(
   owner: string,
   admin: boolean,
   question: string,
-  provider?: Retrieval,
+  mode?: Retrieval | 'local',
   signal?: AbortSignal,
   documentId: string | null = null,
+  authSessionId?: string,
 ): Promise<Hit[]> {
   const q = features(question)
   if (!q.terms.length) return []
   const rows: Hit[] = []
+  const provider = mode === 'local' ? undefined : mode
   // Old and local-only documents never go to a cloud model, even after enabling it.
   const hasCloud =
     provider &&
@@ -48,6 +56,12 @@ async function candidates(
       )
     ).length > 0
   const log = (call: Parameters<typeof recordRetrieval>[2]) => recordRetrieval(db, owner, call)
+  if (
+    hasCloud &&
+    authSessionId &&
+    !(await retainsKnowledgeAccess(db, owner, admin, authSessionId))
+  )
+    return []
   for (const cloud of hasCloud ? [true, false] : [false]) {
     const vector = cloud
       ? (await provider!.embed([question], 'query', log, signal))[0]
@@ -74,12 +88,12 @@ async function candidates(
         admin,
         q.terms.slice(0, 100).join(' | '),
         vector,
-        hasCloud ? cloud : null,
+        mode === 'local' ? false : hasCloud ? cloud : null,
         documentId,
       ],
     )
     if (cloud && hits.length) {
-      if (!(await retainsKnowledgeAccess(db, owner, admin))) return []
+      if (!(await retainsKnowledgeAccess(db, owner, admin, authSessionId))) return []
       const ranked = await provider!.rank(
         question,
         hits.map((h) => h.passage),
@@ -238,10 +252,11 @@ export async function answerKnowledge(
   owner: string,
   admin: boolean,
   question: string,
-  provider: Retrieval | undefined,
+  provider: Retrieval | 'local' | undefined,
   documentId: string | null,
   previous: Citation[],
   previousUnavailable = false,
+  authSessionId?: string,
 ): Promise<Citation[]> {
   const field = parseQuestion(question)
   const context = field.followup ? previous : []
@@ -260,6 +275,7 @@ export async function answerKnowledge(
     provider,
     undefined,
     documentId ?? anchor?.id ?? null,
+    authSessionId,
   )
   if (!rows.length) return []
   if (!field.evidence && !anchor) return selectQuotes(rows, field.topic, true)
@@ -280,6 +296,81 @@ export async function answerKnowledge(
     if (new Set(related.map((c) => c.ordinal)).size > 1) return []
   }
   return related.slice(0, 3)
+}
+
+type RetrievalCall = Parameters<typeof recordRetrieval>[2]
+
+// Independent Q&A uses cloud passages directly. Only the local-only branch
+// keeps the original sentence selector, and its output stays separate.
+export async function knowledgeEvidence(
+  db: DataSource,
+  owner: string,
+  admin: boolean,
+  question: string,
+  provider: Retrieval,
+  documentId: string | null,
+  options: {
+    authSessionId?: string
+    signal: AbortSignal
+    anchors: Pick<Citation, 'id' | 'ordinal'>[]
+    stage: (value: 'search' | 'rank') => void
+    onCall: (call: RetrievalCall) => void
+  },
+) {
+  const { signal, anchors, stage, onCall } = options
+  signal.throwIfAborted()
+  stage('search')
+  const result = {
+    evidence: [] as Citation[],
+    local: [] as Citation[],
+    vector: 0,
+    lexical: 0,
+    unique: 0,
+  }
+  const scope: [string, boolean, string | null] = [owner, admin, documentId]
+  const [available] = await db.query(
+    `SELECT bool_or(d.cloud) AS cloud,bool_or(NOT d.cloud) AS local FROM knowledge_docs d
+     WHERE ${visibleDocs} AND d.status='ready' AND ($3::uuid IS NULL OR d.id=$3)`,
+    scope,
+  )
+  if (!(await retainsKnowledgeAccess(db, owner, admin, options.authSessionId))) return result
+  const log = async (call: RetrievalCall) => {
+    await recordRetrieval(db, owner, call)
+    onCall(call)
+  }
+  if (available.cloud) {
+    signal.throwIfAborted()
+    const [embedding] = await provider.embed([question], 'query', log, signal)
+    signal.throwIfAborted()
+    const { hits, vector, lexical } = await cloudCandidates(db, scope, question, embedding!)
+    if (!(await retainsKnowledgeAccess(db, owner, admin, options.authSessionId))) return result
+    if (hits.length) {
+      signal.throwIfAborted()
+      stage('rank')
+      const ranked = await provider.rank(
+        question,
+        hits.map((h) => h.passage),
+        log,
+        signal,
+      )
+      signal.throwIfAborted()
+      const top = ranked.slice(0, 8).map(({ index, score }) => ({
+        id: hits[index]!.id,
+        ordinal: hits[index]!.ordinal,
+        rerankScore: score,
+      }))
+      const evidence = await evidenceContext(db, scope, top, anchors)
+      if (!(await retainsKnowledgeAccess(db, owner, admin, options.authSessionId)))
+        return result
+      Object.assign(result, { evidence, vector, lexical, unique: hits.length })
+    }
+  }
+  if (available.local) {
+    const local = await answerKnowledge(db, owner, admin, question, 'local', documentId, [])
+    result.local = await currentCitations(db, owner, admin, local)
+  }
+  signal.throwIfAborted()
+  return result
 }
 
 function propertyQuotes(rows: Hit[], evidence: RegExp, subject: string, section: SectionFor) {

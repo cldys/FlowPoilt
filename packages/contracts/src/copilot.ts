@@ -97,6 +97,7 @@ export type KnowledgePreview = {
   replaced: string[]
   skipped: string[]
   rejected: string[]
+  duplicates?: string[]
 }
 export const knowledgeQuestion = z.strictObject({ question: plain(500) })
 export const knowledgeAsk = knowledgeQuestion
@@ -109,12 +110,36 @@ export const knowledgeAsk = knowledgeQuestion
   .refine((q) => Boolean(q.sessionId) === Boolean(q.previousId))
 export type KnowledgeAsk = z.infer<typeof knowledgeAsk>
 export type KnowledgeSession = { id: string; title: string; updatedAt: string }
+export type KnowledgeStage = 'search' | 'rank' | 'generate' | 'verify' | 'retry'
+export type KnowledgeAnswer = {
+  status: 'answered' | 'insufficient' | 'clarify'
+  claims: { text: string; refs: number[] }[]
+}
+export type KnowledgeDiagnostics = {
+  vector: number
+  lexical: number
+  unique: number
+  evidence: number
+  references: number
+  rounds: number
+  elapsedMs: number
+  calls: {
+    kind: string
+    model: string
+    elapsedMs: number
+    tokens: number | null
+    status: string
+  }[]
+}
 export type KnowledgeTurn = {
   id: string
   question: string
   documentId: string | null
   citations: Citation[]
   unavailable: boolean
+  answer?: KnowledgeAnswer
+  local?: Citation[]
+  diagnostics?: KnowledgeDiagnostics
 }
 export type KnowledgeConversation = { id: string; turns: KnowledgeTurn[] }
 export const searchKnowledgeArgs = z.strictObject({})

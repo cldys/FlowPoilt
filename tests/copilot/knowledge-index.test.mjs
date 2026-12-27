@@ -114,8 +114,10 @@ test('超过旧单篇、字数与切片上限的长文按十片串行索引到�
     [{ ordinal: 501, passage: '末段可检索' }],
   )
   assert.equal(database.paragraphNumbers(body).at(-1), 501)
+  await rollbackAfterImport(db)
   await assert.rejects(db.undoLastMigration(), /旧版.*300/)
   assert.equal(await status(id), 'ready')
+  await db.runMigrations()
   assert.equal(await db.showMigrations(), false)
 })
 
@@ -265,10 +267,19 @@ test('回收过期任务后原执行者再返回不会破坏已恢复的索引',
   ])
 })
 
+async function rollbackAfterImport(db) {
+  const index = db.migrations.findIndex(
+    (m) => m.constructor.name === 'KnowledgeImport1797292817000',
+  )
+  assert.ok(index >= 0)
+  for (let i = db.migrations.length - 1; i > index; i--) await db.undoLastMigration()
+}
+
 test('迁移往返保留旧资料，新版建立索引时只有原版可检索', async (t) => {
   const { db, owner, enqueue, status } = await setup(t)
   const old = await enqueue('会员赠券金额为 10 元券。', false)
   await database.indexNextDocument(db)
+  await rollbackAfterImport(db)
   await db.undoLastMigration()
   await db.runMigrations()
   const next = await enqueue('会员赠券金额为 20 元券。')

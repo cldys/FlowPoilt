@@ -57,11 +57,17 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
   }
   await db.runMigrations()
   const actors = {}
+  const sessions = new Map()
   for (const key of ['operator', 'other', 'admin', 'reviewb', 'reviewc']) {
     const [{ id }] = await db.query(
-      "INSERT INTO users(email,display_name,password_hash,active) VALUES($1,$2,'',false) RETURNING id",
+      "INSERT INTO users(email,display_name,password_hash,active) VALUES($1,$2,'',true) RETURNING id",
       [key + '@example.invalid', key],
     )
+    const [session] = await db.query(
+      "INSERT INTO auth_sessions(user_id,expires_at) VALUES($1,now()+interval '2 hours') RETURNING id",
+      [id],
+    )
+    sessions.set(id, session.id)
     const role = key.startsWith('review') ? 'approver' : key === 'other' ? 'operator' : key
     await db.query('INSERT INTO user_roles(user_id,role_code) VALUES($1,$2)', [id, role])
     const permissions = await db.query(
@@ -77,7 +83,7 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
     }
   }
   const services = { connect: async () => db, gateway: modelGateway, retrieval }
-  // Replace identity resolution in this isolated test module only. No login endpoint or user sessions.
+  // Test identities and session rows exist only in the disposable lab. No login endpoint or cookies.
   const resolveIdentity = SessionGuard.prototype.resolveSession
   SessionGuard.prototype.resolveSession = async function (req) {
     const profile = actors[req.headers['x-lab-actor'] ?? 'operator']
@@ -86,6 +92,7 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
       [profile.id],
     )
     return {
+      sessionId: sessions.get(profile.id),
       profile: {
         ...profile,
         permissions: profile.permissions.filter((code) =>

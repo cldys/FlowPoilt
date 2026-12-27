@@ -240,6 +240,12 @@
 .importChanges li b {
   flex: none;
 }
+.importDuplicates {
+  background: #fff7e6;
+}
+.importDuplicates summary {
+  color: #864f0b;
+}
 .importSelection .actions {
   margin-top: 6px;
 }
@@ -432,6 +438,41 @@
   margin-bottom: 14px;
   font-size: 15px;
 }
+.qaClaim {
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+.qaClaim + .qaClaim {
+  margin-top: 14px;
+}
+.qaClaim .qaEvidence {
+  margin-bottom: 0;
+  white-space: normal;
+}
+.qaPassageLabel {
+  margin: 14px 0 4px;
+  color: #535c74;
+  font-size: 13px;
+  font-weight: 600;
+}
+.qaDiagnostics {
+  margin-top: 12px;
+  color: #59617b;
+  font-variant-numeric: tabular-nums;
+}
+.qaDiagnostics summary {
+  width: fit-content;
+}
+.qaDiagnostics > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding: 6px 12px;
+  background: #f7f8fc;
+}
+.qaDiagnostics > div + div {
+  border-top: 1px solid var(--line);
+}
 .qaEvidence details {
   margin-top: 4px;
 }
@@ -450,6 +491,33 @@
 .qaEvidence mark {
   background: #fff1bc;
   color: inherit;
+}
+.qaEvidence details button {
+  color: var(--accent);
+  font-weight: 550;
+}
+.qaEvidence details button:hover {
+  text-decoration: underline;
+}
+.draftDialog.qaFullText {
+  width: min(760px, 85vw);
+}
+.qaFullText header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.qaFullText header button {
+  padding: 4px;
+}
+.qaFullText > div {
+  white-space: pre-wrap;
+  overflow-y: auto;
+  max-height: 62vh;
+  margin-top: 16px;
+  line-height: 1.9;
+  color: #414960;
 }
 .qaPanel form {
   margin: 14px 5% 18px;

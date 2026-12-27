@@ -120,7 +120,21 @@ export async function importDocuments(
   const batch = await readKnowledgeFiles(files)
   if (token === undefined) {
     await checkManager(db.manager, actor)
-    return (await compare(db.manager, actor, batch)).preview
+    const { preview } = await compare(db.manager, actor, batch)
+    // Advisory only. A different path never changes the version being replaced.
+    const existing: { title: string; digest: string }[] = await db.query(
+      `SELECT title,digest FROM (
+        SELECT title,encode(sha256(convert_to(body,'UTF8')),'hex') AS digest
+        FROM knowledge_docs WHERE visibility='public'
+      ) d WHERE digest=ANY($1::text[])`,
+      [batch.sources.map((d) => d.digest)],
+    )
+    const candidates = [...existing, ...batch.sources]
+    const duplicates = batch.sources.filter((d) =>
+      candidates.some((c) => c.title !== d.title && c.digest === d.digest),
+    )
+    if (duplicates.length) preview.duplicates = duplicates.map((d) => d.title)
+    return preview
   }
   return db.transaction(async (tx) => {
     // Serialize confirmations, deletion and promotion. A stale preview never authorizes a new target.

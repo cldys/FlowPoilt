@@ -17,6 +17,7 @@ export default function Knowledge({ who }: { who: Profile }) {
     documents: KnowledgeDoc[]
     canUpload: boolean
     cloudEnabled: boolean
+    generationEnabled: boolean
   }>({
     queryKey: ['knowledge', who.id, admin],
     queryFn: ({ signal }) => api('/knowledge', undefined, 'GET', signal),
@@ -89,6 +90,8 @@ export default function Knowledge({ who }: { who: Profile }) {
             active={tab === 'qa' && list.isSuccess}
             documents={list.data.documents}
             cloudEnabled={list.data.cloudEnabled}
+            generationEnabled={list.data.generationEnabled}
+            admin={manage}
             refresh={refresh}
           />
         )}

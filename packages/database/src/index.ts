@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { KnowledgeAnswers1797292818000 } from './migrations/1797292818000-knowledge-answers'
 import { KnowledgeImport1797292817000 } from './migrations/1797292817000-knowledge-import'
 import { KnowledgeTurns1797292816000 } from './migrations/1797292816000-knowledge-turns'
 import { CallDiagnostics1797292815000 } from './migrations/1797292815000-call-diagnostics'
@@ -53,6 +54,7 @@ export function createDatabase(config: Config) {
       CallDiagnostics1797292815000,
       KnowledgeTurns1797292816000,
       KnowledgeImport1797292817000,
+      KnowledgeAnswers1797292818000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },
