@@ -117,7 +117,10 @@ test('本地历史不出站，百炼只重排有权读取的候选，异常索�
   assert.equal((await ask(session, input)).at(-1).type, 'error')
   assert.ok(!JSON.stringify(cloud.sent.at(-1)).match(/本机保留|保密/))
   const n = cloud.sent.length
-  await ask(session, { ...input, source: 'demo' })
+  for (const source of ['demo', 'cases']) {
+    const rejected = await http('ai/sessions/' + session.id + '/messages', { ...input, source })
+    assert.equal(rejected.status, 400)
+  }
   assert.equal(cloud.sent.length, n)
 })
 test('百炼分批索引返回维度错误时整篇回滚，失败尝试保留，旧文档可跨迁移读回', async (t) => {
@@ -155,7 +158,11 @@ test('浏览器显式选择百炼，引用重排后的原句并展示 DeepSeek �
   const { api, db, browser } = await lab(t, cloud)
   const flow = await api('workflows', { title: '引用验证', brief: '' }, 'admin')
   const p = await browser(flow.id, 'admin')
-  await p.getByText(/可切换至DeepSeek/).waitFor()
+  const source = p.getByLabel('回复来源')
+  await source
+    .locator('option', { hasText: 'DeepSeek · deepseek-flash' })
+    .waitFor({ state: 'attached' })
+  assert.equal(await source.inputValue(), 'model')
   await p.getByRole('button', { name: '知识库', exact: true }).click()
   const mode = p.getByLabel('索引方式')
   assert.equal(await mode.inputValue(), 'local')
@@ -167,6 +174,7 @@ test('浏览器显式选择百炼，引用重排后的原句并展示 DeepSeek �
   await database.indexNextDocument(db, cloud.retrieval)
   await p.getByText(/可检索 · 百炼/).waitFor()
   await p.getByText('根据文档提问').click()
+  assert.equal(await source.inputValue(), 'knowledge')
   await send(p, '赠券金额是多少')
   await p.getByText(/出处 · 会员活动 · 第 2 段 · 百炼重排/).click()
   assert.match(await p.locator('mark').innerText(), /20 元/)

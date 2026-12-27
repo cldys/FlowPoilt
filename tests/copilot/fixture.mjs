@@ -185,3 +185,28 @@ export async function send(page, text) {
   await page.getByLabel('给助手的指令').fill(text)
   await page.getByRole('button', { name: '发送', exact: true }).click()
 }
+
+export function modelReplies(gateway, ...replies) {
+  return gateway((_, frame) => {
+    const reply = replies.shift()
+    if (typeof reply === 'string') {
+      frame({ choices: [{ delta: { content: reply }, finish_reason: 'stop' }] })
+      return
+    }
+    const args = JSON.stringify({ edit: reply })
+    const delta = { tool_calls: [{ index: 0, function: { name: 'propose', arguments: args } }] }
+    frame({ choices: [{ delta, finish_reason: 'tool_calls' }] })
+  })
+}
+
+export const rewardFindings = [
+  { nodeId: 'condition', field: 'operator' },
+  { nodeId: 'coupon', field: 'limit' },
+]
+
+export const raiseThreshold = {
+  kind: 'configure',
+  updates: [
+    { nodeId: 'condition', field: 'when.rules.1.value', value: 15000, reason: '调整实付门槛' },
+  ],
+}

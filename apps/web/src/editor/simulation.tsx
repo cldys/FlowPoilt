@@ -79,7 +79,6 @@ function defaultTemplate(def: WorkflowDefinition): TemplateName {
   return 'levels'
 }
 type Props = {
-  candidate?: { sample: SimulationExample; brief: string }
   workflowId: string
   document: WorkflowDocument
   revision: number
@@ -94,7 +93,6 @@ type Operation =
   | { id: string }
   | { command: SimulationCommand; run?: SimulationRun; sample: SimulationExample }
 export function SimulationLab({
-  candidate,
   workflowId,
   document,
   revision,
@@ -118,16 +116,13 @@ export function SimulationLab({
     gcTime: 0,
   })
   const [choice, setChoice] = useState<number | 'history'>(() =>
-    candidate ? -1 : simulationTemplateOrder.indexOf(defaultTemplate(definition)),
+    simulationTemplateOrder.indexOf(defaultTemplate(definition)),
   )
-  const [custom, setCustom] = useState<
-    | {
-        sample: SimulationExample
-        plan?: Candidate
-        brief?: string
-      }
-    | undefined
-  >(candidate)
+  const [custom, setCustom] = useState<{
+    sample: SimulationExample
+    plan?: Candidate
+    brief?: string
+  }>()
   const [editing, setEditing] = useState<string>()
   const [editError, setEditError] = useState('')
   const [run, setRun] = useState<SimulationRun>()

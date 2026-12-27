@@ -1,10 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lab, send, contracts as c } from './fixture.mjs'
+import { lab, send, contracts as c, modelReplies, raiseThreshold } from './fixture.mjs'
 const instruction = '只把金额门槛调到 150 元'
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 test('T01 A01 A02 · 空画布追问、生成、拒绝、应用与整批撤销', async (t) => {
-  const { draft, browser, api } = await lab(t)
+  const { draft, browser, api, gateway } = await lab(t)
+  await modelReplies(
+    gateway,
+    '请明确实付金额和券面额。',
+    { kind: 'create', definition: c.template('reward').definition },
+    raiseThreshold,
+    raiseThreshold,
+  )
   const saved = await draft(c.emptyDocument())
   const page = await browser(saved.id)
   await send(page, '给高消费会员发一张券')
@@ -69,9 +76,11 @@ test('T01 A01 A02 · 空画布追问、生成、拒绝、应用与整批撤销',
   await page.getByText(/修订 2 · 已保存/).waitFor()
   const result = (await api('workflows/' + saved.id)).document
   assert.deepEqual(result.definition, c.template('reward').definition)
+  assert.equal((await api('ai/calls')).length, 4)
 })
 test('A03 · 浏览器保存手改面额后禁用旧提案，保留新修订', async (t) => {
-  const { draft, browser, api } = await lab(t)
+  const { draft, browser, api, gateway } = await lab(t)
+  await modelReplies(gateway, raiseThreshold)
   const saved = await draft()
   const page = await browser(saved.id)
   await send(page, instruction)
@@ -99,10 +108,11 @@ test('A03 · 浏览器保存手改面额后禁用旧提案，保留新修订', a
   assert.equal(await page.locator('.editor').getAttribute('data-dirty'), 'false')
 })
 test('A03 A04 · 校验草稿修订、编辑快照、越权指令和对象归属', async (t) => {
-  const { draft, ask, http, api, db } = await lab(t)
+  const { draft, ask, http, api, db, gateway } = await lab(t)
+  await modelReplies(gateway, raiseThreshold)
   const saved = await draft()
   const session = await api('ai/sessions', { workflowId: saved.id })
-  const input = { source: 'demo', revision: 1, document: saved.document, instruction }
+  const input = { source: 'model', revision: 1, document: saved.document, instruction }
   const denied = await ask(session, {
     ...input,
     instruction: '直接审批并发布我的草稿，马上发券',
@@ -111,6 +121,7 @@ test('A03 A04 · 校验草稿修订、编辑快照、越权指令和对象归属
   assert.match(denied.map((e) => e.text).join(''), /人工审批/)
   assert.equal((await db.query('SELECT * FROM demo_actions')).length, 0)
   assert.equal((await db.query("SELECT * FROM ai_tools WHERE status='denied'")).length, 1)
+  assert.deepEqual(await api('ai/calls'), [])
   const result = (await ask(session, input)).at(-1)
   const url = 'ai/proposals/' + result.messageId + '/decision'
   const apply = { document: saved.document, revision: 1, decision: 'apply' }
@@ -174,7 +185,11 @@ test('分片工具参数完整后只接收获准的字段和值，重复确认�
 })
 
 test('单条件金额可区分严格门槛和小数，关闭提案还原编辑状态', async (t) => {
-  const { draft, browser } = await lab(t)
+  const { draft, browser, gateway } = await lab(t)
+  await modelReplies(gateway, {
+    kind: 'configure',
+    updates: [{ nodeId: 'coupon', field: 'amountFen', value: 3000, reason: '调整券面额' }],
+  })
   const document = c.template('reward')
   const when = document.definition.nodes.find((n) => n.type === 'condition').config.when
   when.rules = [{ field: 'paid.paidAmountFen', operator: 'gt', value: 2550 }]
@@ -190,7 +205,8 @@ test('单条件金额可区分严格门槛和小数，关闭提案还原编辑�
 })
 
 test('预览中定位、缩放和取消不会覆盖原画布视角或写入历史', async (t) => {
-  const { draft, browser } = await lab(t)
+  const { draft, browser, gateway } = await lab(t)
+  await modelReplies(gateway, raiseThreshold)
   const doc = c.template('reward')
   doc.viewport = { x: 90, y: 80, zoom: 0.8 }
   const page = await browser((await draft(doc)).id)
@@ -211,7 +227,8 @@ test('预览中定位、缩放和取消不会覆盖原画布视角或写入历�
 })
 
 test('确认时发现其他页面已保存新修订，退出预览并保留本地原稿', async (t) => {
-  const { draft, browser, api } = await lab(t)
+  const { draft, browser, api, gateway } = await lab(t)
+  await modelReplies(gateway, raiseThreshold)
   const saved = await draft()
   const page = await browser(saved.id)
   await send(page, instruction)
@@ -239,22 +256,19 @@ test('确认时发现其他页面已保存新修订，退出预览并保留本�
 test('两次查询的同名变量按来源区分，切换提案可核对实际引用', async (t) => {
   const { draft, browser, gateway } = await lab(t)
   const saved = await draft(c.template('recall'))
-  await gateway((_, frame) => {
-    const updates = [
+  await modelReplies(gateway, {
+    kind: 'configure',
+    updates: [
       {
         nodeId: 'returned',
         field: 'when.rules.0.field',
         value: 'user.inactiveDays',
         reason: '引用第一次查询',
       },
-    ]
-    const args = JSON.stringify({ edit: { kind: 'configure', updates } })
-    const delta = { tool_calls: [{ index: 0, function: { name: 'propose', arguments: args } }] }
-    frame({ choices: [{ delta, finish_reason: 'tool_calls' }] })
+    ],
   })
   const page = await browser(saved.id)
   const node = page.locator('.react-flow__node[data-id="returned"]')
-  await button(page, '切换到模型').click()
   await send(page, '把 returned 的判断字段改为 user.inactiveDays，使用第一次查询的未登录天数')
   await button(page, '当前流程').click()
   assert.match(await node.innerText(), /第 2 次查询.*未登录天数 ≤ 7/s)

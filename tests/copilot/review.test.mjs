@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { scoreReview } from './score.mjs'
 import test from 'node:test'
-import { lab, contracts as c } from './fixture.mjs'
+import { lab, contracts as c, modelReplies, rewardFindings } from './fixture.mjs'
 
 test('预审评测区分解析率、业务命中、误报和漏报', async (t) => {
   const { gateway } = await lab(t)
@@ -36,7 +36,9 @@ function broken() {
   return d
 }
 test('T05 · 错单定位、拒绝后确认两项修复，独立重跑才改变结果', async (t) => {
-  const { draft, browser, api, db } = await lab(t)
+  const { draft, browser, api, db, gateway } = await lab(t)
+  const review = JSON.stringify({ findings: rewardFindings })
+  await modelReplies(gateway, review, review)
   const saved = await draft(broken(), c.rewardBrief)
   const page = await browser(saved.id)
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -101,6 +103,10 @@ test('T05 · 错单定位、拒绝后确认两项修复，独立重跑才改变�
   )
   assert.equal((await db.query('SELECT * FROM demo_actions')).length, 0)
   assert.deepEqual((await api('workflows/' + saved.id)).document, broken())
+  assert.deepEqual(
+    (await api('ai/calls')).map((c) => c.promptVersion),
+    ['review-v1', 'review-v1'],
+  )
 })
 test('预审拒绝其他流程报告和过期快照，模型建议有分歧时不产生错误提案', async (t) => {
   const { draft, api, ask, http, gateway } = await lab(t)
@@ -124,28 +130,24 @@ test('预审拒绝其他流程报告和过期快照，模型建议有分歧时�
   const send = (s, x) => http('ai/sessions/' + s.id + '/messages', x)
   assert.equal((await send(other, input)).status, 404)
   assert.equal((await send(session, { ...input, document: c.template('reward') })).status, 409)
-  const findings = [
-    { nodeId: 'condition', field: 'operator' },
-    { nodeId: 'coupon', field: 'limit' },
-  ]
-  let response = []
-  await gateway((body, frame) => {
-    const content = JSON.stringify({ findings: response })
-    frame({ choices: [{ delta: { content }, finish_reason: 'stop' }] })
-  })
+  await modelReplies(
+    gateway,
+    '{"findings":[]}',
+    JSON.stringify({ findings: rewardFindings }),
+    '{"findings":[]}',
+  )
   const no = await ask(session, input)
   assert.equal(no.at(-1).patch, undefined)
   assert.match(no.map((e) => e.text).join(''), /存在分歧/)
-  response = findings
   const review = (await ask(session, input)).at(-1)
   assert.deepEqual(review.patch.after, c.template('reward'))
   assert.equal(review.call.promptVersion, 'review-v1')
   const valid = await ask(session, {
     ...input,
-    source: 'demo',
     review: {},
     document: c.template('reward'),
   })
   assert.equal(valid.at(-1).patch, undefined)
+  assert.equal(valid.at(-1).call.promptVersion, 'review-v1')
   assert.match(valid.map((e) => e.text).join(''), /不能代替逐单仿真/)
 })

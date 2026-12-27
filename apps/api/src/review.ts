@@ -12,8 +12,8 @@ import {
   type AssertionResult,
 } from '@flowpilot/contracts'
 import { requestModel, recordCall, type Gateway } from '@flowpilot/database'
-import { checkedPatch, intent, targets } from './proposals'
-import { configProposal } from './config-proposal'
+import { targets } from './proposals'
+import { checkedPatch, configProposal } from './config-proposal'
 
 export async function evidence(
   db: DataSource,
@@ -38,7 +38,7 @@ type ReviewContext = {
   db: DataSource
   owner: string
   messageId: string
-  gateway?: Gateway
+  gateway: Gateway
   signal: AbortSignal
   stage?: (text: string) => Promise<void>
   onCall?: (call: AiCall) => void
@@ -150,14 +150,22 @@ async function reviewWorkflow(
 }
 
 // Keep the precise four-field comparison only where it covers the entire brief and graph.
-const rewardShape = (s: string) => s.replace(/\s/g, '').replace(/\d+(?:\.\d+)?(?=元)/g, '#')
+function standardAmounts(instruction: string) {
+  const amounts: number[] = []
+  const normalize = (text: string) => text.replace(/\s/g, '')
+  const shape = normalize(instruction).replace(/\d+(?:\.\d{1,2})?(?=元)/g, (amount) => {
+    amounts.push(Math.round(Number(amount) * 100))
+    return '#'
+  })
+  if (amounts.length === 2 && shape === normalize(rewardBrief).replace(/\d+(?=元)/g, '#'))
+    return { thresholdFen: amounts[0]!, couponFen: amounts[1]! }
+}
 
 export async function review(
   input: AiInput,
   failures: AssertionResult[],
   ctx: ReviewContext,
 ): Promise<Result> {
-  const rule = intent(input.instruction, true)
   const after = structuredClone(input.document)
   const issues = validateGraph(after.definition)
   if (issues.length)
@@ -169,6 +177,7 @@ export async function review(
           .slice(0, 4)
           .join('。'),
     }
+  const rule = standardAmounts(input.instruction)
   const { amount, coupon } = targets(after)
   const condition = after.definition.nodes.find((n) => n.id === amount?.nodeId)
   const memberCheck =
@@ -188,29 +197,20 @@ export async function review(
     await recordCall(ctx.db.manager, ctx.owner, { messageId: ctx.messageId }, c)
     if (c.status === 'completed') await ctx.stage?.('校验预审结果')
   }
-  const gateway = input.source === 'model' ? ctx.gateway : undefined
-  if (input.source === 'model') {
-    if (!gateway) throw new BadRequestException('模型不可用，请检查模型配置或选择预置演示。')
-    await ctx.stage?.('等待模型预审')
-    if (
-      rule?.kind !== 'reward' ||
-      rewardShape(input.instruction) !== rewardShape(rewardBrief) ||
-      !memberCheck ||
-      !coupon ||
-      !amount ||
-      after.definition.nodes.length !== 6 ||
-      condition.config.when.rules.length !== 2 ||
-      !after.definition.edges.some(
-        (e) => e.source === condition.id && e.sourcePort === 'yes' && e.target === coupon.id,
-      )
+  const { gateway } = ctx
+  await ctx.stage?.('等待模型预审')
+  if (
+    !rule ||
+    !memberCheck ||
+    !coupon ||
+    !amount ||
+    after.definition.nodes.length !== 6 ||
+    condition.config.when.rules.length !== 2 ||
+    !after.definition.edges.some(
+      (e) => e.source === condition.id && e.sourcePort === 'yes' && e.target === coupon.id,
     )
-      return reviewWorkflow(input, failures, gateway, ctx.signal, log)
-  }
-  if (rule?.kind !== 'reward')
-    return { text: '预置演示仅支持会员满额礼预审。请切换到模型核对其他活动。' }
-  if (!amount || !coupon) return { text: '无法唯一定位实付条件和发券节点，请人工核对。' }
-  if (!memberCheck)
-    return { text: '会员资格条件缺失或未与实付条件同时生效，请先核对会员判断。' }
+  )
+    return reviewWorkflow(input, failures, gateway, ctx.signal, log)
   const changes: Proposal['changes'] = []
   const findings: Finding[] = []
   function change(
@@ -277,22 +277,20 @@ export async function review(
     )
     coupon.config.limit = 'campaign'
   }
-  if (gateway) {
-    const observed = await predictFindings(
-      gateway,
-      input.instruction,
-      input.document.definition,
-      failures,
-      ctx.signal,
-      log,
-    )
-    const keys = (rows: Finding[]) => rows.map((f) => f.nodeId + '/' + f.field).sort()
-    if (!isDeepStrictEqual(keys(observed), keys(findings)))
-      return {
-        text: '模型预审与规则校验存在分歧，未生成提案。请人工核对原文与失败明细。',
-        call,
-      }
-  }
+  const observed = await predictFindings(
+    gateway,
+    input.instruction,
+    input.document.definition,
+    failures,
+    ctx.signal,
+    log,
+  )
+  const keys = (rows: Finding[]) => rows.map((f) => f.nodeId + '/' + f.field).sort()
+  if (!isDeepStrictEqual(keys(observed), keys(findings)))
+    return {
+      text: '模型预审与规则校验存在分歧，未生成提案。请人工核对原文与失败明细。',
+      call,
+    }
   if (!changes.length)
     return {
       text: failures.length

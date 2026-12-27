@@ -12,7 +12,7 @@ export const aiInput = z.strictObject({
   revision: z.int().positive(),
   review: z.strictObject({ runId: z.uuid().optional() }).optional(),
   document: workflowDocument,
-  source: z.enum(['demo', 'model', 'knowledge', 'cases', 'preflight']),
+  source: z.enum(['model', 'knowledge', 'preflight']),
 })
 export type AiInput = z.infer<typeof aiInput>
 export type AiErrorCode =
@@ -164,12 +164,10 @@ export const proposalCommand = z.strictObject({
   edit: z.discriminatedUnion('kind', [
     creation,
     configuration,
-    z.strictObject({ kind: z.literal('reward'), thresholdFen: money, couponFen: money }),
     z.strictObject({ kind: z.literal('threshold'), thresholdFen: money }),
     z.strictObject({ kind: z.literal('face'), couponFen: money }),
   ]),
 })
-export type Command = z.infer<typeof proposalCommand>['edit']
 export function proposalToolFor(empty: boolean) {
   return {
     name: 'propose',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contracts, lab, send } from './fixture.mjs'
+import { contracts, lab, modelReplies, raiseThreshold, send } from './fixture.mjs'
 
 test('编排进度跟随真实步骤，确认前不改画布，结束后标明调用来源', async (t) => {
   const { draft, browser, gateway, api } = await lab(t)
@@ -26,7 +26,6 @@ test('编排进度跟随真实步骤，确认前不改画布，结束后标明�
   const step = turn.locator('[aria-current="step"]')
   const instruction = '只把优惠券面额改为 100 元'
   try {
-    await button('切换到模型').click()
     await send(page, instruction)
     await step.filter({ hasText: '等待模型生成建议' }).waitFor()
     assert.match(await turn.innerText(), /读取当前草稿/)
@@ -56,22 +55,21 @@ test('编排进度跟随真实步骤，确认前不改画布，结束后标明�
   assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
-test('停止后清除进行中提示，预置建议可拒绝且不产生调用', async (t) => {
-  const { draft, browser, api } = await lab(t)
-  const page = await browser((await draft()).id)
+test('拒绝模型提案后清除待确认提示，保持画布不变', async (t) => {
+  const { draft, browser, gateway, api } = await lab(t)
+  const saved = await draft()
+  await modelReplies(gateway, raiseThreshold)
+  const page = await browser(saved.id)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const turn = page.locator('.aiLog article').last()
-  await send(page, '检查画布')
-  await button('停止').click()
-  await turn.getByText('已停止，未修改画布。').waitFor()
-  assert.equal(await turn.locator('[aria-current="step"]').count(), 0)
   await send(page, '只把金额门槛调到 150 元')
   await button('拒绝').waitFor()
   assert.match(await turn.innerText(), /待确认/)
   await button('拒绝').click()
   await turn.getByText(/已拒绝，未修改画布/).waitFor()
   assert.doesNotMatch(await turn.innerText(), /待确认/)
-  assert.deepEqual(await api('ai/calls'), [])
+  assert.equal(await page.locator('.editor').getAttribute('data-dirty'), 'false')
+  assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
 test('PC 上长篇预审完成后从结果开头阅读，可展开查看核对阶段', async (t) => {
@@ -94,7 +92,6 @@ test('PC 上长篇预审完成后从结果开头阅读，可展开查看核对�
   await page.setViewportSize({ width: 1280, height: 720 })
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('规则预审').click()
-  await button('切换到模型').click()
   await button('开始预审').click()
   const log = page.getByRole('log')
   try {

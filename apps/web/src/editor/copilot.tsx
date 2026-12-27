@@ -5,9 +5,6 @@ import { Knowledge, Reference } from './knowledge'
 import { fitOptions, type DraftProposal, type PreviewTarget } from './canvas'
 import { ProposalSummary } from './proposal'
 import {
-  rewardBrief,
-  type SimulationExample,
-  simulationExample,
   workflowDocument,
   type WorkflowDocument,
   type Citation,
@@ -26,7 +23,6 @@ type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
   call?: AiCall
   messageId?: string
   patch?: DraftProposal
-  sample?: SimulationExample
   citations?: Citation[]
   state: 'active' | 'done' | 'error' | 'stopped'
 }
@@ -34,8 +30,6 @@ type Turn = Pick<AiInput, 'instruction' | 'source' | 'review'> & {
 // Selecting a model does not guarantee a call. A local check may have ended the turn.
 function originLabel({ citations, source, call, state }: Turn) {
   if (citations || source === 'knowledge') return '知识库检索'
-  if (source === 'cases') return '规则生成'
-  if (source === 'demo') return '预置演示'
   if (!call && state === 'done') return '未调用模型'
 }
 
@@ -124,7 +118,6 @@ export function Copilot({
   store,
   open,
   reviewTarget,
-  previewCase,
   preview,
   showPreview,
   close,
@@ -132,20 +125,19 @@ export function Copilot({
   store: EditorStore
   open: boolean
   reviewTarget?: { runId: string; brief?: string }
-  previewCase: (sample: SimulationExample, brief: string) => void
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
   const panel = useCopilotWidth(open)
   const [library, setLibrary] = useState(false)
   const [error, setError] = useState('')
-  const [source, setSource] = useState<AiInput['source']>('demo')
+  const [source, setSource] = useState<'model' | 'knowledge'>('model')
   const [input, setInput] = useState('')
   const [review, setReview] = useState<AiInput['review']>()
   function startReview(target: AiInput['review'], brief?: string) {
     setLibrary(false)
     setReview(target)
-    setSource((s) => (s === 'knowledge' || s === 'cases' ? 'demo' : s))
+    setSource('model')
     setInput(brief ?? store.getState().saved.brief)
   }
   useEffect(() => {
@@ -199,6 +191,7 @@ export function Copilot({
       ? { instruction: retry.instruction, source: retry.source, review: retry.review }
       : { instruction: input.trim(), source, review }
     if (!session || !question.instruction || active.current) return
+    if (question.source === 'model' && !session.available) return
     showPreview(undefined)
     const controller = new AbortController()
     active.current = controller
@@ -239,7 +232,6 @@ export function Copilot({
                   call: event.call,
                   patch,
                   citations: event.citations,
-                  sample: event.sample,
                   messageId: event.messageId,
                 }
             }
@@ -266,7 +258,7 @@ export function Copilot({
   }
   const nodes = store.getState().doc.definition.nodes
   const model = source === 'model'
-  const canChangeCoupon = nodes.filter((n) => n.type === 'coupon').length === 1
+  const unavailable = model && session?.available === false
   return (
     <aside
       style={open ? { width: panel.width } : { display: 'none' }}
@@ -310,59 +302,39 @@ export function Copilot({
           {error ||
             (!session
               ? '正在建立会话…'
-              : model
-                ? '发送后，模型将读取你的指令和当前流程。'
+              : !model
+                ? '知识库问答仅引用你有权限查看的原文。'
                 : session.available
-                  ? '可切换至' + session.modelLabel + '，按当前画布编排或预审。'
-                  : '模型不可用，可使用预置演示。')}{' '}
+                  ? '发送后，' + session.modelLabel + ' 将读取你的指令和当前流程。'
+                  : '')}{' '}
           助手无权审批、发布或发放权益。
           {session?.cloudSearch && ' 云端问答会将问题与获准原句交给已启用的模型。'}
         </p>
-        {!turns.length && !review && (source === 'demo' || source === 'model') && (
-          <button className="aiHint" onClick={() => setInput('检查当前画布的流程结构')}>
-            检查当前画布的流程结构
-          </button>
-        )}
-        {!turns.length &&
-          !review &&
-          (source === 'demo' || model) &&
-          (!nodes.length ? (
-            <button
-              className="aiHint"
-              onClick={() =>
-                setInput(
-                  model
-                    ? '用户注册后赠送 100 积分，等待 24 小时后发送一条欢迎短信，然后结束。'
-                    : rewardBrief,
-                )
-              }
-            >
-              {model ? '生成注册奖励流程' : '生成会员满额礼'}
+        {!turns.length && !review && model && session?.available && (
+          <>
+            <button className="aiHint" onClick={() => setInput('检查当前画布的流程结构')}>
+              检查当前画布的流程结构
             </button>
-          ) : model ? (
-            <button
-              className="aiHint"
-              onClick={() => setInput('请逐条解释当前流程的触发条件、分支和最终结果。')}
-            >
-              解释当前流程
-            </button>
-          ) : (
-            canChangeCoupon && (
-              <button className="aiHint" onClick={() => setInput('把券面额改为 30 元')}>
-                修改券面额
+            {!nodes.length ? (
+              <button
+                className="aiHint"
+                onClick={() =>
+                  setInput(
+                    '用户注册后赠送 100 积分，等待 24 小时后发送一条欢迎短信，然后结束。',
+                  )
+                }
+              >
+                生成注册奖励流程
               </button>
-            )
-          ))}
-        {!turns.length && !review && (
-          <button
-            className="aiHint"
-            onClick={() => {
-              setSource('cases')
-              setInput(store.getState().saved.brief)
-            }}
-          >
-            生成边界用例 · 会员满额礼
-          </button>
+            ) : (
+              <button
+                className="aiHint"
+                onClick={() => setInput('请逐条解释当前流程的触发条件、分支和最终结果。')}
+              >
+                解释当前流程
+              </button>
+            )}
+          </>
         )}
         {turns.map((t, i) => (
           <article key={i}>
@@ -385,14 +357,6 @@ export function Copilot({
             )}
             {t.answer && <p>{t.answer}</p>}
             {t.state === 'active' && <Progress turn={t} />}
-            {t.sample && (
-              <button
-                className="aiHint"
-                onClick={() => previewCase(simulationExample.parse(t.sample), t.instruction)}
-              >
-                在沙箱核对预期
-              </button>
-            )}
             {t.citations?.map((item) => (
               <Reference item={item} key={item.id + '-' + item.ordinal} />
             ))}
@@ -416,13 +380,11 @@ export function Copilot({
           void send()
         }}
       >
-        {!busy && source === 'demo' && session?.available && (
-          <div className="aiMode">
-            <small>{review ? '演示仅预审会员满额礼' : '更多活动可用模型编排'}</small>
-            <button type="button" onClick={() => setSource('model')}>
-              切换到模型
-            </button>
-          </div>
+        {unavailable && (
+          <small className="aiWarning" role="status">
+            模型不可用，请检查服务配置。
+            {review ? '取消预审后可选择知识库问答。' : '仍可选择知识库问答。'}
+          </small>
         )}
         {review && (
           <div>
@@ -447,11 +409,11 @@ export function Copilot({
           aria-label="给助手的指令"
           rows={3}
           placeholder={
-            source === 'cases'
-              ? '请粘贴会员满额礼的规则原文…'
-              : review
-                ? '请粘贴独立的活动规则原文…'
-                : '描述活动规则或想调整的条件…'
+            review
+              ? '请粘贴独立的活动规则原文…'
+              : model
+                ? '描述活动规则或想调整的条件…'
+                : '输入想查阅的知识库问题…'
           }
           maxLength={2000}
           value={input}
@@ -460,16 +422,14 @@ export function Copilot({
         <div>
           <select
             aria-label="回复来源"
-            disabled={busy}
+            disabled={busy || !!review || !session}
             value={source}
-            onChange={(e) => setSource(e.target.value as AiInput['source'])}
+            onChange={(e) => setSource(e.target.value === 'knowledge' ? 'knowledge' : 'model')}
           >
-            <option value="demo">预置演示</option>
-            {!review && <option value="knowledge">知识库问答</option>}
-            {!review && <option value="cases">生成边界用例 · 会员满额礼</option>}
             <option value="model" disabled={!session?.available}>
-              {session?.modelLabel ?? '模型服务'}
+              {session?.available ? session.modelLabel : '模型服务'}
             </option>
+            {!review && <option value="knowledge">知识库问答</option>}
           </select>
           {busy ? (
             <button key="stop" type="button" onClick={stop}>
@@ -477,7 +437,11 @@ export function Copilot({
               停止
             </button>
           ) : (
-            <button key="send" className="primary" disabled={!session || !input.trim()}>
+            <button
+              key="send"
+              className="primary"
+              disabled={!session || unavailable || !input.trim()}
+            >
               <ArrowUp size={14} />
               {review ? '开始预审' : '发送'}
             </button>

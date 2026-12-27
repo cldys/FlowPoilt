@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contracts as c, lab, send } from './fixture.mjs'
-
-function modelProposal(gateway, ...edits) {
-  return gateway((_, frame) => {
-    const args = JSON.stringify({ edit: edits.shift() })
-    const delta = { tool_calls: [{ index: 0, function: { name: 'propose', arguments: args } }] }
-    frame({ choices: [{ delta, finish_reason: 'tool_calls' }] })
-  })
-}
+import { contracts as c, lab, send, modelReplies, raiseThreshold } from './fixture.mjs'
 
 test('新建提案直接展示触发、条件和权益，明细可核对节点与连线', async (t) => {
-  const { draft, browser } = await lab(t)
+  const { draft, browser, gateway } = await lab(t)
+  await modelReplies(gateway, { kind: 'create', definition: c.template('reward').definition })
   const page = await browser((await draft(c.emptyDocument())).id)
   await send(page, c.rewardBrief)
   const card = page.locator('.aiProposal')
@@ -47,7 +40,7 @@ test('沿连续达标分支归纳发券条件，调整后只显示门槛和面�
     { source: condition.id, sourcePort: 'yes', target: 'checkAmount' },
     { source: 'checkAmount', sourcePort: 'no', target: 'under' },
   )
-  await modelProposal(
+  await modelReplies(
     gateway,
     { kind: 'create', definition },
     {
@@ -64,7 +57,6 @@ test('沿连续达标分支归纳发券条件，调整后只显示门槛和面�
     },
   )
   const page = await browser((await draft(c.emptyDocument())).id)
-  await page.getByRole('button', { name: '切换到模型' }).click()
   await send(page, c.rewardBrief)
   const text = await page.locator('.aiProposal').innerText()
   assert.match(text, /参与条件.*全部满足.*是否会员 = 是.*实付金额 ≥ 100 元/s)
@@ -81,13 +73,18 @@ test('沿连续达标分支归纳发券条件，调整后只显示门槛和面�
 })
 
 test('修改只对照变化项，明确区分原配置和新配置', async (t) => {
-  const { draft, browser } = await lab(t)
+  const { draft, browser, gateway } = await lab(t)
+  await modelReplies(gateway, raiseThreshold)
   const page = await browser((await draft()).id)
   await send(page, '只把金额门槛调到 150 元')
   const card = page.locator('.aiProposal')
   assert.match(await card.innerText(), /修改前.*修改后/)
-  const cells = card.getByRole('row').filter({ hasText: '实付门槛' }).getByRole('cell')
+  const cells = card
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: /实付门槛/ }) })
+    .getByRole('cell')
   assert.deepEqual(await cells.allInnerTexts(), ['100 元', '150 元'])
+  assert.equal(await card.getByRole('cell', { name: '调整实付门槛' }).count(), 1)
   assert.doesNotMatch(await card.innerText(), /券面额|限领/)
 })
 
@@ -105,9 +102,8 @@ test('模型提案按真实分支解释奖励，保留嵌套关系及小数金�
   for (const edge of definition.edges)
     if (edge.source === 'condition') edge.sourcePort = edge.sourcePort === 'yes' ? 'no' : 'yes'
   definition.nodes.reverse()
-  await modelProposal(gateway, { kind: 'create', definition })
+  await modelReplies(gateway, { kind: 'create', definition })
   const page = await browser((await draft(c.emptyDocument())).id)
-  await page.getByRole('button', { name: '切换到模型' }).click()
   await send(
     page,
     '订单支付后，会员且满足实付超过 25.99 元或等级达到 3 则结束，否则发 20 元券，每人活动期间一次。',
@@ -133,7 +129,7 @@ test('模型更换判断字段时显示业务含义和实际计量单位', async
     value,
     reason: '改用累计消费判断',
   })
-  await modelProposal(gateway, {
+  await modelReplies(gateway, {
     kind: 'configure',
     updates: [
       change('when.rules.1.field', 'user.totalFen'),
@@ -141,7 +137,6 @@ test('模型更换判断字段时显示业务含义和实际计量单位', async
     ],
   })
   const page = await browser((await draft(doc)).id)
-  await page.getByRole('button', { name: '切换到模型' }).click()
   await send(page, '把会员的等级判断字段改用累计消费，累计消费阈值设为150元')
   const card = page.locator('.aiProposal')
   assert.doesNotMatch(await card.innerText(), /user\.(level|totalFen)/)
@@ -157,7 +152,7 @@ test('同类发券节点的变更可区分，编号跟随分支顺序', async (t
   const { draft, browser, gateway } = await lab(t)
   const doc = c.template('levels')
   doc.definition.nodes.reverse()
-  await modelProposal(gateway, {
+  await modelReplies(gateway, {
     kind: 'configure',
     updates: [
       { nodeId: 'standard', field: 'amountFen', value: 6600, reason: '调整中档奖励' },
@@ -165,7 +160,6 @@ test('同类发券节点的变更可区分，编号跟随分支顺序', async (t
     ],
   })
   const page = await browser((await draft(doc)).id)
-  await page.getByRole('button', { name: '切换到模型' }).click()
   await send(page, '把 standard 的券面额改为 66 元，把 premium 的券面额改为 120 元')
   const card = page.locator('.aiProposal')
   assert.match(await card.innerText(), /券面额（2）.*50 元.*66 元/)

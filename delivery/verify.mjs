@@ -122,7 +122,7 @@ try {
   assert.deepEqual(await api('/workflows/' + workflowId), flow)
   assert.equal(sql(main, 'SELECT count(*) FROM ai_calls'), '0')
   assert.equal(sql(main, 'SELECT count(*) FROM demo_actions'), '0')
-  console.log('X07 · 运营登录、预置纠错与历史回放、A 仿真、模型离线、草稿一致、零调用')
+  console.log('X07 · 运营登录、手动纠错与历史回放、A 仿真、模型离线、草稿一致、零调用')
   const { id } = await api('/events', { workflowId, revision: 1, ...sample.events[2] })
   const route = '/executions/' + id
   const stream = await api(route + '/events', undefined, true)

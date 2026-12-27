@@ -52,22 +52,13 @@ export async function workspaceDemo(page, origin, password, show = async () => {
     'O05 是 U04 次日的订单。每天重置限领，让同一个人领了两张。',
   )
 
-  await button('AI 预审本轮').click()
-  await show(
-    page.getByLabel('给助手的指令'),
-    '规则预审',
-    '对照原文检查本轮报告。离线演示使用预置建议。',
-  )
-  await button('开始预审').click()
-  const changes = page.locator('.aiProposal').last()
-  await button('确认应用').waitFor()
-  assert.match(await changes.innerText(), /O03/)
-  assert.match(await changes.innerText(), /O05/)
-  await show(changes, '人工确认', '确认两处修正，恢复满额可领和活动期间限领一次。')
-  await button('确认应用').click()
-  await changes.getByRole('status').waitFor()
+  await limit.selectOption('campaign')
+  await show(limit, '修正限领', '将限领改回活动期间每人一次，防止同一会员跨日重复领券。')
+  await order('O03').click()
+  await comparison.selectOption('gte')
+  await show(comparison, '修正门槛', '恢复大于等于 100 元，让刚好达到门槛的订单也能领券。')
   await score(3)
-  await show(button('按当前画布重跑'), '复测', '应用建议只改变画布。用相同的五笔订单重新验证。')
+  await show(button('按当前画布重跑'), '复测', '修改画布后，用相同的五笔订单重新验证。')
   await button('按当前画布重跑').click()
   await score(5)
   assert.match(await status.innerText(), /剩余 8 张/)

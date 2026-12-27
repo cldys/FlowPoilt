@@ -36,7 +36,6 @@ test('解释当前流程时保留未完成正文和明细，重试收齐长回�
   })
   const page = await browser(saved.id)
   await page.setViewportSize({ width: 1280, height: 720 })
-  await button(page, '切换到模型').click()
   await button(page, '解释当前流程').click()
   await button(page, '发送').click()
   const log = page.getByRole('log')
@@ -87,7 +86,6 @@ test('浏览器只收到部分事件后连接结束，保留片段，重试可�
     frame({ choices: [{ delta: { content: '新请求正常' }, finish_reason: 'stop' }] })
   })
   const page = await browser(saved.id)
-  await button(page, '切换到模型').click()
   await page.route(
     '**/ai/sessions/*/messages',
     (route) =>

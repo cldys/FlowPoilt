@@ -21,12 +21,12 @@ async function setup(t, document = c.template('welcome')) {
     requests.push(body)
     frame({ choices: [{ delta: { content }, finish_reason: 'stop' }] })
   })
-  async function run(instruction, response, { source = 'model', review = {} } = {}) {
+  async function run(instruction, response, review = {}) {
     content = typeof response === 'string' ? response : JSON.stringify(response)
     const events = await ask(session, {
       instruction,
       document,
-      source,
+      source: 'model',
       review,
       revision: saved.revision,
     })
@@ -54,9 +54,6 @@ test('注册转化的规则预审实际调用模型，保留原文、画布和�
   assert.equal(result.patch, undefined)
   assert.ok(text.includes(agreement.summary))
   assert.match(text, /仿真/)
-  const demo = await run(registration, agreement, { source: 'demo' })
-  assert.equal(demo.result.call, undefined)
-  assert.equal(requests.length, 1)
   assert.equal((await api('ai/calls')).length, 1)
 })
 
@@ -119,7 +116,7 @@ test('报告预审只传失败明细，核对注册积分并保留原仿真结�
         { nodeId: 'points', field: 'points', value: 100, reason: '已支付则赠送 100 积分' },
       ],
     },
-    { review: { runId: report.id } },
+    { runId: report.id },
   )
   const context = JSON.parse(requests[0].messages.at(-1).content)
   const failed = report.assertions.filter((a) => a.differences.length)
@@ -150,4 +147,19 @@ test('模型预审建议不合法时不给出部分修改，响应格式错误�
   assert.match(malformed.result.text, /预审.*格式/)
   assert.equal(malformed.result.call.status, 'completed')
   assert.equal((await api('ai/calls')).length, 2)
+})
+
+test('预审原文的金额留空时由模型澄清，不按标准金额生成修复', async (t) => {
+  const { run } = await setup(t, c.template('reward'))
+  const question = '请补充实付门槛。'
+  const { result, text } = await run(c.rewardBrief.replace('100 元', '# 元'), {
+    summary: '缺少金额',
+    questions: [question],
+    differences: [],
+    updates: [],
+  })
+  assert.equal(result.type, 'done')
+  assert.equal(result.call.promptVersion, 'review-v2')
+  assert.ok(text.includes(question))
+  assert.equal(result.patch, undefined)
 })

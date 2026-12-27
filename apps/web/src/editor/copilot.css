@@ -275,12 +275,6 @@
   font-size: 13px;
   padding: 8px 12px;
 }
-.copilot .aiMode button {
-  padding: 4px 0 4px 4px;
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--accent);
-}
 .studioTools button[aria-pressed='true'] {
   background: #f0edff;
   color: var(--accent);
