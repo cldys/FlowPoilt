@@ -52,6 +52,23 @@ async function repaired(f) {
   await visible(page, '修订 2 · 已保存')
   const original = await f.api('workflows/' + saved.id)
   assert.deepEqual(original.document.definition, contracts.template('reward').definition)
+  // Seed historical, independently confirmed expectations before the workflow regresses.
+  const sourceDefinition = original.document.definition
+  const { count, angles } = contracts.recommendScenes(contracts.rewardBrief, sourceDefinition)
+  const { scenes } = contracts.generateScenes(contracts.rewardBrief, sourceDefinition, {
+    mode: 'new',
+    count,
+    angles,
+    focus: '',
+  })
+  await f.api('rehearsals/sets', {
+    workflowId: saved.id,
+    requestId: crypto.randomUUID(),
+    sourceDefinition,
+    name: '会员满额礼 · 历史回归',
+    brief: '',
+    scenes,
+  })
   const bad = structuredClone(original.document)
   bad.definition.nodes.find((n) => n.type === 'condition').config.when.rules[1].operator = 'gt'
   bad.definition.nodes.find((n) => n.type === 'coupon').config.limit = 'day'
@@ -59,15 +76,18 @@ async function repaired(f) {
   await page.reload()
   await visible(page, '修订 3 · 已保存')
   await click(page, '活动预演')
-  await click(page, '生成测试场景')
-  await click(page, '开始预演')
-  await visible(page, '4 / 6 个场景符合预期')
+  await click(page, '从历史场景选择')
+  await click(page, '使用这组场景')
+  await visible(page, '选中 6 个场景，共 8 笔事件')
+  await click(page, '开始预演（6）')
+  await visible(page, '失败 2')
   await click(page, '定位金额判断')
   await page.getByLabel('比较方式').last().selectOption('gte')
   await click(page, '定位限领规则')
   await page.getByLabel('限领规则').selectOption('campaign')
   await click(page, '全部重新预演')
-  await visible(page, '6 / 6 个场景符合预期')
+  await visible(page, '通过 6')
+  await visible(page, '2 个已修复')
   await click(page, '保存')
   await visible(page, '修订 4 · 已保存')
   const fixed = await f.api('workflows/' + saved.id)
@@ -108,7 +128,12 @@ test(
     const reviewer = await browser(null, 'reviewb', '')
     await click(reviewer, '去审批')
     await visible(reviewer, '送审快照 · 修订 4')
-    await reviewer.getByText(/整组 6 个场景，0 个不符/).waitFor()
+    await reviewer
+      .locator('.snapshot')
+      .getByText(
+        '会员满额礼 · 历史回归 · 整组 6 个场景 · 通过 6 · 失败 0 · 潜在风险 0 · 未验证 0 · 待确认问题 0',
+      )
+      .waitFor()
     await reviewer.getByText(/是否会员（user） 等于 是 且 实付金额（paid） ≥ ¥100/).waitFor()
     await visible(reviewer, '¥20 · 活动期间每人一次')
     await click(reviewer, '通过审批')

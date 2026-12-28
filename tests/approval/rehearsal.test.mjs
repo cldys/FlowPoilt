@@ -38,7 +38,8 @@ async function rehearse(api, flow, name, scenes = [makeScene(1)], options = {}) 
   const set = await api('rehearsals/sets', {
     workflowId,
     name,
-    brief: options.brief ?? flow.brief,
+    brief: options.brief ?? '',
+    sourceDefinition: options.legacy ? undefined : flow.document.definition,
     scenes,
     requestId: randomUUID(),
   })
@@ -60,7 +61,7 @@ async function submit(api, flow) {
   return api('approvals/' + id, undefined, 'reviewb')
 }
 
-test('按送审原文及流程选取整组，排除局部、仅观察、未完成、调试与临时规则，冻结后不再改变', async (t) => {
+test('按送审流程选取新版整组，排除局部、旧版、未完成和调试，修改说明和布局不影响匹配', async (t) => {
   const { draft, api, http, browser } = await lab(t)
   const flow = await draft(contracts.template('reward'), brief)
   await rehearse(api, flow, '早期报告')
@@ -73,10 +74,10 @@ test('按送审原文及流程选取整组，排除局部、仅观察、未完�
   await rehearse(api, flow, '仅复测两项', scenes, { selection: ['order-0', 'order-1'] })
   const observe = makeScene(0)
   delete observe.sample.expected
-  await rehearse(api, flow, '仅观察', [observe])
+  await rehearse(api, flow, '旧版仅观察', [observe], { legacy: true })
   await rehearse(api, flow, '未完成', scenes, { pause: true })
   await rehearse(api, flow, '调试', undefined, { command: { mode: 'all' } })
-  await rehearse(api, flow, '临时规则', undefined, { brief: brief.replace('100', '150') })
+
   const definition = contracts.template('reward').definition
   definition.nodes.find((n) => n.id === 'coupon').config.amountFen = 3000
   await rehearse(api, flow, '未保存的修改', undefined, { definition })
@@ -85,25 +86,36 @@ test('按送审原文及流程选取整组，排除局部、仅观察、未完�
   layoutOnly.layout.coupon.x += 50
   const saved = await api(
     'workflows/' + flow.id + '/draft',
-    { baseRevision: 1, title: '只改标题和布局', brief, document: layoutOnly },
+    { baseRevision: 1, title: '只改标题、说明和布局', brief: '新说明', document: layoutOnly },
     'operator',
     'PUT',
   )
   const frozen = await submit(api, saved)
-  const summary = { name: '门槛与重复领取', scope: 'full', total: 6, failed: 2 }
+  const summary = {
+    name: '门槛与重复领取',
+    scope: 'full',
+    total: 6,
+    createdAt: full.createdAt,
+    ...full.summary,
+  }
   assert.deepEqual(frozen.report, summary)
   assert.equal((await http('rehearsals/runs/' + full.id, undefined, 'reviewb')).status, 403)
   assert.equal((await http('rehearsals/sets/' + full.set.id, undefined, 'reviewb')).status, 403)
   await rehearse(api, saved, '送审后再测')
   assert.deepEqual((await api('approvals/' + frozen.id, undefined, 'reviewb')).report, summary)
   const page = await browser(null, 'reviewb', 'approvals/review/' + frozen.id)
-  await page.getByText('门槛与重复领取 · 整组 6 个场景，2 个不符', { exact: true }).waitFor()
+  await page
+    .getByText(
+      '门槛与重复领取 · 整组 6 个场景 · 通过 4 · 失败 2 · 潜在风险 0 · 未验证 0 · 待确认问题 0',
+      { exact: true },
+    )
+    .waitFor()
 })
 
-test('仅改规则后可正常送审但旧结果不匹配，旧申请保留断言单位', async (t) => {
+test('只有旧轮报告时可正常送审但不匹配，旧申请保留断言单位', async (t) => {
   const { draft, api, browser, db } = await lab(t)
   const flow = await draft(contracts.template('reward'), brief)
-  await rehearse(api, flow, '初次预演')
+  await rehearse(api, flow, '初次预演', undefined, { legacy: true })
   const [legacy] = await api('simulations/examples')
   await api('simulations', {
     ...legacy,
@@ -120,7 +132,7 @@ test('仅改规则后可正常送审但旧结果不匹配，旧申请保留断�
   const snapshot = await submit(api, next)
   assert.equal(snapshot.report, null)
   const page = await browser(null, 'reviewb', 'approvals/review/' + snapshot.id)
-  await page.getByText('送审时没有匹配当前规则和流程的整组预演报告', { exact: true }).waitFor()
+  await page.getByText('送审时没有匹配当前流程的新版整组预演报告', { exact: true }).waitFor()
 
   const old = { name: '历史报告', total: 5, failed: 1 }
   const [{ id }] = await db.query(
@@ -133,7 +145,7 @@ test('仅改规则后可正常送审但旧结果不匹配，旧申请保留断�
   await page.getByText('历史报告 · 5 笔断言，1 笔不符', { exact: true }).waitFor()
 })
 
-test('执行失败的整组不计入送审结果', async (t) => {
+test('执行异常的最新整组保留在送审结果中', async (t) => {
   const { draft, api } = await lab(t)
   const document = contracts.template('welcome')
   document.definition.nodes.find((n) => n.type === 'delay').config = {
@@ -144,17 +156,62 @@ test('执行失败的整组不计入送审结果', async (t) => {
   const [, sample] = await api('simulations/examples')
   const run = await rehearse(api, flow, '节点失败', [{ ...makeScene(1), sample }])
   assert.equal(run.failed, 1)
-  assert.equal((await submit(api, flow)).report, null)
+  const report = (await submit(api, flow)).report
+  assert.equal(report.errors, 1)
+  assert.equal(report.failed, 1)
 })
 
-test('规则缺失或正文内部空白不同均不认作同一份依据，仍可送审', async (t) => {
+test('活动说明留空或空白变化不影响新版整组匹配', async (t) => {
   const { draft, api } = await lab(t)
   const empty = await draft()
   await rehearse(api, empty, '未填写规则')
-  assert.equal((await submit(api, empty)).report, null)
+  assert.equal((await submit(api, empty)).report.passed, 1)
   const flow = await draft(contracts.template('reward'), brief)
   await rehearse(api, flow, '规则内部空白变化', undefined, {
     brief: brief.replace('100 元', '100元'),
   })
-  assert.equal((await submit(api, flow)).report, null)
+  assert.equal((await submit(api, flow)).report.passed, 1)
+})
+
+test('冻结送审时的最新整组问题计数，后续决定不回写，审批人无法看到个人问题', async (t) => {
+  const { draft, api } = await lab(t)
+  const flow = await draft(contracts.template('reward'), '')
+  await rehearse(api, flow, '较早全部通过')
+  const q = makeScene(2)
+  delete q.sample.expected
+  const run = await rehearse(api, flow, '有风险', [makeScene(1), q])
+  const sent = await submit(api, flow)
+  assert.equal(sent.report.risk, 1)
+  assert.equal(sent.report.questions, 1)
+  assert.equal(sent.report.passed, 1)
+  assert.deepEqual(
+    Object.keys(sent.report).sort(),
+    [
+      'scope',
+      'name',
+      'createdAt',
+      'total',
+      'passed',
+      'failed',
+      'risk',
+      'unverified',
+      'questions',
+      'technical',
+      'errors',
+      'pending',
+    ].sort(),
+  )
+  const decided = await api('rehearsals/runs/' + run.id + '/reviews', {
+    sceneId: q.id,
+    requestId: randomUUID(),
+    field: 'couponsFen',
+    eventId: 'e',
+    decision: 'accept',
+    version: run.version,
+  })
+  assert.equal(decided.summary.risk, 0)
+  assert.deepEqual(
+    (await api('approvals/' + sent.id, undefined, 'reviewb')).report,
+    sent.report,
+  )
 })

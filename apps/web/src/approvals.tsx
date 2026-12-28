@@ -257,11 +257,23 @@ function Snapshot({
       )}
       {canManage && <CampaignTimeline user={who.id} workflowId={a.workflowId} />}
       <p className="reportLine">
-        {!a.report
-          ? '送审时没有匹配当前规则和流程的整组预演报告'
-          : a.report.scope === 'full'
-            ? `${a.report.name} · 整组 ${a.report.total} 个场景，${a.report.failed} 个不符`
-            : `${a.report.name} · ${a.report.total} 笔断言，${a.report.failed} 笔不符`}
+        {!a.report ? (
+          '送审时没有匹配当前流程的新版整组预演报告'
+        ) : a.report.createdAt ? (
+          <>
+            <span>{`${a.report.name} · 整组 ${a.report.total} 个场景 · 通过 ${a.report.passed} · 失败 ${a.report.failed} · 潜在风险 ${a.report.risk} · 未验证 ${a.report.unverified} · 待确认问题 ${a.report.questions}`}</span>
+            <br />
+            <small>
+              {stamp(a.report.createdAt)} · 通过中仅执行检查 {a.report.technical} · 核对偏差{' '}
+              {a.report.failed - (a.report.errors ?? 0)} · 执行异常 {a.report.errors} ·
+              送审时结果
+            </small>
+          </>
+        ) : a.report.scope === 'full' ? (
+          `${a.report.name} · 整组 ${a.report.total} 个场景，${a.report.failed} 个不符`
+        ) : (
+          `${a.report.name} · ${a.report.total} 笔断言，${a.report.failed} 笔不符`
+        )}
       </p>
       {a.previous && (
         <details open>

@@ -38,18 +38,27 @@ export const approvalSummary = z.object({
   decidedAt: z.iso.datetime().nullable(),
   comment: z.string(),
 })
+const reportTotals = z.object({ name: z.string(), total: z.int(), failed: z.int() })
+const frozenReport = reportTotals.extend({
+  scope: z.literal('full'),
+  createdAt: z.iso.datetime(),
+  passed: z.int(),
+  technical: z.int(),
+  errors: z.int(),
+  risk: z.int(),
+  unverified: z.int(),
+  questions: z.int(),
+  pending: z.literal(0),
+})
+const previousReport = reportTotals.extend({
+  scope: z.literal('full').optional(),
+  createdAt: z.undefined().optional(),
+})
 export const approvalDetail = approvalSummary.extend({
   workflowDeleted: z.boolean().optional(),
   brief: z.string(),
   document: workflowDocument,
-  report: z
-    .object({
-      name: z.string(),
-      scope: z.literal('full').optional(),
-      total: z.int(),
-      failed: z.int(),
-    })
-    .nullable(),
+  report: z.union([frozenReport, previousReport]).nullable(),
   previous: z
     .object({ revision, title: z.string(), brief: z.string(), document: workflowDocument })
     .nullable(),

@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { withHttp } from '../http-fixture.mjs'
+import { candidate, controlledOnline } from '../preflight-fixture.mjs'
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const see = (page, text) => page.getByText(text, { exact: true }).waitFor()
@@ -10,7 +11,7 @@ const see = (page, text) => page.getByText(text, { exact: true }).waitFor()
 // Browser.newPage gives each role its own cookies and authenticated session.
 async function login(browser, base, account, password) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
-  page.setDefaultTimeout(10000)
+  page.setDefaultTimeout(8000)
   await page.goto(new URL(base).origin)
   await page.locator('#email').fill(account + '@flowpilot.test')
   await page.locator('#password').fill(password)
@@ -18,55 +19,150 @@ async function login(browser, base, account, password) {
   return page
 }
 
-for (const [revision, expected] of [
-  [1, '会员满额礼 · 整组 6 个场景，0 个不符'],
-  [2, '会员满额礼 · 整组 6 个场景，2 个不符'],
-  [3, '送审时没有匹配当前规则和流程的整组预演报告'],
+async function confirmAndRerun(page, count, replay) {
+  for (let i = 0; i < count; i++) {
+    await button(page, '去确认').first().click()
+    const dialog = page.getByRole('dialog', { name: '确认潜在风险' })
+    await button(dialog, '符合预期').click()
+    await dialog.waitFor({ state: 'hidden' })
+  }
+  await see(page, '通过 · 业务核对')
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().endsWith('/rehearsals/runs') && r.request().method() === 'POST',
+    ),
+    button(page, replay ? '用当前画布复测' : '全部重新预演').click(),
+  ])
+  assert.equal(response.status(), 201)
+  const run = await response.json()
+  assert.equal(run.summary.passed, 1)
+  assert.equal(run.summary.questions, 0)
+  assert.equal(run.results[0].criteria.length, count)
+  await see(page, '通过 · 业务核对')
+}
+
+for (const { name, change, expected } of [
+  {
+    name: '仅修改说明，保留一项风险和两个待确认问题',
+    change: 'brief',
+    expected:
+      '会员满额礼 · 整组 1 个场景 · 通过 0 · 失败 0 · 潜在风险 1 · 未验证 0 · 待确认问题 2',
+  },
+  {
+    name: '修改执行条件后没有匹配报告',
+    change: 'condition',
+    expected: '送审时没有匹配当前流程的新版整组预演报告',
+  },
+  {
+    name: '确认预期后复测通过',
+    change: 'confirm',
+    expected:
+      '会员满额礼 · 整组 1 个场景 · 通过 1 · 失败 0 · 潜在风险 0 · 未验证 0 · 待确认问题 0',
+  },
 ]) {
-  test('运营从工作台送审，审批人打开待办查看' + expected, async (t) => {
+  test('运营送审、审批人核对冻结摘要 · ' + name, async (t) => {
+    const pending = change === 'brief'
+    const revision = change === 'confirm' ? 1 : 2
+    const prompts = controlledOnline(t, (context) => {
+      const scene = candidate(context)
+      scene.sample.name = '运营专用测试订单'
+      if (pending) {
+        scene.sample.events.push({
+          ...scene.sample.events[0],
+          eventId: 'E2',
+          orderId: 'O2',
+          occurredAt: '2026-12-17T08:00:00+08:00',
+        })
+      }
+      return { scenes: [scene] }
+    })
     await withHttp(
       t,
-      async ({ base, cfg }) => {
+      async ({ base, cfg, db }) => {
         const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
         try {
           const page = await login(browser, base, 'operator-a', cfg.DEMO_PASSWORD)
           const click = (name) => button(page, name).click()
           await page.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
+          await page.getByLabel('活动规则', { exact: true }).fill('')
           await click('保存并编排')
-          if (revision !== 1) {
+          await click('活动预演')
+          const editorUrl = page.url()
+          await click('自定义')
+          await page.getByLabel('自定义数量').fill('1')
+          await click('生成场景')
+          await click('开始预演（1）')
+          await see(page, '潜在风险 · 待确认')
+          assert.equal(await button(page, '去确认').count(), pending ? 2 : 1)
+          if (change === 'confirm') {
+            await confirmAndRerun(page, 1, false)
+          } else if (change === 'condition') {
             await page.getByLabel('比较方式').last().selectOption('gt')
-            await page.locator('.react-flow__node[data-id="coupon"]').click()
-            await page.getByLabel('限领规则').selectOption('day')
+            await see(page, '画布已修改，等待复测')
             await click('保存')
             await see(page, '修订 2 · 已保存')
           }
-          await click('活动预演')
-          await click('生成测试场景')
-          await click('开始预演')
-          await see(page, revision === 1 ? '6 / 6 个场景符合预期' : '4 / 6 个场景符合预期')
-          if (revision !== 1) await see(page, '2 个偏差')
           await click('返回工作台')
-          if (revision === 3) {
-            // The graph stays identical. Changing only the rule invalidates the report.
+          if (pending) {
             await click('编辑')
-            const rule = page.getByLabel('活动规则', { exact: true })
-            await rule.fill((await rule.inputValue()).replace('100 元', '150 元'))
+            await page
+              .getByLabel('活动规则', { exact: true })
+              .fill('只补充运营说明，执行流程不变')
             await click('保存草稿')
           }
           await see(page, 'V' + revision)
+          const [latest] = await db.query(
+            'SELECT id,created_at FROM rehearsal_runs ORDER BY created_at DESC LIMIT 1',
+          )
           await click('提交审批')
+          assert.ok(await button(page, '确认提交').isEnabled())
           await click('确认提交')
           await button(page, '查看审批进度').waitFor()
-
+          await click('查看详情')
+          const checkSnapshot = async (viewer) => {
+            const snapshot = viewer.locator('.snapshot')
+            await see(snapshot, '送审快照 · 修订 ' + revision)
+            await see(snapshot, expected)
+            if (change !== 'condition') {
+              const when = latest.created_at.toLocaleString('zh-CN', {
+                timeZone: 'Asia/Shanghai',
+                dateStyle: 'short',
+                timeStyle: 'medium',
+                hour12: false,
+              })
+              const detail = await snapshot.locator('.reportLine small').innerText()
+              assert.ok(detail.includes(when), detail)
+              assert.match(detail, /仅执行检查 0.*核对偏差 0.*执行异常 0/)
+            }
+            if (pending) await see(snapshot, '只补充运营说明，执行流程不变')
+            assert.doesNotMatch(
+              await snapshot.innerText(),
+              /运营专用测试订单|本次购买是否应当发券/,
+            )
+            assert.equal(await button(snapshot, '去确认').count(), 0)
+          }
+          await checkSnapshot(page)
           const reviewer = await login(browser, base, 'approver-b', cfg.DEMO_PASSWORD)
           await see(reviewer.getByRole('table', { name: '审批任务' }), '运营甲')
           await button(reviewer, '去审批').click()
-          const snapshot = reviewer.locator('.snapshot')
-          await see(snapshot, '送审快照 · 修订 ' + revision)
-          if (revision === 3) await snapshot.getByText(/150 元/).waitFor()
-          await see(snapshot, expected)
-          assert.equal(await button(snapshot, '通过审批').isEnabled(), true)
-          assert.equal(await button(page, '查看审批进度').isVisible(), true)
+          await checkSnapshot(reviewer)
+          if (pending) {
+            // Resolve both questions after submission. Even a fresh read must show the original counts.
+            await page.goto(editorUrl)
+            await click('活动预演')
+            await click('预演记录')
+            await click('回放')
+            await confirmAndRerun(page, 2, true)
+            await reviewer.reload()
+            await checkSnapshot(reviewer)
+          }
+          assert.ok(await button(reviewer.locator('.snapshot'), '通过审批').isEnabled())
+          assert.equal(
+            (await reviewer.request.get(base + '/rehearsals/runs/' + latest.id)).status(),
+            403,
+          )
+          assert.equal(prompts.length, 1)
+          assert.deepEqual(await db.query('SELECT * FROM demo_actions'), [])
         } finally {
           await browser.close()
         }

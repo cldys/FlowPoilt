@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common'
 import {
   decisionInput,
-  sameRehearsalRules,
+  type RehearsalSummary,
   submissionInput,
   validateGraph,
   workflowDocument,
@@ -54,7 +54,7 @@ export class ApprovalController {
     return db.transaction(async (tx) => {
       const owner = user.profile.id
       const [row] = await tx.query(
-        `SELECT v.revision,v.brief,${document('v')} AS document
+        `SELECT v.revision,${document('v')} AS document
         FROM active_workflows w JOIN workflow_versions v ON w.id=v.workflow_id AND w.revision=v.revision
         WHERE w.id=$1 AND w.owner_id=$2 FOR UPDATE OF w,v`,
         [id, owner],
@@ -64,25 +64,33 @@ export class ApprovalController {
       const doc = workflowDocument.safeParse(row.document)
       if (!doc.success || validateGraph(doc.data.definition).length)
         throw new BadRequestException('请在画布修复流程后再送审')
-      // Scope and counts come from the selected immutable scenes and the execution ledger.
-      // Keep just the latest eligible summary per distinct rule text for exact normalization.
-      const candidates = await tx.query<
-        { brief: string; name: string; total: number; failed: number }[]
+      // Submission and decisions hold the same workflow lock. Freeze the counts now.
+      const [match] = await tx.query<
+        { name: string; total: number; createdAt: Date; summary: RehearsalSummary }[]
       >(
-        `SELECT name,brief,total,failed FROM (
-          SELECT DISTINCT ON (s.brief) s.name,s.brief,r.total,r.different AS failed,r.created_at,r.id
-          FROM rehearsal_runs r JOIN rehearsal_sets s ON s.id=r.set_version_id
-          WHERE r.workflow_id=$1 AND r.definition_snapshot=$2 AND r.scope='full'
-            AND r.done AND r.failed=0 AND r.observed=0 AND r.total=jsonb_array_length(s.scenes)
-          ORDER BY s.brief,r.created_at DESC,r.id DESC
-        ) eligible ORDER BY created_at DESC,id DESC`,
+        `SELECT s.name,r.total,r.created_at AS "createdAt",r.summary
+         FROM rehearsal_runs r JOIN rehearsal_sets s ON s.id=r.set_version_id
+         WHERE r.workflow_id=$1 AND s.workflow_id=$1 AND r.definition_snapshot=$2
+           AND r.scope='full' AND r.done AND r.completed=r.total AND r.summary IS NOT NULL
+           AND s.source_definition IS NOT NULL AND r.total=jsonb_array_length(s.scenes)
+         ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
         [id, row.document.definition],
       )
-      const match = candidates.find(
-        (r) => row.brief.trim() && sameRehearsalRules(r.brief, row.brief),
-      )
       const report = match
-        ? { name: match.name, scope: 'full', total: match.total, failed: match.failed }
+        ? {
+            name: match.name,
+            scope: 'full',
+            total: match.total,
+            createdAt: match.createdAt,
+            passed: match.summary.passed,
+            failed: match.summary.failed,
+            risk: match.summary.risk,
+            unverified: match.summary.unverified,
+            questions: match.summary.questions,
+            technical: match.summary.technical,
+            errors: match.summary.errors,
+            pending: match.summary.pending,
+          }
         : null
       const [created] = await tx.query(
         `
