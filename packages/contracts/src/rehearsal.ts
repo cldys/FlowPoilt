@@ -17,6 +17,9 @@ export const rehearsalScene = z
     purpose: label(300),
     origin: label(120),
     angles: z.array(label(40)).max(20),
+    targetNodeId: label(64).optional(),
+    question: label(300).optional(),
+    check: z.enum(['business', 'stock', 'timing', 'recipient', 'points']).optional(),
     sample: simulationExample,
   })
   .superRefine(({ sample }, ctx) => {

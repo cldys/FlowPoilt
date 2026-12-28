@@ -361,6 +361,13 @@ test('升级保留旧轮原始数据和继续进度，新记录阻止误撤回�
     await assert.rejects(db.undoLastMigration(), /已有活动预演数据/)
     await db.runMigrations()
     assert.deepEqual(await api(runPath), run)
+    const resumed = await api(runPath + '/advance', {
+      version: run.version,
+      command: { mode: 'all' },
+    })
+    assert.equal(resumed.done, true)
+    assert.equal(resumed.summary, null)
+    assert.equal(resumed.results[0].assertions.length, 5)
     assert.equal(
       (await ctx.request('/workflows/' + flow.id, token, { revision: 1 }, 'DELETE')).status,
       204,

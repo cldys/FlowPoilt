@@ -1,3 +1,4 @@
+import { checkScene, summarize, verdict } from './rehearsal-checks'
 import { BadRequestException } from '@nestjs/common'
 import {
   type RehearsalResult,
@@ -96,10 +97,18 @@ export async function advanceBatch(
         error instanceof SimulationError ? error.message : '场景执行失败，请核对输入并重新预演'
     }
   }
+  if (set.sourceDefinition)
+    for (const item of results) {
+      if (item.status === 'pending' || item.checks) continue
+      const scene = set.scenes.find((s) => s.id === item.sceneId)!
+      item.checks = checkScene(scene, definitionSnapshot, item)
+      item.verdict = verdict(item)
+    }
   const count = (status: RehearsalResult['status']) =>
     results.filter((r) => r.status === status).length
   const pending = count('pending')
   return {
+    summary: set.sourceDefinition ? summarize(results) : undefined,
     done: pending === 0,
     completed: results.length - pending,
     failed: count('failed'),

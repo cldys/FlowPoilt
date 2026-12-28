@@ -25,12 +25,13 @@ import {
 } from '@flowpilot/contracts'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 import { Services } from './services'
+import { requireRehearsalStorage } from './rehearsal-storage'
 import { advanceBatch, prepare } from './rehearsals-engine'
 
 const setColumns = `s.id, s.workflow_id AS "workflowId", s.set_id AS "setId",
-  s.version,s.name,s.brief,s.created_at AS "createdAt"`
+  s.version,s.name,s.brief,s.source_definition AS "sourceDefinition",s.generation,s.created_at AS "createdAt"`
 const runColumns = `r.id,r.workflow_id AS "workflowId",r.set_version_id AS "setVersionId",
-  s.name,r.version,r.created_at AS "createdAt",r.scope,r.done,r.completed,r.total,r.failed,r.different,r.observed`
+  s.name,r.version,r.created_at AS "createdAt",r.scope,r.done,r.completed,r.total,r.failed,r.different,r.observed,r.summary`
 const setInfo = `ARRAY(SELECT DISTINCT jsonb_array_elements_text(a.scene_ids)
    FROM rehearsal_runs a WHERE a.set_version_id=s.id ORDER BY 1) AS confirmed,
   (SELECT row_to_json(latest) FROM (
@@ -120,6 +121,7 @@ export class RehearsalsController {
     const parsed = rehearsalSetsQuery.safeParse(query)
     if (!parsed.success) throw new BadRequestException('请核对活动及分页参数')
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return page(
       db.manager,
       `${setColumns},${setInfo},jsonb_array_length(s.scenes) AS count,
@@ -134,6 +136,7 @@ export class RehearsalsController {
   @Get('sets/:id')
   async set(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return readSet(db.manager, user.profile.id, id)
   }
 
@@ -146,6 +149,7 @@ export class RehearsalsController {
     const { workflowId, baseId, copyOf, name, brief, scenes, requestId } = input
     const owner = user.profile.id
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return db.transaction(async (tx) => {
       const prior = await previous(tx, owner, 'rehearsal_sets', input)
       if (prior.id) return readSet(tx, owner, prior.id)
@@ -169,8 +173,8 @@ export class RehearsalsController {
       }
       const [{ id }] = await tx.query(
         `
-        INSERT INTO rehearsal_sets(workflow_id,set_id,version,request_id,request_hash,name,brief,scenes)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        INSERT INTO rehearsal_sets(workflow_id,set_id,version,request_id,request_hash,name,brief,scenes,source_definition,generation)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
         [
           workflowId,
           setId,
@@ -180,6 +184,8 @@ export class RehearsalsController {
           name,
           brief,
           JSON.stringify(scenes),
+          input.sourceDefinition,
+          input.generation,
         ],
       )
       return readSet(tx, owner, id)
@@ -192,6 +198,7 @@ export class RehearsalsController {
     if (!parsed.success) throw new BadRequestException('请核对活动、报告范围及分页参数')
     const { workflowId, scope, done } = parsed.data
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return page(
       db.manager,
       runColumns,
@@ -205,6 +212,7 @@ export class RehearsalsController {
   @Get('runs/:id')
   async run(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return readRun(db.manager, user.profile.id, id)
   }
 
@@ -217,6 +225,7 @@ export class RehearsalsController {
     const { workflowId, setVersionId, sceneIds, definitionSnapshot, requestId, command } = input
     const owner = user.profile.id
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return db.transaction(async (tx) => {
       const prior = await previous(tx, owner, 'rehearsal_runs', input)
       if (prior.id) return readRun(tx, owner, prior.id)
@@ -236,8 +245,8 @@ export class RehearsalsController {
       const [{ id }] = await tx.query(
         `
         INSERT INTO rehearsal_runs(workflow_id,set_version_id,request_id,request_hash,definition_snapshot,
-          scene_ids,scope,results,total,completed,failed,different,observed,done)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+          scene_ids,scope,results,total,completed,failed,different,observed,done,summary)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [
           workflowId,
           setVersionId,
@@ -253,6 +262,7 @@ export class RehearsalsController {
           counts.different,
           counts.observed,
           counts.done,
+          counts.summary,
         ],
       )
       return readRun(tx, owner, id)
@@ -270,13 +280,14 @@ export class RehearsalsController {
     const { version, command } = parsed.data
     const owner = user.profile.id
     const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
     return db.transaction(async (tx) => {
       const run = await readRun(tx, owner, id, true)
       if (run.done || run.version !== version)
         throw new ConflictException('预演已结束或进度已变化，请重新加载')
       if (command && run.scope !== 'debug')
         throw new BadRequestException('请从单个场景进入高级调试')
-      const { completed, failed, different, observed, done } = await advanceBatch(
+      const { completed, failed, different, observed, done, summary } = await advanceBatch(
         run.set,
         run.definitionSnapshot,
         run.results,
@@ -284,10 +295,28 @@ export class RehearsalsController {
       )
       await tx.query(
         `UPDATE rehearsal_runs SET results=$2,completed=$3,failed=$4,different=$5,
-        observed=$6,done=$7,version=version+1 WHERE id=$1`,
-        [id, JSON.stringify(run.results), completed, failed, different, observed, done],
+        observed=$6,done=$7,summary=$8,version=version+1 WHERE id=$1`,
+        [
+          id,
+          JSON.stringify(run.results),
+          completed,
+          failed,
+          different,
+          observed,
+          done,
+          summary,
+        ],
       )
-      return { ...run, version: version + 1, completed, failed, different, observed, done }
+      return {
+        ...run,
+        version: version + 1,
+        summary: summary ?? null,
+        completed,
+        failed,
+        different,
+        observed,
+        done,
+      }
     })
   }
 }

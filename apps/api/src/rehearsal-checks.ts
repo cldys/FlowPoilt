@@ -1,0 +1,288 @@
+import type {
+  RehearsalResult,
+  RehearsalCheck,
+  RehearsalScene,
+  RehearsalSummary,
+  ReviewField,
+  CheckValue,
+  WorkflowDefinition,
+  Condition,
+  Verdict,
+} from '@flowpilot/contracts'
+
+export function verdict(result: RehearsalResult): Verdict {
+  const checks = result.checks ?? []
+  if (result.status === 'pending') return 'pending'
+  if (
+    result.status === 'failed' ||
+    result.status === 'different' ||
+    checks.some((c) => c.status === 'failed')
+  )
+    return 'failed'
+  if (checks.some((c) => c.status === 'risk')) return 'risk'
+  return !checks.length || checks.some((c) => c.status === 'unverified')
+    ? 'unverified'
+    : 'passed'
+}
+export function summarize(results: RehearsalResult[]): RehearsalSummary {
+  const summary = {
+    passed: 0,
+    technical: 0,
+    failed: 0,
+    errors: 0,
+    risk: 0,
+    unverified: 0,
+    pending: 0,
+    questions: 0,
+  }
+  for (const result of results) {
+    const value = verdict(result)
+    summary[value]++
+    if (value === 'passed' && result.checks?.every((c) => c.kind === 'objective'))
+      summary.technical++
+    if (result.status === 'failed') summary.errors++
+    summary.questions += result.checks?.filter((c) => c.status === 'risk').length ?? 0
+  }
+  return summary
+}
+
+function strictBoundary({ rules }: Condition, values: Record<string, unknown>): boolean {
+  return rules.some((r) =>
+    'field' in r
+      ? (r.operator === 'gt' || r.operator === 'lt') && values[r.field] === r.value
+      : strictBoundary(r, values),
+  )
+}
+
+// Read only evidence that the simulator has already produced. No second execution or inferred reward.
+export function checkScene(
+  scene: RehearsalScene,
+  definition: WorkflowDefinition,
+  result: RehearsalResult,
+): RehearsalCheck[] {
+  const { state, assertions } = result
+  const { initialState, events } = scene.sample
+  const checks: RehearsalCheck[] = []
+  const has = (type: string) => definition.nodes.some((n) => n.type === type)
+  const issued = state.actions.filter((a) => a.kind === 'coupon' && a.outcome === '已发放')
+  for (const job of state.jobs) {
+    const { eventId } = job
+    const event = events.find((e) => e.eventId === eventId)!
+    const actions = state.actions.filter((a) => a.eventId === eventId)
+    const steps = state.steps.filter((s) => s.eventId === eventId)
+    const target = steps.find((s) => s.nodeId === scene.targetNodeId)
+    const branch = steps
+      .slice()
+      .reverse()
+      .find((s) => s.type === 'condition')
+    const here = target?.nodeId ?? branch?.nodeId ?? steps.at(-1)?.nodeId ?? ''
+    const evidence = (nodeId: string, ok: boolean, pass: string, fail: string) =>
+      checks.push({
+        kind: 'objective',
+        eventId,
+        nodeId,
+        status: ok ? 'passed' : 'failed',
+        message: ok ? pass : fail,
+      })
+    const missing = (message: string) =>
+      checks.push({
+        kind: 'objective',
+        status: 'unverified',
+        nodeId: scene.targetNodeId ?? here,
+        eventId,
+        message,
+      })
+    if (job.error || job.nodeId) continue
+    const person = initialState.users.find((u) => u.userId === event.userId)!
+    const deliveries = actions.filter((a) => a.kind !== 'coupon' || a.outcome === '已发放')
+    if (deliveries.length) {
+      const wrong = deliveries.find((a) => a.userId !== event.userId)
+      evidence(
+        (wrong ?? deliveries[0]!).nodeId,
+        !wrong,
+        '收件人与触发用户一致',
+        '发放对象与触发用户不一致',
+      )
+    }
+    for (const action of actions) {
+      if (action.kind === 'coupon') {
+        const remaining = state.inventory.find((s) => s.template === action.template)?.remaining
+        const count = issued.filter(
+          (a) => a.kind === 'coupon' && a.template === action.template,
+        ).length
+        evidence(
+          action.nodeId,
+          remaining === initialState.openingStock - count && count <= initialState.openingStock,
+          '库存检查 · 起始 ' +
+            initialState.openingStock +
+            ' 张，成功发放 ' +
+            count +
+            ' 张，剩余 ' +
+            remaining +
+            ' 张',
+          '发券流水与库存不符或超发',
+        )
+      }
+      if (action.kind === 'points') {
+        const delta =
+          (state.users.find((u) => u.userId === event.userId)?.points ?? NaN) -
+          (person.points ?? 0)
+        const total = state.actions.reduce(
+          (sum, a) => sum + (a.kind === 'points' && a.userId === event.userId ? a.points : 0),
+          0,
+        )
+        evidence(
+          action.nodeId,
+          delta === total,
+          '积分净变化与入账流水一致',
+          '积分净变化与入账流水不一致',
+        )
+      }
+    }
+    for (const [i, s] of steps.entries()) {
+      const node = definition.nodes.find((n) => n.id === s.nodeId)!
+      if (node.type !== 'delay' && node.type !== 'until') continue
+      const due =
+        node.type === 'delay'
+          ? s.at +
+            node.config.duration *
+              { seconds: 1000, minutes: 60000, hours: 3600000, days: 86400000 }[
+                node.config.unit
+              ]
+          : Math.max(s.at, Date.parse(node.config.at))
+      const next = steps[i + 1]
+      if (!next) missing('没有等待后的执行证据')
+      else
+        evidence(
+          s.nodeId,
+          steps
+            .slice(i + 1)
+            .every(
+              (step) =>
+                step.at >= due && actions.every((a) => a.nodeId !== step.nodeId || a.at >= due),
+            ),
+          '等待后的步骤未提前执行',
+          '在等待到期前执行了后续步骤',
+        )
+    }
+    const assertion = assertions?.find((a) => a.eventId === eventId)
+    if (assertion) {
+      if (!assertion.differences.length)
+        checks.push({
+          eventId,
+          nodeId: here,
+          kind: 'expectation',
+          status: 'passed',
+          message: '与独立预期一致',
+        })
+      for (const diff of assertion.differences)
+        checks.push({
+          eventId,
+          nodeId: diff.nodeId,
+          kind: 'expectation',
+          status: 'failed',
+          message: diff.message,
+        })
+    }
+    const ask = (field: ReviewField, message: string, nodeId = here) => {
+      if (checks.some((c) => c.eventId === eventId && c.field === field)) return
+      const actual: CheckValue =
+        field === 'couponsFen'
+          ? deliveries.flatMap((a) => (a.kind === 'coupon' ? [a.amountFen] : []))
+          : field === 'sms'
+            ? deliveries.filter((a) => a.kind === 'sms').length
+            : field === 'points'
+              ? deliveries.reduce((n, a) => n + (a.kind === 'points' ? a.points : 0), 0)
+              : (job.reason ?? '')
+      checks.push({ eventId, nodeId, kind: 'question', field, actual, message, status: 'risk' })
+    }
+    const boundary = steps.find((s) => {
+      const node = definition.nodes.find((n) => n.id === s.nodeId)
+      return node?.type === 'condition' && strictBoundary(node.config.when, s.variables)
+    })
+    if (!assertion) {
+      if (boundary && has('coupon'))
+        ask('couponsFen', '恰好处在条件边界，本次发券结果符合预期吗？', boundary.nodeId)
+      if (boundary && !has('coupon') && has('sms'))
+        ask('sms', '恰好处在条件边界，本次提醒次数符合预期吗？', boundary.nodeId)
+      const repeat = actions.find(
+        (a) =>
+          a.kind === 'coupon' &&
+          a.outcome === '已发放' &&
+          issued.some(
+            (prev) =>
+              prev.kind === 'coupon' &&
+              prev.userId === a.userId &&
+              prev.template === a.template &&
+              state.actions.indexOf(prev) < state.actions.indexOf(a),
+          ),
+      )
+      if (repeat) ask('couponsFen', '同一用户再次领到同种券，符合预期吗？', repeat.nodeId)
+      const notification = actions.find(
+        (a, i) =>
+          a.kind === 'sms' &&
+          actions.slice(0, i).some((p) => p.kind === 'coupon' && p.outcome !== '已发放'),
+      )
+      if (notification)
+        ask('sms', '发券被拦截后仍发送了短信，符合预期吗？', notification.nodeId)
+      if (
+        steps.some(
+          (step, i) =>
+            step.type === 'condition' &&
+            Object.keys(step.variables).some((key) => {
+              const index = steps.findIndex(
+                (s) =>
+                  s.nodeId === key.split('.')[0] && (s.type === 'user' || s.type === 'orders'),
+              )
+              return index >= 0 && steps.slice(index + 1, i).some((s) => s.wake)
+            }),
+        )
+      )
+        ask('reason', '等待后仍使用先前的查询结果，流程结局符合预期吗？')
+    }
+    if (scene.targetNodeId && !target) missing('未走到目标节点')
+    else if (target?.type === 'classify' || target?.type === 'copy')
+      missing('AI 节点为模拟输出，无法验证真实分类或文案')
+    else if (
+      scene.check === 'stock' &&
+      !actions.some((a) => a.kind === 'coupon' && (!target || a.nodeId === target.nodeId))
+    )
+      missing('没有目标发券记录')
+    else if (
+      scene.check === 'recipient' &&
+      !deliveries.some((a) => !target || a.nodeId === target.nodeId)
+    )
+      missing('未产生可核对的收件记录')
+    else if (
+      scene.check === 'points' &&
+      !actions.some((a) => a.kind === 'points' && (!target || a.nodeId === target.nodeId))
+    )
+      missing('未产生目标积分记录')
+    else if (
+      scene.check === 'timing' &&
+      !steps.some(
+        (s) =>
+          (s.type === 'delay' || s.type === 'until') && (!target || target.nodeId === s.nodeId),
+      )
+    )
+      missing('未经过目标等待节点')
+    else if (!assertion && (!scene.check || scene.check === 'business')) {
+      const fields: ReviewField[] = []
+      if (has('coupon')) fields.push('couponsFen')
+      if (has('points')) fields.push('points')
+      if (has('sms')) fields.push('sms')
+      if (!fields.length || (steps.some((s) => s.wake) && has('user'))) fields.push('reason')
+      for (const field of fields)
+        ask(
+          field,
+          {
+            couponsFen: '本次发券结果符合预期吗？',
+            points: '本次积分变动符合预期吗？',
+            sms: '本次短信发送次数符合预期吗？',
+            reason: '本次结束原因符合预期吗？',
+          }[field],
+        )
+    }
+  }
+  return checks
+}
