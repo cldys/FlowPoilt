@@ -39,6 +39,7 @@ export const approvalSummary = z.object({
   comment: z.string(),
 })
 export const approvalDetail = approvalSummary.extend({
+  workflowDeleted: z.boolean().optional(),
   brief: z.string(),
   document: workflowDocument,
   report: z.object({ name: z.string(), total: z.int(), failed: z.int() }).nullable(),

@@ -101,7 +101,7 @@ export class RuntimeController {
     )
     const inventory = await db.query(
       `SELECT workflow_id AS "workflowId",template,remaining FROM demo_inventory
-     JOIN workflows w ON w.id=workflow_id WHERE w.owner_id=$1`,
+     JOIN active_workflows w ON w.id=workflow_id WHERE w.owner_id=$1`,
       params,
     )
     return { customers, inventory }
@@ -141,7 +141,7 @@ export class RuntimeController {
     const db = await this.services.connect()
     const rows = await db.query(
       `INSERT INTO demo_inventory(workflow_id,template,remaining)
-    SELECT id,$3,$4 FROM workflows WHERE owner_id=$1 AND id=$2
+    SELECT id,$3,$4 FROM active_workflows WHERE owner_id=$1 AND id=$2 FOR SHARE
     ON CONFLICT(workflow_id,template) DO UPDATE SET remaining=$4 RETURNING remaining`,
       [user.profile.id, workflowId, template, remaining],
     )

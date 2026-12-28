@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Post,
   Put,
@@ -16,6 +17,7 @@ import {
 } from '@nestjs/common'
 import {
   releaseInput,
+  submissionInput,
   restoreInput,
   timelineCursor,
   timelinePageSize,
@@ -30,6 +32,9 @@ import type { EntityManager } from 'typeorm'
 import { Services } from './services'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 
+const deletable = `w.published_revision IS NULL AND NOT EXISTS (
+  SELECT 1 FROM approvals pending WHERE pending.workflow_id=w.id AND pending.status='PENDING'
+)`
 const columns = 'id, title, brief, revision, updated_at AS "updatedAt"'
 const documentColumns =
   "jsonb_build_object('definition',definition,'layout',layout) || CASE WHEN viewport IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('viewport',viewport) END AS document"
@@ -89,7 +94,11 @@ export class WorkflowController {
   constructor(private readonly services: Services) {}
 
   @Get()
-  async list(@Actor() user: Session, @Query('includeStatus') includeStatus?: string) {
+  async list(
+    @Actor() user: Session,
+    @Query('includeStatus') includeStatus?: string,
+    @Query('includeActions') includeActions?: string,
+  ) {
     const db = await this.services.connect()
     // Older clients reject unknown fields in the list response.
     const statusColumn =
@@ -97,16 +106,50 @@ export class WorkflowController {
         ? `CASE WHEN w.revision = w.published_revision THEN 'PUBLISHED'
                 ELSE COALESCE(a.status, 'DRAFT') END AS "revisionStatus",`
         : ''
+    const actionsColumn = includeActions === '1' ? `${deletable} AS "canDelete",` : ''
     return db.query(
       `SELECT w.id, w.title, w.brief, w.revision, w.updated_at AS "updatedAt",
-              ${statusColumn}
+              ${statusColumn} ${actionsColumn}
               w.published_revision AS "publishedRevision", v.title AS "publishedTitle"
-       FROM workflows w
+       FROM active_workflows w
        LEFT JOIN approvals a ON a.workflow_id = w.id AND a.revision = w.revision
        LEFT JOIN workflow_versions v ON v.workflow_id = w.id AND v.revision = w.published_revision
        WHERE w.owner_id = $1 ORDER BY w.updated_at DESC, w.id DESC`,
       [user.profile.id],
     )
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(
+    @Actor() user: Session,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const input = submissionInput.safeParse(body)
+    if (!input.success) throw new BadRequestException('请指定要删除的活动修订')
+    const owner = user.profile.id
+    const db = await this.services.connect()
+    await db.transaction(async (tx) => {
+      const [row] = await tx.query(
+        'SELECT revision FROM active_workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+        [id, owner],
+      )
+      if (!row) throw new NotFoundException()
+      if (row.revision !== input.data.revision)
+        throw new ConflictException('活动已修改，请刷新')
+      // A concurrent submission may commit while we wait for the workflow lock.
+      // Check all pending revisions in a fresh statement after acquiring it.
+      const [, count] = await tx.query(
+        `UPDATE workflows w SET deleted_at=clock_timestamp() WHERE w.id=$1 AND ${deletable}`,
+        [id],
+      )
+      if (!count) throw new ConflictException('活动有待审批或生效中的版本，无法删除')
+      await tx.query(
+        "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'workflow.deleted','workflow',$2)",
+        [owner, id],
+      )
+    })
   }
 
   @Get(':id')
@@ -127,7 +170,7 @@ export class WorkflowController {
     const db = await this.services.connect()
     const [row] = await db.query(
       `SELECT w.id,v.title,v.brief,v.revision,v.created_at AS "updatedAt",${documentColumns}
-      FROM workflows w JOIN workflow_versions v ON v.workflow_id=w.id AND v.revision=coalesce($3::integer,w.revision)
+      FROM active_workflows w JOIN workflow_versions v ON v.workflow_id=w.id AND v.revision=coalesce($3::integer,w.revision)
       WHERE w.owner_id=$1 AND w.id=$2`,
       [user.profile.id, id, revision ?? null],
     )
@@ -157,7 +200,7 @@ export class WorkflowController {
         CASE WHEN e.action='workflow.restored' THEN e.approval_revision END AS "sourceRevision",
         CASE WHEN e.action IN ('approval.approved','approval.rejected')
           THEN NULLIF(e.comment,'') END AS comment
-       FROM workflows w
+       FROM active_workflows w
        LEFT JOIN LATERAL (
          WITH history AS (
            SELECT event.id, event.action, event.actor_id, event.created_at,
@@ -203,7 +246,7 @@ export class WorkflowController {
     const rows = await db.query(
       `SELECT l.revision,v.title,l.published_at AS "publishedAt",
       w.published_revision=l.revision AS current,a.id AS "approvalId",p.display_name AS publisher,r.display_name AS reviewer
-      FROM workflows w LEFT JOIN releases l ON l.workflow_id=w.id
+      FROM active_workflows w LEFT JOIN releases l ON l.workflow_id=w.id
       LEFT JOIN workflow_versions v ON v.workflow_id=l.workflow_id AND v.revision=l.revision
       LEFT JOIN approvals a ON a.workflow_id=l.workflow_id AND a.revision=l.revision
       LEFT JOIN users p ON p.id=l.publisher_id LEFT JOIN users r ON r.id=a.reviewer_id
@@ -227,7 +270,7 @@ export class WorkflowController {
     const db = await this.services.connect()
     return db.transaction(async (tx) => {
       const [w] = await tx.query(
-        'SELECT published_revision FROM workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+        'SELECT published_revision FROM active_workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
         [id, owner],
       )
       if (!w) throw new NotFoundException()
@@ -241,7 +284,10 @@ export class WorkflowController {
         [id, revision, approvalId, owner],
       )
       if (!release) throw new ConflictException('该修订尚未通过指定审批')
-      await tx.query('UPDATE workflows SET published_revision=$2 WHERE id=$1', [id, revision])
+      await tx.query('UPDATE active_workflows SET published_revision=$2 WHERE id=$1', [
+        id,
+        revision,
+      ])
       await tx.query(
         "INSERT INTO audit_events(actor_id,action,resource_type,resource_id) VALUES($1,'workflow.published','approval',$2)",
         [owner, approvalId],
@@ -263,7 +309,7 @@ export class WorkflowController {
     const db = await this.services.connect()
     return db.transaction(async (tx) => {
       const [w] = await tx.query(
-        'SELECT revision FROM workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+        'SELECT revision FROM active_workflows WHERE id=$1 AND owner_id=$2 FOR UPDATE',
         [id, owner],
       )
       if (!w) throw new NotFoundException()
@@ -276,7 +322,7 @@ export class WorkflowController {
       )
       if (!snapshot) throw new NotFoundException()
       const [[row]] = await tx.query(
-        `UPDATE workflows SET title=$2,brief=$3,revision=revision+1,updated_at=now()
+        `UPDATE active_workflows SET title=$2,brief=$3,revision=revision+1,updated_at=now()
         WHERE id=$1 RETURNING ${columns}`,
         [id, snapshot.title, snapshot.brief],
       )
@@ -323,14 +369,14 @@ export class WorkflowController {
     return db.transaction(async (tx) => {
       const owner = user.profile.id
       const [updated] = await tx.query(
-        `UPDATE workflows SET title=$1,brief=$2,revision=revision+1,updated_at=now() WHERE id=$3 AND owner_id=$4 AND revision=$5 RETURNING ${columns}`,
+        `UPDATE active_workflows SET title=$1,brief=$2,revision=revision+1,updated_at=now() WHERE id=$3 AND owner_id=$4 AND revision=$5 RETURNING ${columns}`,
         [title, brief, id, owner, baseRevision],
       )
       if (!updated.length) {
-        const [own] = await tx.query('SELECT id FROM workflows WHERE id=$1 AND owner_id=$2', [
-          id,
-          owner,
-        ])
+        const [own] = await tx.query(
+          'SELECT id FROM active_workflows WHERE id=$1 AND owner_id=$2',
+          [id, owner],
+        )
         if (!own) throw new NotFoundException()
         throw new ConflictException('当前草稿已有新版本')
       }

@@ -352,10 +352,6 @@
 .qaSession button:last-child:hover {
   color: #ac3042;
 }
-.qaRemove,
-.qaRemove:hover {
-  background: #b63242;
-}
 .qaLog {
   flex: 1;
   padding: 28px 6%;

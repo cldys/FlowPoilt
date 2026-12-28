@@ -46,6 +46,7 @@ export const draftSchema = draftInput.extend({
 })
 export type Draft = z.infer<typeof draftSchema>
 export const campaignSummary = draftSchema.extend({
+  canDelete: z.boolean().optional(),
   revisionStatus: z.enum(['DRAFT', ...approvalSummary.shape.status.options, 'PUBLISHED']),
 })
 export const detailSchema = draftSchema.extend({ document: workflowDocument })

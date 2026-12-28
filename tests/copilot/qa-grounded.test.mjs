@@ -216,7 +216,11 @@ test('核对期间撤权，不能保存、回显答案或提供失败原文', as
 
 test('旧记录升级仍有原文且不进入上下文，替换后阻止沿用新旧依赖', async (t) => {
   const { api, ask, input, db, id, sent, actors, add } = await setup(t)
-  await db.undoLastMigration()
+  const answers = db.migrations.findIndex(
+    (m) => m.constructor.name === 'KnowledgeAnswers1797292818000',
+  )
+  assert.ok(answers >= 0)
+  for (let i = db.migrations.length - 1; i >= answers; i--) await db.undoLastMigration()
   const sessionId = randomUUID()
   await db.query(
     `INSERT INTO knowledge_turns(owner_id,id,session_id,position,question,sources)

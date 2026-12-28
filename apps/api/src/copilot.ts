@@ -124,7 +124,7 @@ export class CopilotController {
     if (!input.success) throw new BadRequestException()
     const db = await this.services.connect()
     const [session] = await db.query(
-      'INSERT INTO ai_sessions(owner_id,workflow_id) SELECT owner_id,id FROM workflows WHERE owner_id=$1 AND id=$2 RETURNING id',
+      'INSERT INTO ai_sessions(owner_id,workflow_id) SELECT owner_id,id FROM active_workflows WHERE owner_id=$1 AND id=$2 FOR SHARE RETURNING id',
       [user.profile.id, input.data.workflowId],
     )
     if (!session) throw new NotFoundException()
@@ -165,17 +165,20 @@ export class CopilotController {
     const owner = user.profile.id
     const db = await this.services.connect()
     const [session] = await db.query(
-      `SELECT w.id,w.revision FROM ai_sessions s JOIN workflows w ON w.id=s.workflow_id WHERE s.id=$1 AND s.owner_id=$2 AND w.owner_id=$2`,
+      `SELECT w.id,w.revision FROM ai_sessions s JOIN active_workflows w ON w.id=s.workflow_id WHERE s.id=$1 AND s.owner_id=$2 AND w.owner_id=$2`,
       [id, owner],
     )
     if (!session) throw new NotFoundException()
     if (input.revision !== session.revision) throw new ConflictException('请重新核对修订')
     if (source === 'audit' && validateGraph(input.document.definition).length)
       throw new BadRequestException('请先修复画布结构。')
-    const [{ id: messageId }] = await db.query(
-      'INSERT INTO ai_messages(session_id,revision,instruction,source) VALUES($1,$2,$3,$4) RETURNING id',
-      [id, input.revision, input.instruction, source],
+    const [message] = await db.query(
+      `INSERT INTO ai_messages(session_id,revision,instruction,source)
+       SELECT $1,$2,$3,$4 FROM active_workflows WHERE id=$5 AND revision=$2 FOR SHARE RETURNING id`,
+      [id, input.revision, input.instruction, source, session.id],
     )
+    if (!message) throw new ConflictException('请重新核对修订')
+    const messageId = message.id
     const cancel = new AbortController()
     const signal = cancel.signal
     res.once('close', () => {
@@ -214,7 +217,7 @@ export class CopilotController {
     }
     const requireCurrentRevision = async () => {
       const [current] = await db.query(
-        'SELECT 1 FROM workflows WHERE id=$1 AND owner_id=$2 AND revision=$3',
+        'SELECT 1 FROM active_workflows WHERE id=$1 AND owner_id=$2 AND revision=$3',
         [session.id, owner, input.revision],
       )
       if (!current)

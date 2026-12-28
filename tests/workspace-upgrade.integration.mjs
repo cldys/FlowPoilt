@@ -35,8 +35,6 @@ test('升级只清理临时体验，保留另存的草稿、仿真、审批和�
       (m) => m.constructor.name === 'Scenes1797292813000',
     )
     assert.ok(previous >= 0)
-    for (let i = db.migrations.length - 1; i > previous; i--) await db.undoLastMigration()
-
     const { api } = await fixture(ctx)
     const document = contracts.template('reward')
     const draft = await api('/workflows', {
@@ -73,6 +71,8 @@ test('升级只清理临时体验，保留另存的草稿、仿真、审批和�
       )
     const before = await snapshot()
 
+    // Seed through the matching API first. The legacy schema lacks the active workflow view.
+    for (let i = db.migrations.length - 1; i > previous; i--) await db.undoLastMigration()
     const [{ id }] = await db.query(`
       INSERT INTO scenario_sessions(owner,code,seed,draft)
       VALUES ('guest/test','S05','{}','{}') RETURNING id`)

@@ -228,6 +228,8 @@ function Snapshot({
   if (!a) return <p>正在读取送审快照…</p>
   const graph = a.document.definition
   const mine = who.id === a.submitterId
+  const canManage =
+    mine && !a.workflowDeleted && who.permissions.includes('workflow:manage-own')
   return (
     <article className="snapshot">
       <div className="reviewHeading">
@@ -249,12 +251,11 @@ function Snapshot({
         )}
         {a.comment && <blockquote>{a.comment}</blockquote>}
       </div>
-      {mine && (
+      {a.workflowDeleted && <p>活动已删除，仅保留送审快照和审批记录。</p>}
+      {canManage && (
         <Releases a={a} user={who.id} refresh={refresh} base={base} showHistory={showHistory} />
       )}
-      {mine && who.permissions.includes('workflow:manage-own') && (
-        <CampaignTimeline user={who.id} workflowId={a.workflowId} />
-      )}
+      {canManage && <CampaignTimeline user={who.id} workflowId={a.workflowId} />}
       <p className="reportLine">
         {a.report
           ? a.report.name + ' · ' + a.report.total + ' 笔断言，' + a.report.failed + ' 笔不符'
@@ -329,7 +330,7 @@ function Snapshot({
             </div>
           )
         ))}
-      {mine && (
+      {canManage && (
         <button
           className="reviewLink"
           onClick={() => (location.hash = '/workflows/' + a.workflowId)}
@@ -396,7 +397,13 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
     const path = workflow ? workflow + '/' + chosen.revision : 'review/' + chosen.id
     window.history.replaceState(null, '', '#/approvals/' + path)
   }, [target, linked, chosen, workflow])
-  const current = draft.data
+  // A bookmarked submission can outlive its draft. Only the owner's own snapshot may
+  // replace a missing draft on this route. Other access errors must stay visible.
+  const historyOnly =
+    draft.error instanceof ApiError &&
+    draft.error.status === 404 &&
+    chosen?.submitterId === who.id
+  const current = draft.isError ? undefined : draft.data
   const submitted = current && history.find((a) => a.revision === current.revision)
   return (
     <div className="approvals">
@@ -434,7 +441,7 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
       </div>
       {who.permissions.includes('admin:manage') && !workflow && <Roles />}
       {submit.isError && <p role="alert">{errorText(submit.error)}</p>}
-      {list.isError || draft.isError ? (
+      {list.isError || (draft.isError && !historyOnly) ? (
         <p role="alert">无法读取申请或草稿，请检查权限。</p>
       ) : list.isPending ? (
         <p>正在加载申请…</p>

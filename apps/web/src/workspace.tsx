@@ -50,6 +50,7 @@ import {
 } from './campaign-actions'
 import { ReviewTasks } from './review-tasks'
 import { CampaignTimeline } from './campaign-timeline'
+import { DeleteDialog } from './knowledge-delete'
 import { useSessionActivity } from './session-activity'
 import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
@@ -125,6 +126,7 @@ const eventTitles: Record<string, string> = {
   'approval.revoked': '撤销审批角色',
   'workflow.created': '创建草稿',
   'workflow.updated': '修改草稿',
+  'workflow.deleted': '删除营销活动',
   'knowledge.created': '上传知识文档',
   'knowledge.deleted': '删除知识文档',
   'knowledge.retried': '重试知识文档索引',
@@ -334,6 +336,7 @@ const statusLabels = {
 function Campaigns({ id }: { id: string }) {
   const [edit, setEdit] = useState<DraftEdit | null>(null)
   const [action, setAction] = useState<Campaign | null>(null)
+  const [deleting, setDeleting] = useState<Campaign | null>(null)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [ascending, setAscending] = useState(false)
@@ -342,6 +345,28 @@ function Campaigns({ id }: { id: string }) {
   const open = useMutation({
     mutationFn: async (key: string) => detailSchema.parse(await api('/workflows/' + key)),
     onSuccess: setEdit,
+  })
+  const remove = useMutation({
+    mutationFn: ({ id, revision }: Campaign) => api('/workflows/' + id, { revision }, 'DELETE'),
+    onSuccess: (_, campaign) => {
+      setDeleting(null)
+      setNotice('已删除「' + campaign.title + '」')
+      queryClient.setQueryData<Campaign[]>(['drafts', id], (rows) =>
+        rows?.filter((row) => row.id !== campaign.id),
+      )
+      void queryClient.invalidateQueries({ queryKey: ['activity', id] })
+      void campaigns.refetch()
+    },
+    onError: (error) => {
+      if (!(error instanceof ApiError) || ![403, 404, 409].includes(error.status)) return
+      setDeleting(null)
+      setNotice(
+        error.status === 409
+          ? '活动状态已变化，请核对最新版本和审批记录。'
+          : '活动已删除或无法访问，请核对活动列表。',
+      )
+      void campaigns.refetch()
+    },
   })
   const keyword = search.trim().toLocaleLowerCase()
   const activities = campaigns.data ?? []
@@ -520,6 +545,18 @@ function Campaigns({ id }: { id: string }) {
                         busy={open.isPending}
                         inspect={() => setAction(d)}
                       />
+                      {d.canDelete && (
+                        <button
+                          className="deleteCampaign"
+                          disabled={open.isPending}
+                          onClick={() => {
+                            remove.reset()
+                            setDeleting(d)
+                          }}
+                        >
+                          删除
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -541,6 +578,16 @@ function Campaigns({ id }: { id: string }) {
         )}
       </section>
       {open.isError && <p role="alert">无法读取草稿，请刷新后重试。</p>}
+      {deleting && (
+        <DeleteDialog
+          heading="删除营销活动？"
+          message={`将删除整个活动「${deleting.title}」（最新版本 V${deleting.revision}）。删除后无法在工作台恢复或继续发布，已有审批和执行记录将保留。`}
+          busy={remove.isPending}
+          error={remove.isError}
+          close={() => setDeleting(null)}
+          confirm={() => remove.mutate(deleting)}
+        />
+      )}
       {action && (
         <CampaignDialog
           campaign={action}

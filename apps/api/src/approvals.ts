@@ -54,7 +54,7 @@ export class ApprovalController {
       const owner = user.profile.id
       const [row] = await tx.query(
         `SELECT v.revision,${document('v')} AS document
-        FROM workflows w JOIN workflow_versions v ON w.id=v.workflow_id AND w.revision=v.revision
+        FROM active_workflows w JOIN workflow_versions v ON w.id=v.workflow_id AND w.revision=v.revision
         WHERE w.id=$1 AND w.owner_id=$2 FOR UPDATE OF w,v`,
         [id, owner],
       )
@@ -99,10 +99,11 @@ export class ApprovalController {
     const db = await this.services.connect()
     const [row] = await db.query(
       `SELECT ${summary},v.brief,${document('v')} AS document,a.report,
+      w.deleted_at IS NOT NULL AS "workflowDeleted",
       (SELECT jsonb_build_object('title',p.title,'brief',p.brief,'revision',p.revision,'document',${document('p')})
         FROM approvals b JOIN workflow_versions p ON b.workflow_id=p.workflow_id AND b.revision=p.revision
         WHERE b.workflow_id=a.workflow_id AND b.revision<a.revision ORDER BY b.revision DESC LIMIT 1) AS previous
-      ${sources} WHERE (a.submitter_id=$1 OR $2::boolean) AND a.id=$3`,
+      ${sources} JOIN workflows w ON w.id=a.workflow_id WHERE (a.submitter_id=$1 OR $2::boolean) AND a.id=$3`,
       [...access(user), id],
     )
     if (!row) throw new NotFoundException()

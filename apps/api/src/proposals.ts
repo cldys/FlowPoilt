@@ -58,7 +58,7 @@ export async function decide(db: DataSource, owner: string, id: string, body: un
   const command = parsed.data
   return db.transaction(async (tx) => {
     const [row] = await tx.query(
-      `SELECT m.proposal,m.decision,w.revision FROM ai_messages m JOIN ai_sessions s ON m.session_id=s.id JOIN workflows w ON s.workflow_id=w.id WHERE m.id=$1 AND s.owner_id=$2 AND w.owner_id=$2 AND m.status='completed' AND m.proposal IS NOT NULL
+      `SELECT m.proposal,m.decision,w.revision FROM ai_messages m JOIN ai_sessions s ON m.session_id=s.id JOIN active_workflows w ON s.workflow_id=w.id WHERE m.id=$1 AND s.owner_id=$2 AND w.owner_id=$2 AND m.status='completed' AND m.proposal IS NOT NULL
        AND m.source='model'
        AND EXISTS (SELECT 1 FROM ai_calls c WHERE c.message_id=m.id AND c.owner_id=$2 AND c.status='completed')
        FOR UPDATE OF m,w`,

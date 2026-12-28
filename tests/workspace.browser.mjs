@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import contracts from '../packages/contracts/dist/index.js'
 import { withHttp } from './http-fixture.mjs'
+import { fixture } from './runtime-fixture.mjs'
 
 test('实际浏览器验证编辑、冲突、个人记录和不同账号的工作台', async (t) => {
   await withHttp(
@@ -215,6 +216,8 @@ test('工作台按修订处理驳回、发布与再次编辑，失败不产生�
           reviewer,
         )
         await click('刷新活动')
+        await table.getByText('已驳回').waitFor()
+        assert.equal(await table.getByRole('button', { name: '删除' }).count(), 0)
         await click('查看驳回原因')
         await dialog.getByText('请核对新门槛').waitFor()
         await page.keyboard.press('Escape')
@@ -318,9 +321,13 @@ test('活动表格按最新状态筛选，搜索与更新时间排序可组合�
         const url = new URL('/', base).href
         const [name, value] = owner.split('=')
         await page.context().addCookies([{ url, name, value }])
-        await page.route('**/api/workflows?includeStatus=1', (route) => route.abort(), {
-          times: 1,
-        })
+        await page.route(
+          '**/api/workflows?includeStatus=1&includeActions=1',
+          (route) => route.abort(),
+          {
+            times: 1,
+          },
+        )
         await page.goto(url)
         await page.getByRole('button', { name: '加载失败，点击重试' }).click()
         const table = page.getByRole('table', { name: '我的营销活动' })
@@ -344,8 +351,8 @@ test('活动表格按最新状态筛选，搜索与更新时间排序可组合�
         const actions = {
           草稿: ['编辑', '编排流程', '提交审批'],
           待审批: ['查看详情', '查看审批进度'],
-          已驳回: ['查看驳回原因', '修改活动'],
-          待发布: ['查看详情', '发布活动'],
+          已驳回: ['查看驳回原因', '修改活动', '删除'],
+          待发布: ['查看详情', '发布活动', '删除'],
           已发布: ['查看详情', '修改活动', '版本历史'],
         }
         for (const [title, status] of cases) {
@@ -405,6 +412,110 @@ test('活动表格按最新状态筛选，搜索与更新时间排序可组合�
         assert.equal(await search.inputValue(), '仅限周年')
         await rows.filter({ hasText: '会员周年庆' }).getByText('编排流程').click()
         await page.getByText('修订 2 · 已保存').waitFor()
+      } finally {
+        await browser.close()
+      }
+    },
+    fileURLToPath(new URL('../apps/web/dist', import.meta.url)),
+  )
+})
+
+test('删除整场营销活动前核对版本，冲突后刷新，保留筛选和历史记录', async (t) => {
+  await withHttp(
+    t,
+    async (ctx) => {
+      const { api, token } = await fixture(ctx)
+      const draft = { title: '重复创建的会员活动', brief: '测试' }
+      const { id } = await api('/workflows', draft)
+      const other = await api('/workflows', { title: '其他活动', brief: '' })
+      const path = '/workflows/' + id
+      const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+      try {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+        page.setDefaultTimeout(5000)
+        const url = new URL('/', ctx.base).href
+        const [name, value] = token.split('=')
+        await page.context().addCookies([{ url, name, value }])
+        const requests = []
+        page.on('request', (r) => {
+          if (r.method() === 'DELETE') requests.push([r.url(), r.postDataJSON()])
+        })
+        await page.goto(url)
+        const table = page.getByRole('table', { name: '我的营销活动' })
+        const sort = table.getByRole('columnheader', { name: '更新时间' })
+        const filter = page.getByLabel('筛选活动状态')
+        const search = page.getByLabel('搜索营销活动')
+        await sort.getByRole('button').click()
+        await filter.selectOption({ label: '草稿' })
+        await search.fill('会员')
+        const remove = table.getByRole('button', { name: '删除', exact: true })
+        const dialog = page.getByRole('dialog', { name: '删除营销活动？' })
+        const confirm = dialog.getByRole('button', { name: '确认删除' })
+        assert.ok(
+          await remove.evaluate(
+            (el) =>
+              el.getBoundingClientRect().right <=
+              el.closest('td').getBoundingClientRect().right,
+          ),
+        )
+        await remove.press('Enter')
+        await dialog.getByText(/重复创建的会员活动.*V1/).waitFor()
+        await dialog.getByText(/整个活动.*无法.*恢复/).waitFor()
+        await dialog.getByRole('button', { name: '取消' }).click()
+        assert.ok(await remove.evaluate((el) => el === document.activeElement))
+        assert.deepEqual(requests, [])
+
+        await remove.click()
+        await api(path + '/draft', { ...draft, baseRevision: 1 }, 'PUT')
+        await confirm.click()
+        await page.getByText(/活动状态已变化/).waitFor()
+        await table.getByText('V2').waitFor()
+        await remove.click()
+        await dialog.getByText(/重复创建的会员活动.*V2/).waitFor()
+        await page.route(ctx.base + path, (route) => route.abort(), { times: 1 })
+        await confirm.click()
+        await dialog.getByRole('alert').filter({ hasText: '删除失败，请重试' }).waitFor()
+        const gate = Promise.withResolvers()
+        await page.route(ctx.base + path, async (route) => {
+          await gate.promise
+          await route.continue()
+        })
+        await confirm.click()
+        try {
+          const busy = dialog.getByRole('button', { name: '正在删除…' })
+          await busy.waitFor()
+          assert.ok(await busy.isDisabled())
+          await page.keyboard.press('Escape')
+          assert.ok(await dialog.isVisible())
+        } finally {
+          gate.resolve()
+        }
+        await page.getByText('没有匹配的营销活动').waitFor()
+        await page.getByRole('heading', { name: /我的营销活动.*0 \/ 1/ }).waitFor()
+        assert.equal(await search.inputValue(), '会员')
+        assert.equal(await filter.inputValue(), 'DRAFT')
+        assert.equal(await sort.getAttribute('aria-sort'), 'ascending')
+        assert.deepEqual(requests, [
+          [ctx.base + path, { revision: 1 }],
+          [ctx.base + path, { revision: 2 }],
+          [ctx.base + path, { revision: 2 }],
+        ])
+        await page.reload()
+        await table.getByText('其他活动').waitFor()
+        assert.equal(await table.getByText(draft.title).count(), 0)
+        await remove.click()
+        const result = await ctx.request(
+          '/workflows/' + other.id,
+          token,
+          { revision: 1 },
+          'DELETE',
+        )
+        assert.equal(result.status, 204)
+        await confirm.click()
+        await page.getByText(/活动已删除或无法访问/).waitFor()
+        await page.getByText('还没有营销活动').waitFor()
+        await page.goto(url + '#/activity')
+        await page.getByText('删除营销活动', { exact: true }).first().waitFor()
       } finally {
         await browser.close()
       }

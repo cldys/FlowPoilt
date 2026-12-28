@@ -65,7 +65,8 @@ export async function api(
 export function useCampaigns(user: string) {
   return useQuery({
     queryKey: ['drafts', user],
-    queryFn: async () => campaignSummary.array().parse(await api('/workflows?includeStatus=1')),
+    queryFn: async () =>
+      campaignSummary.array().parse(await api('/workflows?includeStatus=1&includeActions=1')),
     gcTime: 0,
   })
 }

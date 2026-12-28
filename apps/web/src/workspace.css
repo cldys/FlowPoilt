@@ -262,7 +262,7 @@ button.row:hover {
   width: 178px;
 }
 .campaignList th:last-child {
-  width: 226px;
+  width: 256px;
 }
 .campaignList td {
   padding: 14px 0;
@@ -318,6 +318,9 @@ button.row:hover {
 }
 .campaignActions {
   gap: 17px;
+}
+.campaignActions .deleteCampaign {
+  color: #ac3042;
 }
 .campaignActions button:not(.nextAction):hover,
 .clearFilters:hover,
@@ -446,6 +449,10 @@ time {
 .campaignDialog p[role='alert'] {
   color: #ac3042;
   margin-top: 16px;
+}
+.campaignDialog .qaRemove,
+.campaignDialog .qaRemove:hover {
+  background: #b63242;
 }
 .draftDialog textarea {
   border: 1px solid #d9ddea;

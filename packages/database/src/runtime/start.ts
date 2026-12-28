@@ -26,7 +26,7 @@ export async function startExecution(
     if (published) {
       // Lock against publication until this instance and its initial outbox entry commit.
       const [pointer] = await tx.query(
-        'SELECT published_revision FROM workflows WHERE owner_id=$1 AND id=$2 FOR SHARE',
+        'SELECT published_revision FROM active_workflows WHERE owner_id=$1 AND id=$2 FOR SHARE',
         [owner, workflowId],
       )
       if (!pointer) return null
@@ -39,8 +39,8 @@ export async function startExecution(
     } else revision = input.revision
     const event: RuntimeEvent = { ...input, revision }
     const [snapshot] = await tx.query(
-      `SELECT v.definition FROM workflow_versions v JOIN workflows w ON w.id=v.workflow_id
-   WHERE w.owner_id=$1 AND w.id=$2 AND v.revision=$3`,
+      `SELECT v.definition FROM workflow_versions v JOIN active_workflows w ON w.id=v.workflow_id
+   WHERE w.owner_id=$1 AND w.id=$2 AND v.revision=$3 FOR SHARE OF w`,
       [owner, workflowId, revision],
     )
     if (!snapshot) return null

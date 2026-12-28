@@ -26,7 +26,10 @@ import { Actor, Needs, SessionGuard, type Session } from './auth'
 
 const summary = `id,workflow_id AS "workflowId",version,name,created_at AS "createdAt",(state->>'done')::boolean AS done`
 const detail = `${summary},definition_snapshot AS "definitionSnapshot",initial_state AS "initialState",events,state,expected,assertions`
-const owned = `FROM simulation_runs WHERE workflow_id IN (SELECT id FROM workflows WHERE owner_id=$1)`
+const owned = (lock = false) => `FROM simulation_runs WHERE EXISTS (
+  SELECT 1 FROM active_workflows w WHERE w.id=simulation_runs.workflow_id AND w.owner_id=$1
+  ${lock ? 'FOR SHARE' : ''}
+)`
 
 async function checked<T>(work: () => Promise<T>) {
   try {
@@ -48,7 +51,7 @@ export class SimulationsController {
   async list(@Actor() user: Session, @Query('workflowId', ParseUUIDPipe) workflowId: string) {
     const db = await this.services.connect()
     return db.query(
-      `SELECT ${summary} ${owned} AND workflow_id=$2 ORDER BY created_at DESC,id DESC LIMIT 50`,
+      `SELECT ${summary} ${owned()} AND workflow_id=$2 ORDER BY created_at DESC,id DESC LIMIT 50`,
       [user.profile.id, workflowId],
     )
   }
@@ -59,7 +62,7 @@ export class SimulationsController {
   @Get(':id')
   async read(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
     const db = await this.services.connect()
-    const [row] = await db.query(`SELECT ${detail} ${owned} AND id=$2`, [user.profile.id, id])
+    const [row] = await db.query(`SELECT ${detail} ${owned()} AND id=$2`, [user.profile.id, id])
     if (!row) throw new NotFoundException()
     return row
   }
@@ -70,10 +73,10 @@ export class SimulationsController {
     const { workflowId, name, initialState, events, definitionSnapshot, command, expected } =
       parsed.data
     const db = await this.services.connect()
-    const [workflow] = await db.query('SELECT id FROM workflows WHERE owner_id=$1 AND id=$2', [
-      user.profile.id,
-      workflowId,
-    ])
+    const [workflow] = await db.query(
+      'SELECT id FROM active_workflows WHERE owner_id=$1 AND id=$2',
+      [user.profile.id, workflowId],
+    )
     if (!workflow) throw new NotFoundException()
     return checked(async () => {
       const run = newSimulation(definitionSnapshot, { initialState, events })
@@ -94,7 +97,8 @@ export class SimulationsController {
       if (command) await advanceSimulation(run, command)
       const [record] = await db.query(
         `INSERT INTO simulation_runs(workflow_id,name,definition_snapshot,initial_state,events,state,expected,assertions)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${detail}`,
+        SELECT id,$2,$3,$4,$5,$6,$7,$8 FROM active_workflows
+        WHERE id=$1 AND owner_id=$9 FOR SHARE RETURNING ${detail}`,
         [
           workflowId,
           name,
@@ -104,8 +108,10 @@ export class SimulationsController {
           run.state,
           JSON.stringify(expected ?? null),
           JSON.stringify(assess(run.state, run.events, expected)),
+          user.profile.id,
         ],
       )
+      if (!record) throw new NotFoundException()
       return record
     })
   }
@@ -122,7 +128,7 @@ export class SimulationsController {
     return checked(() =>
       db.transaction(async (tx) => {
         const [row]: SimulationRun[] = await tx.query(
-          `SELECT ${detail} ${owned} AND id=$2 FOR UPDATE`,
+          `SELECT ${detail} ${owned(true)} AND id=$2 FOR UPDATE`,
           [user.profile.id, id],
         )
         if (!row) throw new NotFoundException()

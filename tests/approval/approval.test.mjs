@@ -194,3 +194,23 @@ test('P08 · 管理员撤权后旧页面提交被拒绝，撤权有审计', asyn
     [{ action: 'approval.revoked', actor_id: actors.admin.id, resource_id: actors.reviewb.id }],
   )
 })
+
+test('删除待发布活动后审批中心保留只读送审快照', async (t) => {
+  const { draft, api, http, browser } = await lab(t)
+  const path = 'workflows/' + (await draft()).id
+  const { id } = await api(path + '/submissions', { revision: 1 })
+  await api('approvals/' + id + '/decision', { ...approve, comment: '已核对规则' }, 'reviewb')
+  assert.equal((await http(path, { revision: 1 }, 'operator', 'DELETE')).status, 204)
+  const page = await browser(null, 'operator', 'approvals')
+  await page.getByText('已核对规则', { exact: true }).waitFor()
+  await page.getByText(/活动已删除/).waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: /发布修订|修改草稿|操作时间线/ }).count(),
+    0,
+  )
+  assert.equal(await page.getByRole('alert').count(), 0)
+  await page.goto(page.url().split('#')[0] + '#/approvals/' + path.split('/')[1] + '/1')
+  await page.reload()
+  await page.getByText(/活动已删除/).waitFor()
+  assert.equal(await page.getByRole('alert').count(), 0)
+})
