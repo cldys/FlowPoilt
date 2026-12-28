@@ -1,661 +1,540 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ChevronsUp, ChevronsDown, FlaskConical, X } from 'lucide-react'
 import {
-  ChevronLeft,
-  ChevronRight,
-  FlaskConical,
-  Sparkles,
-  Play,
-  StepForward,
-  X,
-  History,
-  RotateCcw,
-} from 'lucide-react'
-import {
-  registry,
-  simulationExample,
-  simulationTemplateOrder,
-  workflowDefinition,
-  type SimulationRun,
-  type SimulationSummary,
-  type SimulationCommand,
-  type SimulationExample,
-  type WorkflowDefinition,
+  sameRehearsalRules,
+  type RehearsalSetSnapshot,
+  type RehearsalSet,
+  type RehearsalSetSummary,
+  type RehearsalPage,
+  type RehearsalRun,
+  type RehearsalRunSummary,
+  type RehearsalScene,
   type WorkflowDocument,
-  type Expectation,
   type SimulationStep,
-  type NodeType,
-  type TemplateName,
+  type SimulationCommand,
 } from '@flowpilot/contracts'
-import { api, ApiError } from '../api'
-import { Dialog } from './transfer'
-import { Preflight, type Candidate } from './preflight'
+import { api, ApiError, queryClient } from '../api'
+import { Preflight, type GeneratorMode } from './preflight'
+
+import { SceneTable, unsuitable } from './rehearsal-scenes'
+import { accessLost, RehearsalHistory, useHistory, legacyRun, time } from './rehearsal-history'
+import { sameCanvas, RehearsalReport } from './rehearsal-report'
 import './simulation.css'
 
-const pretty = (v: unknown) => JSON.stringify(v, null, 2)
-const stamp = (t: number | string) =>
-  new Date(t).toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  })
-const localTime = (t: number) => new Date(t + 8 * 3600000).toISOString().slice(0, 19)
-function benefits(e: Expectation) {
-  const parts = [
-    ...e.couponsFen.map((n) => '¥' + n / 100 + ' 券'),
-    ...(e.points ? [e.points + ' 分'] : []),
-    ...(e.sms ? [e.sms + ' 条短信'] : []),
-  ]
-  return parts.join('、') || '无奖励'
-}
-function score(run: SimulationRun) {
-  if (!run.done) return '调试中'
-  if (!run.assertions) return '未设置预期'
-  return (
-    run.assertions.filter((a) => !a.differences.length).length +
-    ' / ' +
-    run.assertions.length +
-    ' 笔符合预期'
-  )
-}
-function caseOf(r: SimulationRun): SimulationExample {
-  return {
-    initialState: r.initialState,
-    name: r.name,
-    events: r.events,
-    expected: r.expected ?? undefined,
-  }
-}
-function defaultTemplate(def: WorkflowDefinition): TemplateName {
-  const has = (type: NodeType) => def.nodes.some((n) => n.type === type)
-  if (has('paid')) return 'reward'
-  if (has('register')) return 'welcome'
-  if (has('classify')) return 'recall'
-  if (has('manual') && has('coupon') && has('points') && has('sms')) return 'bundle'
-  return 'levels'
-}
+const SceneForm = lazy(() =>
+  import('./scene-form').then(({ SceneForm }) => ({ default: SceneForm })),
+)
+
 type Props = {
   workflowId: string
   document: WorkflowDocument
-  revision: number
+  title: string
   brief: string
+  revision: number
+  risks: import('@flowpilot/contracts').FlowFinding[]
   invalid: boolean
+  dirty: boolean
   check?: () => void
   focus: (id: string) => void
   highlight: (steps: SimulationStep[]) => void
-  close: () => void
+  close: (denied?: boolean) => void
 }
-type Operation =
-  | { id: string }
-  | { command: SimulationCommand; run?: SimulationRun; sample: SimulationExample }
+const tabs = ['测试场景', '历史场景', '预演记录'] as const
+const ids = (scenes: RehearsalScene[]) => scenes.map((s) => s.id)
+const runPath = (r: RehearsalRun) =>
+  (r.setVersionId ? '/rehearsals/runs/' : '/simulations/') + r.id
+
 export function SimulationLab({
   workflowId,
-  document,
-  revision,
+  document: doc,
+  title,
   brief,
+  revision,
   invalid,
+  dirty,
+  risks,
   check,
   focus,
   highlight,
   close,
 }: Props) {
-  const { definition } = document
-  const [generating, setGenerating] = useState(false)
-  const examples = useQuery({
-    queryKey: ['simulation-examples'],
-    queryFn: async () => simulationExample.array().parse(await api('/simulations/examples')),
-  })
-  const history = useQuery({
-    queryKey: ['simulations', workflowId],
-    queryFn: async () =>
-      (await api('/simulations?workflowId=' + workflowId)) as SimulationSummary[],
-    gcTime: 0,
-  })
-  const [choice, setChoice] = useState<number | 'history'>(() =>
-    simulationTemplateOrder.indexOf(defaultTemplate(definition)),
+  const [tab, switchTab] = useState<(typeof tabs)[number]>('测试场景')
+  const [expanded, expand] = useState(false)
+  const [config, configure] = useState<GeneratorMode | undefined>({ mode: 'new' })
+  const [rule, setRule] = useState(brief)
+  const [set, setGroup] = useState<RehearsalSetSnapshot>()
+  const [selected, select] = useState<string[]>([])
+  const [copyPending, copyDraft] = useState<() => void>()
+  const [form, edit] = useState<{ initial?: RehearsalScene }>()
+  const [undo, setUndo] = useState<RehearsalScene[]>()
+  const [busy, waiting] = useState(false)
+  const [error, warn] = useState('')
+  const [note, inform] = useState('')
+  const [run, report] = useState<RehearsalRun>()
+  const [baseline, compare] = useState<RehearsalRun>()
+  const [readonly, replay] = useState(false)
+  const [retry, setRetry] = useState<() => void>()
+  const entry = useRef<HTMLButtonElement>(null)
+  const active = useRef(false)
+  const mounted = useRef(true)
+  const { definition } = doc
+  const first = !!config && config.mode === 'new' && !set
+  function denied() {
+    if (!mounted.current) return
+    mounted.current = false
+    queryClient.removeQueries({ queryKey: ['rehearsal', workflowId] })
+    queryClient.removeQueries({ queryKey: ['preflight-session', workflowId] })
+    close(true)
+  }
+  const pending = useHistory<RehearsalPage<RehearsalRunSummary>>(
+    workflowId,
+    'rehearsals/runs?done=false&limit=1',
+    denied,
+    first,
   )
-  const [custom, setCustom] = useState<{
-    sample: SimulationExample
-    plan?: Candidate
-    brief?: string
-  }>()
-  const [editing, setEditing] = useState<string>()
-  const [editError, setEditError] = useState('')
-  const [run, setRun] = useState<SimulationRun>()
-  const [previous, setPrevious] = useState<SimulationRun>()
-  const [eventId, setEvent] = useState('')
-  const selectedRow = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => {
-    if (run) selectedRow.current?.scrollIntoView({ block: 'nearest' })
-  }, [run?.id, run?.done, eventId])
-  const [position, setPosition] = useState(0)
-  const [target, setTarget] = useState('')
-  const [historical, setHistorical] = useState(false)
-  const sample = run
-    ? caseOf(run)
-    : choice === -1
-      ? custom?.sample
-      : choice === 'history'
-        ? undefined
-        : examples.data?.[choice]
-  const plan = choice === -1 ? custom?.plan : undefined
-  const candidateBrief = choice === -1 ? custom?.brief : undefined
-  const events = sample?.events ?? []
-  const steps = run?.state.steps.filter((s) => s.eventId === eventId) ?? []
-  const current = steps[position]
-  const now = run?.state.now ?? Date.parse(sample?.initialState.startAt ?? '')
-  const different =
-    run &&
-    (invalid ||
-      JSON.stringify(workflowDefinition.parse(run.definitionSnapshot)) !==
-        JSON.stringify(workflowDefinition.parse(definition)))
-  function show(r: SimulationRun, key: string, nodeId?: string) {
-    const path = r.state.steps.filter((s) => s.eventId === key)
-    const index = nodeId ? path.findIndex((s) => s.nodeId === nodeId) : path.length - 1
-    setEvent(key)
-    setPosition(Math.max(0, index))
-    const matches = (s: SimulationStep) =>
-      definition.nodes.some((n) => n.id === s.nodeId && n.type === s.type)
-    highlight(path.slice(0, index + 1))
-    const s = path[index]
-    if (s && matches(s)) focus(s.nodeId)
+  const recent = useHistory<RehearsalPage<RehearsalSetSummary>>(
+    workflowId,
+    'rehearsals/sets?limit=1',
+    denied,
+    first,
+  )
+  const unfinished = pending.data?.items[0]
+  const latest = recent.data?.items[0]
+  useEffect(() => {
+    entry.current?.focus({ preventScroll: true })
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useEffect(() => {
+    if (risks.length) {
+      switchTab('测试场景')
+      configure({ mode: 'new' })
+      setRule(brief)
+    }
+  }, [risks, brief])
+  const reset = () => {
+    copyDraft(undefined)
+    warn('')
+    setRetry(undefined)
+    inform('')
   }
-  const work = useMutation({
-    mutationFn: async (op: Operation): Promise<SimulationRun> => {
-      if ('id' in op) return api('/simulations/' + op.id)
-      if (op.run)
-        return api('/simulations/' + op.run.id + '/advance', {
-          version: op.run.version,
-          command: op.command,
-        })
-      return api('/simulations', {
-        ...op.sample,
-        workflowId,
-        definitionSnapshot: definition,
-        command: op.command,
-      })
-    },
-    onSuccess: (r, op) => {
-      if ('id' in op) {
-        setPrevious(undefined)
-        // Historical runs store the inputs and expectations but not the rule text.
-        setChoice('history')
-      } else if (!op.run) setPrevious(run?.done ? run : undefined)
-      setHistorical('id' in op && r.done)
-      setRun(r)
-      const first = r.assertions?.find((a) => a.differences.length)
-      const last = r.state.steps.at(-1)
-      const key =
-        first?.eventId ??
-        (r.done ? r.state.jobs[0]?.eventId : last?.eventId) ??
-        r.events[0]!.eventId
-      show(r, key, first?.differences[0]?.nodeId)
-      setTarget('')
-      void history.refetch()
-    },
-  })
-  function reset(index: number) {
-    setChoice(index)
-    setRun(undefined)
-    setHistorical(false)
-    setPrevious(undefined)
-    setTarget('')
-    setEvent('')
+  const refresh = () =>
+    void queryClient.invalidateQueries({ queryKey: ['rehearsal', workflowId] })
+  async function perform(
+    work: () => Promise<void>,
+    retryAction?: () => void,
+    asCopy?: () => void,
+  ) {
+    if (active.current) return
+    active.current = true
+    waiting(true)
+    reset()
+    try {
+      await work()
+    } catch (e) {
+      if (accessLost(e)) return denied()
+      warn(
+        e instanceof ApiError
+          ? e.detail || e.message
+          : '连接中断，已保存的进度可在预演记录中恢复。',
+      )
+      if (asCopy && e instanceof ApiError && e.status === 409) copyDraft(() => asCopy)
+      else if (retryAction) setRetry(() => retryAction)
+    } finally {
+      active.current = false
+      waiting(false)
+    }
+  }
+  function showScenes(group: RehearsalSetSnapshot, chosen = ids(group.scenes)) {
+    switchTab('测试场景')
+    configure(undefined)
+    edit(undefined)
+    setRule(group.brief)
+    setGroup(group)
+    select(chosen)
+    report(undefined)
+    setUndo(undefined)
     highlight([])
-    work.reset()
   }
-  function act(command: SimulationCommand, fresh = false) {
-    if (sample && !work.isPending)
-      work.mutate({ command, sample, run: fresh ? undefined : run })
+  async function previousFull(r: RehearsalRun): Promise<RehearsalRun | undefined> {
+    if (r.priorFullId) return api('/rehearsals/runs/' + r.priorFullId)
   }
-  function chooseStep(i: number) {
-    if (run && steps[i]) show(run, eventId, steps[i]!.nodeId)
+  function retainBaseline(r: RehearsalRun) {
+    if (r.scope === 'full' || baseline?.scope !== 'full') compare(r)
   }
-  const locked = work.isPending || !sample
-  const canStart = !locked && ((run && !run.done) || !invalid)
-  const pending = run?.state.jobs.filter((j) => j.nodeId && j.readyAt > run.state.now) ?? []
-  const at = target ? Date.parse(target + '+08:00') : now
-  const error = work.error
-  const selected = events.find((e) => e.eventId === eventId)
-  const assertion = run?.assertions?.find((a) => a.eventId === eventId)
-  const risks = run?.assertions?.filter((a) => a.differences.length) ?? []
-  const wanted = sample?.expected?.find((e) => e.eventId === eventId)
-  const snapshot = run?.definitionSnapshot.nodes.find((n) => n.id === current?.nodeId)
-  const issued =
-    run?.state.actions.filter((a) => a.kind === 'coupon' && a.outcome === '已发放') ?? []
+  function openSet(id: string) {
+    return perform(
+      async () => {
+        const group: RehearsalSet = await api('/rehearsals/sets/' + id)
+        if (!mounted.current) return
+        showScenes(group)
+        compare(undefined)
+        if (group.lastRun) {
+          const last: RehearsalRun = await api('/rehearsals/runs/' + group.lastRun.id)
+          compare(
+            last.scope === 'full' && last.done ? last : ((await previousFull(last)) ?? last),
+          )
+          inform(
+            '上次预演 ' +
+              time(last.createdAt) +
+              ' · ' +
+              last.different +
+              ' 个偏差' +
+              (sameCanvas(last.definitionSnapshot, definition)
+                ? ' · 画布一致'
+                : ' · 画布已更新'),
+          )
+        }
+      },
+      () => void openSet(id),
+    )
+  }
+  function save(
+    scenes: RehearsalScene[],
+    name = set?.name ?? title,
+    copy = false,
+    source = set?.brief ?? rule,
+    notice = '',
+    before?: RehearsalScene[],
+    requestId = crypto.randomUUID(),
+  ) {
+    const newGroup = config?.mode === 'new'
+    const previous = newGroup ? undefined : set
+    const original = previous?.id || undefined
+    const next = previous
+      ? scenes.filter(
+          (s) => selected.includes(s.id) || !previous.scenes.some((old) => old.id === s.id),
+        )
+      : scenes
+    return perform(
+      async () => {
+        const group: RehearsalSet = await api('/rehearsals/sets', {
+          workflowId,
+          brief: source,
+          name,
+          scenes,
+          requestId,
+          ...(copy ? { copyOf: original } : { baseId: original }),
+        })
+        if (!mounted.current) return
+        if (!previous || copy) compare(undefined)
+        showScenes(group, ids(next))
+        inform(notice)
+        setUndo(before)
+      },
+      () => void save(scenes, name, copy, source, notice, before, requestId),
+      () => void save(scenes, name, true, source, notice, before),
+    )
+  }
+  const accept = async (candidates: RehearsalScene[], notice: string) => {
+    const rows = set?.scenes ?? []
+    if (config?.mode === 'new') await save(candidates, title, false, rule, notice)
+    else if (config?.target)
+      await save(
+        rows.map((s) => (s.id === config.target?.id ? { ...candidates[0]!, id: s.id } : s)),
+        undefined,
+        false,
+        rule,
+        notice,
+      )
+    else await save([...rows, ...candidates], undefined, false, rule, notice)
+  }
+  const manual = (s: RehearsalScene) => {
+    if (config?.mode === 'new') return void save([s], title, false, rule)
+    if (set)
+      void save(
+        form?.initial
+          ? set.scenes.map((old) => (s.id === old.id ? s : old))
+          : [...set.scenes, s],
+      )
+  }
+  function display(r: RehearsalRun) {
+    switchTab('测试场景')
+    configure(undefined)
+    setGroup(r.set)
+    report(r)
+    select(r.sceneIds)
+    setRule(r.set.brief)
+    setUndo(undefined)
+    highlight(r.results[0]?.state.steps ?? [])
+  }
+  async function progress(r: RehearsalRun) {
+    while (mounted.current) {
+      display(r)
+      if (r.scope === 'debug' || r.done) break
+      r = await api(runPath(r) + '/advance', { version: r.version })
+    }
+    refresh()
+  }
+  function openRun(id: string, legacy = false) {
+    return perform(
+      async () => {
+        const r: RehearsalRun = legacy
+          ? legacyRun(await api('/simulations/' + id))
+          : await api('/rehearsals/runs/' + id)
+        if (!mounted.current) return
+        compare(await previousFull(r))
+        replay(r.done)
+        await progress(r)
+      },
+      () => void openRun(id, legacy),
+    )
+  }
+  function start(sceneIds: string[], debug = false, requestId = crypto.randomUUID()) {
+    if (!set || invalid || !sceneIds.length) return
+    const bad = set.scenes.find((s) => sceneIds.includes(s.id) && unsuitable(s, definition))
+    if (bad) {
+      warn(bad.name + ' · ' + unsuitable(bad, definition) + '，请返回场景核对。')
+      return
+    }
+    return perform(
+      async () => {
+        const r: RehearsalRun = await api('/rehearsals/runs', {
+          workflowId,
+          definitionSnapshot: definition,
+          setVersionId: set.id,
+          sceneIds,
+          requestId,
+          command: debug ? { mode: 'step' } : undefined,
+        })
+        if (!mounted.current) return
+        if (r.priorFullId) {
+          const prior = [run, baseline].find((item) => item?.id === r.priorFullId)
+          compare(prior ?? (await previousFull(r)))
+        } else if (run) retainBaseline(run)
+        replay(false)
+        await progress(r)
+      },
+      () => void start(sceneIds, debug, requestId),
+    )
+  }
+  function advance(command: SimulationCommand) {
+    if (!run || run.done) return
+    return perform(
+      async () => {
+        const data = await api(runPath(run) + '/advance', { version: run.version, command })
+        await progress(run.setVersionId ? data : legacyRun(data))
+      },
+      () => void openRun(run.id, !run.setVersionId),
+    )
+  }
+  const tabButton = (label: (typeof tabs)[number]) => (
+    <button
+      key={label}
+      ref={label === '测试场景' ? entry : undefined}
+      disabled={busy}
+      aria-pressed={tab === label}
+      onClick={() => {
+        switchTab(label)
+        reset()
+      }}
+    >
+      {label}
+    </button>
+  )
+  const current = tab === '测试场景'
+  const generate = (target?: RehearsalScene, focus?: string) => {
+    reset()
+    configure({ mode: target ? 'replace' : 'append', target, focus })
+  }
+  const back = () => {
+    reset()
+    configure(undefined)
+    if (set) setRule(set.brief)
+  }
+
   return (
-    <section className="lab" aria-label="仿真沙箱" aria-busy={work.isPending}>
-      <div className="labTop">
+    <section
+      className={'lab' + (expanded ? ' rhExpanded' : '')}
+      aria-label="活动预演"
+      aria-busy={busy}
+    >
+      <header className="labTop">
         <b>
-          <FlaskConical size={16} />
-          业务预检
+          <FlaskConical size={17} />
+          活动预演
         </b>
-        <button disabled={invalid || work.isPending} onClick={() => setGenerating(true)}>
-          <Sparkles size={14} />
-          智能生成用例
-        </button>
-        <select
-          aria-label="仿真用例"
-          value={run ? 'active' : choice}
-          disabled={work.isPending}
-          onChange={(e) => reset(Number(e.target.value))}
-        >
-          {run && (
-            <option value="active" disabled>
-              {run.name}
-            </option>
-          )}
-          {examples.data?.map((e, i) => (
-            <option key={e.name} value={i}>
-              {e.name}
-            </option>
-          ))}
-          {custom && (
-            <option value={-1}>
-              {custom.plan?.origin ?? '自定义'} · {custom.sample.name}
-            </option>
-          )}
-        </select>
-        <button
-          disabled={locked}
-          onClick={() => {
-            setEditing(pretty(sample))
-            setEditError('')
-          }}
-        >
-          编辑用例
-        </button>
-        <label className="labHistory">
-          <History size={14} />
-          <select
-            aria-label="历史报告"
-            disabled={work.isPending}
-            value=""
-            onChange={(e) => work.mutate({ id: e.target.value })}
-          >
-            <option value="" disabled>
-              历史报告（{history.data?.length ?? 0}）
-            </option>
-            {history.data?.map((h) => (
-              <option key={h.id} value={h.id}>
-                {stamp(h.createdAt)} · {h.name} · {h.done ? '回放' : '续跑'} ·{' '}
-                {h.id.slice(0, 6)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className="labSpace" />
-        {run && (
+        {tabs.map(tabButton)}
+        <span className="rhFill" />
+        {busy ? (
+          <span role="status">处理中…</span>
+        ) : (
+          <small>模拟数据 · 不发送真实权益或消息</small>
+        )}
+        {current && (!config || config.mode !== 'new') && (
           <button
-            disabled={locked}
+            disabled={busy}
             onClick={() => {
-              if (sample) {
-                setCustom({ sample, plan, brief: candidateBrief })
-                reset(-1)
-              }
+              reset()
+              configure({ mode: 'new' })
+              setRule(brief)
             }}
           >
-            新一轮
+            新建场景组
           </button>
         )}
-        {!run?.done ? (
-          <>
-            <button disabled={!canStart} onClick={() => act({ mode: 'step' })}>
-              <StepForward size={14} />
-              单步
-            </button>
-            <button disabled={!canStart} onClick={() => act({ mode: 'next' })}>
-              下一时刻
-            </button>
-            <button
-              className="primary"
-              disabled={!canStart}
-              onClick={() => act({ mode: 'all' })}
-            >
-              <Play size={13} />
-              {run ? '运行至结束' : '确认并运行'}
-            </button>
-          </>
-        ) : (
-          <button
-            className="primary"
-            disabled={locked || invalid}
-            onClick={() => act({ mode: 'all' }, true)}
-          >
-            <RotateCcw size={14} />
-            按当前画布重跑
-          </button>
-        )}
-        <button aria-label="关闭仿真" onClick={close}>
-          <X size={16} />
+        <button
+          aria-label={expanded ? '收起预演' : '展开预演'}
+          title={expanded ? '收起预演' : '展开预演'}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? <ChevronsDown size={18} /> : <ChevronsUp size={18} />}
         </button>
-      </div>
-      {(error || history.isError || examples.isError) && (
-        <p className="labError" role="alert">
-          {error instanceof ApiError && error.status === 409
-            ? '进度已变化，请从历史报告重新加载。'
-            : error instanceof ApiError && error.status === 400
-              ? '请检查时间、预期和触发事件是否与流程匹配。'
-              : '仿真数据读取失败，请检查连接与权限。'}
-        </p>
-      )}
-      {invalid && (
-        <p className="labError">
-          请先修复画布，再开始新仿真。{check && <button onClick={check}>打开流程检查</button>}
-        </p>
-      )}
-      {sample && (
-        <div className="labStatus" aria-live="polite">
-          <b
-            className={
-              run?.assertions?.some((a) => a.differences.length) ? 'labBad' : 'labGood'
-            }
-          >
-            {run ? score(run) : '待确认 · ' + events.length + ' 个事件'}
-          </b>
-          {plan && (
-            <span>
-              {plan.origin} · {sample.expected?.length} 笔预期
-              {plan.adjusted && ' · 已人工调整'}
-            </span>
-          )}
-          {!!risks.length && run && (
+        <button aria-label="关闭活动预演" onClick={() => close()}>
+          <X size={18} />
+        </button>
+      </header>
+      {invalid && current && (
+        <div className="rhWarning">
+          流程有结构错误，请先核对节点与连线。仍可查看历史。
+          {check && (
             <button
-              className="riskLink"
-              title="依次定位风险订单"
               onClick={() => {
-                const next =
-                  risks[(risks.findIndex((a) => a.eventId === eventId) + 1) % risks.length]!
-                show(run, next.eventId, next.differences[0]?.nodeId)
+                expand(false)
+                check()
               }}
             >
-              {risks.length} 笔风险
+              打开流程检查
             </button>
-          )}
-          {previous && <span>上轮 {score(previous)}</span>}
-          {historical && <strong>只读回放</strong>}
-          {different && <span className="labBad">画布与本轮快照不同</span>}
-          {run && (
-            <span>
-              发券 {issued.length} 张 ·{' '}
-              {run.state.inventory
-                .map((i) => i.template + ' 剩余 ' + i.remaining + ' 张')
-                .join('，') || '无券模板'}
-            </span>
-          )}
-          <span>上海时间 {stamp(now)}</span>
-          {pending.length > 0 && (
-            <span>等待至 {stamp(Math.min(...pending.map((j) => j.readyAt)))}</span>
-          )}
-          {!historical && (
-            <>
-              <input
-                aria-label="推进至上海时间"
-                type="datetime-local"
-                step="1"
-                min={localTime(now)}
-                value={target || localTime(now)}
-                onChange={(e) => setTarget(e.target.value)}
-              />
-              <button
-                disabled={
-                  locked ||
-                  (!run && invalid) ||
-                  !Number.isFinite(at) ||
-                  at < now ||
-                  (!!run?.done && at === now)
-                }
-                onClick={() => act({ mode: 'until', at: new Date(at).toISOString() })}
-              >
-                推进至
-              </button>
-            </>
           )}
         </div>
       )}
-      <div className="labGrid">
-        <div className="labOrders">
-          <div className="labRow labHead">
-            <span>事件 / 用户</span>
-            <span>独立预期</span>
-            <span>实际结果</span>
-            <span>核对与定位</span>
-          </div>
-          {events.map((e, index) => {
-            const expectation = sample?.expected?.find((x) => x.eventId === e.eventId)
-            const result = run?.assertions?.find((a) => a.eventId === e.eventId)
-            const diff = result?.differences[0]
-            const job = run?.state.jobs.find((j) => j.eventId === e.eventId)
-            const receipt = e.type === 'order.paid' ? e.orderId : e.eventId
-            const old = previous?.assertions?.find((a) => a.eventId === e.eventId)
-            return (
-              <button
-                className="labRow"
-                key={e.eventId}
-                ref={e.eventId === eventId ? selectedRow : undefined}
-                aria-pressed={e.eventId === eventId}
-                onClick={() => (run ? show(run, e.eventId, diff?.nodeId) : setEvent(e.eventId))}
-              >
-                <span>
-                  <b>{receipt}</b> · {e.userId}
-                  <small title={stamp(e.occurredAt)}>
-                    {stamp(e.occurredAt).split(' ')[0]} ·{' '}
-                    {e.type === 'order.paid'
-                      ? '实付 ¥' + e.paidAmountFen / 100
-                      : e.type === 'manual'
-                        ? '手动触发'
-                        : e.type === 'user.login'
-                          ? '登录'
-                          : '注册'}
-                  </small>
-                </span>
-                <span>
-                  {expectation ? benefits(expectation) : '—'}
-                  {expectation && plan && (
-                    <small>
-                      {plan.adjusted && '原始设计 · '}
-                      {plan.purposes[e.eventId]}
-                    </small>
-                  )}
-                </span>
-                <span>
-                  {result
-                    ? benefits(result.actual)
-                    : (job?.reason ?? (job?.error ? '执行失败' : '—'))}
-                  {old && <small>上轮 {benefits(old.actual)}</small>}
-                </span>
-                <span className={diff || job?.error ? 'labBad' : result ? 'labGood' : ''}>
-                  {diff?.message ??
-                    (result
-                      ? '符合预期'
-                      : job?.error
-                        ? '节点失败'
-                        : job?.nodeId
-                          ? '执行中'
-                          : job
-                            ? run?.done
-                              ? '未设置预期'
-                              : '待核对'
-                            : run && index < run.state.cursor
-                              ? '已写入'
-                              : '待执行')}
-                </span>
-              </button>
-            )
-          })}
+      {(error || note) && (
+        <div className="rhWarning" role="alert">
+          {error || note}{' '}
+          {copyPending && (
+            <button disabled={busy} onClick={copyPending}>
+              将修改另存为新组
+            </button>
+          )}
+          {retry && (
+            <button disabled={busy} onClick={retry}>
+              重试
+            </button>
+          )}
         </div>
-        {!run ? (
-          <div className="labGuide">
-            <h3>{plan ? '核对候选场景与预期' : '确认事件和独立预期'}</h3>
-            {plan ? (
-              <p>{plan.brief}</p>
-            ) : (
-              choice !== -1 && (
-                <p>当前为预置示例。点击「智能生成用例」按本活动的原文检查风险。</p>
-              )
-            )}
-            <p>
-              每轮使用当前画布的独立副本，初始库存每种券 {sample?.initialState.openingStock}{' '}
-              张。同轮共享领券历史。AI 节点使用预置输出。
-            </p>
-            <p>选择「单步」逐个查看节点，或一次运行全部事件。</p>
-            {selected && <pre>{pretty({ 事件: selected, 预期: wanted })}</pre>}
-          </div>
-        ) : (
-          <>
-            <div className="labSteps">
-              <div className="labHead">
-                节点轨迹 · {eventId} <span>{steps.length} 步</span>
-              </div>
-              {steps.map((s, i) => (
-                <button
-                  key={s.nodeId}
-                  aria-pressed={position === i}
-                  onClick={() => chooseStep(i)}
-                >
-                  <i>{i + 1}</i>
-                  {registry[s.type].label}
-                  <small>
-                    {s.port === 'yes'
-                      ? '是'
-                      : s.port === 'no'
-                        ? '否'
-                        : (s.outcome ?? (s.error ? '失败' : ''))}
-                  </small>
-                </button>
-              ))}
-              {!steps.length && <p>该事件暂时没有节点轨迹。</p>}
+      )}
+      {current && first && (
+        <>
+          {unfinished ? (
+            <div className="rhLine">
+              未完成 · {unfinished.name} · {unfinished.completed} / {unfinished.total} ·
+              沿用原画布
+              <button disabled={busy} onClick={() => void openRun(unfinished.id)}>
+                继续预演
+              </button>
             </div>
-            <div className="labDetails" key={eventId + '/' + position}>
-              <div className="labHead">
-                {current ? registry[current.type].label : '事件详情'}
-                <span />
-                <button
-                  aria-label="回放上一步"
-                  disabled={!position}
-                  onClick={() => chooseStep(position - 1)}
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <button
-                  aria-label="回放下一步"
-                  disabled={position + 1 >= steps.length}
-                  onClick={() => chooseStep(position + 1)}
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-              {assertion?.differences.map((d) => (
-                <button
-                  key={d.field}
-                  className="labBad"
-                  onClick={() => show(run, eventId, d.nodeId)}
-                >
-                  {d.message} → {d.nodeId}
-                </button>
-              ))}
-              {current && (
-                <p>
-                  {stamp(current.at)} · {current.nodeId}
-                  {current.wake && ' · 唤醒 ' + stamp(current.wake)}
-                </p>
-              )}
-              <pre>
-                {pretty(
-                  current
-                    ? {
-                        节点配置: snapshot?.config,
-                        输入变量: current.variables,
-                        输出: current.output,
-                        结果: current.outcome,
-                        错误: current.error,
-                      }
-                    : selected,
-                )}
-              </pre>
-              <details>
-                <summary>核对预期与实际流水</summary>
-                <pre>
-                  {pretty({
-                    事件: selected,
-                    预期: wanted,
-                    实际: assertion?.actual,
-                    流水: run.state.actions.filter((a) => a.eventId === eventId),
-                  })}
-                </pre>
-              </details>
+          ) : latest ? (
+            <div className="rhLine">
+              {latest.name} · {time(latest.createdAt)} · {latest.count} 个场景 ·{' '}
+              {latest.lastRun ? latest.lastRun.different + ' 个偏差' : '待确认'}
+              <button disabled={busy} onClick={() => void openSet(latest.id)}>
+                {!latest.brief || !sameRehearsalRules(latest.brief, brief)
+                  ? '核对历史规则'
+                  : latest.lastRun
+                    ? '复用上次场景'
+                    : '继续核对'}
+              </button>
             </div>
-          </>
-        )}
-      </div>
-      {generating && (
-        <Preflight
+          ) : null}
+        </>
+      )}
+      {!current ? (
+        <RehearsalHistory
+          key={tab}
           workflowId={workflowId}
-          revision={revision}
-          document={document}
-          brief={candidateBrief || brief}
-          initial={plan}
-          close={() => setGenerating(false)}
-          useSample={(p) => {
-            setCustom({ sample: p.sample, plan: p, brief: p.brief })
-            reset(-1)
-            setGenerating(false)
+          sets={tab === '历史场景'}
+          brief={brief}
+          busy={busy}
+          denied={denied}
+          useSet={openSet}
+          openRun={openRun}
+        />
+      ) : config ? (
+        <Preflight
+          activityBrief={brief}
+          locate={(id) => {
+            expand(false)
+            focus(id)
+          }}
+          failure={error}
+          copyPending={copyPending}
+          retry={retry}
+          denied={denied}
+          key={config.mode}
+          {...{ workflowId, revision, risks, invalid, dirty, config, accept }}
+          document={doc}
+          brief={rule}
+          setBrief={setRule}
+          existing={config.mode === 'new' ? [] : (set?.scenes ?? [])}
+          saving={busy}
+          history={() => switchTab('历史场景')}
+          manual={() => edit({})}
+          back={set ? back : undefined}
+        />
+      ) : run ? (
+        <RehearsalReport
+          key={run.id}
+          {...{ run, baseline, definition, brief, busy, readonly, invalid, advance }}
+          restart={start}
+          supplement={(s) => {
+            retainBaseline(run)
+            generate(undefined, s)
+          }}
+          back={() => {
+            if (run.setVersionId) {
+              retainBaseline(run)
+              showScenes(run.set, run.sceneIds)
+            } else void save(run.set.scenes, run.name, false, '')
+          }}
+          locate={(id, steps) => {
+            expand(false)
+            highlight(steps)
+            focus(id)
           }}
         />
-      )}
-      {editing !== undefined && (
-        <Dialog title="编辑仿真用例" close={() => setEditing(undefined)}>
-          <p>
-            金额单位为分，时间须带时区。修改事件时请独立核对 expected。移除 expected
-            可只调试流程。
-          </p>
-          <textarea
-            aria-label="仿真用例 JSON"
-            spellCheck={false}
-            value={editing}
-            onChange={(e) => setEditing(e.target.value)}
+      ) : (
+        set && (
+          <SceneTable
+            key={set.id}
+            {...{ set, brief, definition, busy, selected, select, save, generate }}
+            disabled={invalid}
+            edit={(initial) => edit({ initial })}
+            remove={(id) =>
+              void save(
+                set.scenes.filter((s) => s.id !== id),
+                undefined,
+                false,
+                rule,
+                '',
+                set.scenes,
+              )
+            }
+            undo={undo ? () => void save(undo) : undefined}
+            start={(debug) => void start(selected, debug)}
           />
-          {editError && (
-            <p role="alert" className="labBad">
-              {editError}
-            </p>
-          )}
-          <div className="actions">
-            <button className="secondary" onClick={() => setEditing(undefined)}>
-              取消
-            </button>
-            <button
-              className="primary"
-              onClick={() => {
-                try {
-                  const parsed = simulationExample.safeParse(JSON.parse(editing))
-                  if (!parsed.success) {
-                    const issue = parsed.error.issues[0]!
-                    setEditError(issue.path.join('.') + ' · ' + issue.message)
-                    return
-                  }
-                  const unchanged =
-                    plan && pretty(simulationExample.parse(plan.sample)) === pretty(parsed.data)
-                  setCustom({
-                    sample: parsed.data,
-                    plan: unchanged ? plan : undefined,
-                    brief: candidateBrief,
-                  })
-                  reset(-1)
-                  setEditing(undefined)
-                } catch {
-                  setEditError('请检查 JSON 格式')
-                }
-              }}
-            >
-              使用此用例
-            </button>
-          </div>
-        </Dialog>
+        )
+      )}
+      {form && (
+        <Suspense fallback={<span role="status">正在打开场景编辑…</span>}>
+          <SceneForm
+            onChange={reset}
+            saving={busy}
+            failure={error}
+            copyPending={copyPending}
+            initial={form.initial}
+            definition={definition}
+            onSave={manual}
+            onClose={() => {
+              if (!busy) {
+                edit(undefined)
+                reset()
+              }
+            }}
+          />
+        </Suspense>
       )}
     </section>
   )

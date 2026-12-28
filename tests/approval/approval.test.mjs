@@ -80,7 +80,7 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
   await page.reload()
   await button(page, '提交审批').click()
   await page.getByText('对比上次送审内容').waitFor()
-  await page.getByText(/5 笔断言，0 笔不符/).waitFor()
+  await page.getByText('送审时没有匹配当前规则和流程的整组预演报告').waitFor()
   const rows = await api('approvals')
   assert.deepEqual(
     rows.map((r) => [r.revision, r.status, r.comment]),
@@ -96,7 +96,7 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
   await page.setViewportSize({ width: 1024, height: 768 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
-test('仅改活动说明可带偏差送审，审批只冻结同图的最近有效预检摘要', async (t) => {
+test('旧单轮记录没有规则原文，不能写入新申请的预演摘要', async (t) => {
   const { draft, api, http } = await lab(t)
   const flow = await draft()
   const path = 'workflows/' + flow.id
@@ -129,12 +129,11 @@ test('仅改活动说明可带偏差送审，审批只冻结同图的最近有�
   )
   const request = await api(path + '/submissions', { revision: next.revision })
   const snapshot = () => api('approvals/' + request.id, undefined, 'reviewb')
-  const summary = { name: '券面额不符', total: 5, failed: 1 }
   assert.equal(next.revision, 2)
-  assert.deepEqual((await snapshot()).report, summary)
+  assert.equal((await snapshot()).report, null)
   assert.equal((await http('simulations/' + failed.id, undefined, 'reviewb')).status, 403)
   await run('送审后复测')
-  assert.deepEqual((await snapshot()).report, summary)
+  assert.equal((await snapshot()).report, null)
 })
 test('P01 P04 · 管理员不能自审，并发审批只写一条决定及审计', async (t) => {
   const { api, http, db, actors } = await lab(t)

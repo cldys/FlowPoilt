@@ -145,7 +145,7 @@ export function Copilot({
   open: boolean
   checkTarget?: { doc: WorkflowDocument }
   editNode: (id: string) => void
-  simulate: () => void
+  simulate: (risks: import('@flowpilot/contracts').FlowFinding[]) => void
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()

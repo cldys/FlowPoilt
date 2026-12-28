@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common'
 import {
   decisionInput,
+  sameRehearsalRules,
   submissionInput,
   validateGraph,
   workflowDocument,
@@ -53,7 +54,7 @@ export class ApprovalController {
     return db.transaction(async (tx) => {
       const owner = user.profile.id
       const [row] = await tx.query(
-        `SELECT v.revision,${document('v')} AS document
+        `SELECT v.revision,v.brief,${document('v')} AS document
         FROM active_workflows w JOIN workflow_versions v ON w.id=v.workflow_id AND w.revision=v.revision
         WHERE w.id=$1 AND w.owner_id=$2 FOR UPDATE OF w,v`,
         [id, owner],
@@ -63,17 +64,31 @@ export class ApprovalController {
       const doc = workflowDocument.safeParse(row.document)
       if (!doc.success || validateGraph(doc.data.definition).length)
         throw new BadRequestException('请在画布修复流程后再送审')
-      // Freeze only aggregate checks for the latest completed report of the exact graph.
+      // Scope and counts come from the selected immutable scenes and the execution ledger.
+      // Keep just the latest eligible summary per distinct rule text for exact normalization.
+      const candidates = await tx.query<
+        { brief: string; name: string; total: number; failed: number }[]
+      >(
+        `SELECT name,brief,total,failed FROM (
+          SELECT DISTINCT ON (s.brief) s.name,s.brief,r.total,r.different AS failed,r.created_at,r.id
+          FROM rehearsal_runs r JOIN rehearsal_sets s ON s.id=r.set_version_id
+          WHERE r.workflow_id=$1 AND r.definition_snapshot=$2 AND r.scope='full'
+            AND r.done AND r.failed=0 AND r.observed=0 AND r.total=jsonb_array_length(s.scenes)
+          ORDER BY s.brief,r.created_at DESC,r.id DESC
+        ) eligible ORDER BY created_at DESC,id DESC`,
+        [id, row.document.definition],
+      )
+      const match = candidates.find(
+        (r) => row.brief.trim() && sameRehearsalRules(r.brief, row.brief),
+      )
+      const report = match
+        ? { name: match.name, scope: 'full', total: match.total, failed: match.failed }
+        : null
       const [created] = await tx.query(
         `
         INSERT INTO approvals(workflow_id,revision,submitter_id,report)
-        VALUES($1,$2,$3,(
-          SELECT jsonb_build_object('name',name,'total',jsonb_array_length(assertions),
-            'failed',(SELECT count(*) FROM jsonb_array_elements(assertions) x WHERE jsonb_array_length(x->'differences')>0))
-          FROM simulation_runs WHERE workflow_id=$1 AND definition_snapshot=$4 AND state->>'done'='true'
-          AND jsonb_typeof(assertions)='array' ORDER BY created_at DESC,id DESC LIMIT 1
-        )) ON CONFLICT DO NOTHING RETURNING id,revision,status`,
-        [id, row.revision, owner, row.document.definition],
+        VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id,revision,status`,
+        [id, row.revision, owner, report],
       )
       if (!created) throw new ConflictException('此修订已送审，请另存新修订再提交')
       await tx.query(

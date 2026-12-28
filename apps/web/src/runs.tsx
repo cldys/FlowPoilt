@@ -199,7 +199,7 @@ function Overview({ user }: { user: string }) {
             <p>
               {rows.length
                 ? '请调整筛选条件。'
-                : '发布前请在画布使用「仿真预检」。发布后可发送演示事件并在这里查看结果。'}
+                : '发布前请在画布使用「活动预演」。发布后可发送演示事件并在这里查看结果。'}
             </p>
           </div>
         ) : (
@@ -336,7 +336,7 @@ function PublishedEvent({ user, initial }: { user: string; initial?: string }) {
           </label>
           {unavailable && <p role="alert">指定的已发布活动不可用，请重新选择。</p>}
           {candidates?.length === 0 && (
-            <p>请先发布获批版本。发布前可在画布使用「仿真预检」。</p>
+            <p>请先发布获批版本。发布前可在画布使用「活动预演」。</p>
           )}
           {trigger === 'paid' && (
             <label>

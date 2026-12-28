@@ -71,6 +71,10 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   useEffect(() => {
     if (target && !preview) showPreview(undefined)
   }, [target, preview])
+  const [riskSource, setRiskSource] = useState<{
+    doc: WorkflowDocument
+    risks: import('@flowpilot/contracts').FlowFinding[]
+  }>()
   const [lab, setLab] = useState(false)
   const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
@@ -111,7 +115,15 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const focus = (id: string) => {
     openNode(id)
     const p = doc.layout[id]
-    if (p) void flow.setCenter(p.x + 105, p.y + 35, { zoom: 1, duration: 200 })
+    // The panel and inspector can both change the canvas bounds on this click.
+    // Wait for ResizeObserver to publish the new size before centering.
+    if (p)
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (store.getState().selected !== id) return
+          void flow.setCenter(p.x + 105, p.y + 35, { zoom: 1, duration: 200 })
+        }),
+      )
   }
   function requestCheck() {
     if (preview) return
@@ -191,7 +203,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
         if (!preview) submit()
         return
       }
-      if ((e.target as HTMLElement).closest('input,textarea,select,dialog')) return
+      if ((e.target as HTMLElement).closest('input,textarea,select,dialog,.lab')) return
       if (preview) return
       if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
         e.preventDefault()
@@ -279,11 +291,12 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             )}
           </button>
           <button
-            aria-label="仿真预检"
-            title="仿真预检"
+            aria-label="活动预演"
+            title="活动预演"
             aria-pressed={lab}
             disabled={!!preview && !lab}
             onClick={() => {
+              setRiskSource(undefined)
               setLab(!lab)
               setSide('none')
               setTrail([])
@@ -291,7 +304,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             }}
           >
             <FlaskConical size={16} />
-            <span>仿真预检</span>
+            <span>活动预演</span>
           </button>
           <button className="primary" disabled={!!preview || save.isPending} onClick={submit}>
             <Save size={16} />
@@ -337,7 +350,8 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           showPreview={showPreview}
           checkTarget={checkTarget}
           editNode={focus}
-          simulate={() => {
+          simulate={(risks) => {
+            setRiskSource({ doc, risks })
             setLab(true)
             setSide('none')
           }}
@@ -360,6 +374,10 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
       </div>
       {lab && (
         <SimulationLab
+          key={saved.id}
+          title={saved.title}
+          dirty={dirty}
+          risks={riskSource?.doc === doc ? riskSource.risks : []}
           workflowId={saved.id}
           document={doc}
           brief={saved.brief}
@@ -368,8 +386,11 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           check={preview || !doc.definition.nodes.length ? undefined : requestCheck}
           focus={focus}
           highlight={setTrail}
-          close={() => {
+          close={(denied) => {
+            if (denied) setNotice('当前活动已不可访问，预演内容已清除。')
+            setTrail([])
             setLab(false)
+            document.querySelector<HTMLButtonElement>('button[aria-label="活动预演"]')?.focus()
             requestAnimationFrame(() => void flow.fitView(fitOptions))
           }}
         />

@@ -154,6 +154,7 @@ test('完整场景隔离、局部复测、断线恢复和同时推进，保留�
     )
     const partial = await api(runs, start(set, ['last', 'repurchase']))
     assert.equal(partial.scope, 'partial')
+    assert.equal(partial.priorFullId, full.id)
     assert.deepEqual(partial.results, [full.results[1], full.results[0]])
     assert.deepEqual(await api(path), full)
     const list = await api(runs + '?workflowId=' + flow.id + '&scope=partial&done=true')

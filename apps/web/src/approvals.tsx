@@ -257,9 +257,11 @@ function Snapshot({
       )}
       {canManage && <CampaignTimeline user={who.id} workflowId={a.workflowId} />}
       <p className="reportLine">
-        {a.report
-          ? a.report.name + ' · ' + a.report.total + ' 笔断言，' + a.report.failed + ' 笔不符'
-          : '送审时没有匹配此流程的完整仿真断言'}
+        {!a.report
+          ? '送审时没有匹配当前规则和流程的整组预演报告'
+          : a.report.scope === 'full'
+            ? `${a.report.name} · 整组 ${a.report.total} 个场景，${a.report.failed} 个不符`
+            : `${a.report.name} · ${a.report.total} 笔断言，${a.report.failed} 笔不符`}
       </p>
       {a.previous && (
         <details open>
@@ -413,7 +415,7 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
           <p>
             {current
               ? '当前草稿 · 修订 ' + current.revision + '　送审后将保留此版本。'
-              : '核对送审版本、仿真结果和审批意见。'}
+              : '核对送审版本、活动预演结果和审批意见。'}
           </p>
         </div>
         <div className="reviewTools">

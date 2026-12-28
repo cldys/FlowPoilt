@@ -51,7 +51,9 @@ export async function api(
     }
     const generationFailed = path === '/knowledge/ask' && result.status === 502
     const failure =
-      generationFailed || (path.startsWith('/knowledge/') && [400, 409].includes(result.status))
+      generationFailed ||
+      ((path.startsWith('/knowledge/') || path.startsWith('/rehearsals/')) &&
+        [400, 409].includes(result.status))
         ? await result.json().catch(() => null)
         : undefined
     throw new ApiError(

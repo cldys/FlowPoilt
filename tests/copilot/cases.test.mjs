@@ -52,7 +52,7 @@ test('缺少模型时无法发送知识问题或编排指令，仍可检查流�
   await report.getByText('基础检查通过').waitFor()
   assert.equal(await page.getByRole('button', { name: /预审/ }).count(), 0)
   assert.equal(await input.inputValue(), '生日奖励是什么')
-  assert.ok(await button('去仿真预检').isEnabled())
+  assert.ok(await button('去活动预演').isEnabled())
   await input.fill('请调整金额门槛')
   assert.ok(await button('发送').isDisabled())
   assert.deepEqual(await db.query('SELECT source FROM ai_messages'), [])

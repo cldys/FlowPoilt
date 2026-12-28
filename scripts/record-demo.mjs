@@ -42,8 +42,8 @@ async function record({ base, cfg, request }) {
       if (trim === undefined) {
         await page.addStyleTag({
           content: `
-            .editor {height: calc(100dvh - 86px) !important}
-            [data-demo-focus] {outline: 3px solid #7764ff !important; outline-offset: -2px}
+            .editor {position: relative; height: calc(100dvh - 86px) !important}
+            [data-demo-focus] {outline: 3px solid #7764ff !important; outline-offset: 2px}
             #guide {position: fixed; inset: auto 0 0; z-index: 9999; display: flex; align-items: center;
               gap: 28px; padding: 0 60px; background: #14172c; color: white; height: 86px;
               pointer-events: none; font: 500 22px/1.4 "PingFang SC", sans-serif}
@@ -68,7 +68,7 @@ async function record({ base, cfg, request }) {
         },
         [title, caption],
       )
-      await pause(5300)
+      await pause(4850)
     })
     await context.close()
   } finally {
@@ -97,7 +97,7 @@ async function record({ base, cfg, request }) {
     '+faststart',
     file,
   ])
-  console.log('会员满额礼 · 3/5 → 5/5 · 只读回放', file)
+  console.log('会员满额礼 · 2 个偏差 → 6 / 6 个场景符合预期 · 只读回放', file)
 }
 
 process.env.FLOWPILOT_AI_PROVIDER = 'off'

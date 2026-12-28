@@ -61,6 +61,10 @@ function readRun(db: EntityManager, owner: string, id: string, lock = false) {
     db,
     `
     SELECT ${runColumns},r.definition_snapshot AS "definitionSnapshot",r.scene_ids AS "sceneIds",r.results,
+      (SELECT p.id FROM rehearsal_runs p JOIN rehearsal_sets prev ON prev.id=p.set_version_id
+        WHERE p.workflow_id=r.workflow_id AND prev.set_id=s.set_id
+          AND p.scope='full' AND p.done AND (p.created_at,p.id)<(r.created_at,r.id)
+        ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS "priorFullId",
       (SELECT row_to_json(snapshot) FROM (SELECT ${setColumns},s.scenes) snapshot) AS "set"
     ${ownedRuns} AND r.id=$2 ${lock ? 'FOR UPDATE OF r,w' : ''}`,
     [owner, id],

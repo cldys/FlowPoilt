@@ -42,7 +42,14 @@ export const approvalDetail = approvalSummary.extend({
   workflowDeleted: z.boolean().optional(),
   brief: z.string(),
   document: workflowDocument,
-  report: z.object({ name: z.string(), total: z.int(), failed: z.int() }).nullable(),
+  report: z
+    .object({
+      name: z.string(),
+      scope: z.literal('full').optional(),
+      total: z.int(),
+      failed: z.int(),
+    })
+    .nullable(),
   previous: z
     .object({ revision, title: z.string(), brief: z.string(), document: workflowDocument })
     .nullable(),

@@ -53,7 +53,7 @@ test('PC 助手可调宽、记忆和复位，属性与仿真保留独立空间',
   await separator.press('Enter')
   assert.equal(await width(), 400)
   await viewport(1280)
-  await button('仿真预检').click()
+  await button('活动预演').click()
   await page.locator('.labTop').waitFor()
   await button('展开助手').click()
   assert.ok((await width()) >= 570)

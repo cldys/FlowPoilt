@@ -207,7 +207,7 @@ type Props = {
   locate: (id: string) => void
   editNode: (id: string) => void
   retry: () => void
-  simulate: () => void
+  simulate: (risks: FlowFinding[]) => void
 }
 
 export function FlowReport({
@@ -317,9 +317,9 @@ export function FlowReport({
           )}
           <p className="checkScope">
             {invalid
-              ? '配置无效，暂时无法保存、导出或仿真。'
+              ? '配置无效，暂时无法保存、导出或预演。'
               : issues.length
-                ? '可保存草稿，修复后才能仿真或送审。'
+                ? '可保存草稿，修复后才能预演或送审。'
                 : '已检查结构、配置和变量引用。风险提示不影响保存。'}
           </p>
           {audit && (
@@ -418,10 +418,10 @@ export function FlowReport({
           )}
           {!issues.length && (
             <>
-              <p className="checkScope">实际执行结果请在仿真预检中验证。</p>
+              <p className="checkScope">实际执行结果请在活动预演中验证。</p>
               <footer>
-                <button disabled={blocked} onClick={simulate}>
-                  去仿真预检
+                <button disabled={blocked || stale} onClick={() => simulate(findings)}>
+                  去活动预演
                 </button>
               </footer>
             </>

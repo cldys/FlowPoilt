@@ -194,7 +194,7 @@ export function Canvas({
         <div className="previewBar" role="group" aria-label="提案预览">
           <strong>
             <Eye size={16} />
-            只读预览{simulation && ' · 仿真使用原稿'}
+            只读预览{simulation && ' · 活动预演使用原稿'}
           </strong>
           {comparing && (
             <div>

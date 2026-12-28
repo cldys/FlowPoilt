@@ -123,3 +123,35 @@ test('积分次数至少要有对应数量的正整数积分', () => {
     assert.equal(c.rehearsalScene.safeParse(scene).success, false)
   }
 })
+
+test('同轮发券和积分错序时仍核对后续短信时刻，顺序风险仅记录一次', async () => {
+  const event = { eventId: 'E', type: 'manual', userId: 'U', occurredAt: startAt }
+  const run = sim.newSimulation(c.template('bundle').definition, {
+    initialState: sample.initialState,
+    events: [event],
+  })
+  await sim.advanceSimulation(run, { mode: 'all' })
+  const [result] = sim.assess(
+    run.state,
+    [event],
+    [
+      {
+        eventId: 'E',
+        userId: 'U',
+        couponsFen: [2000],
+        points: 100,
+        sms: 1,
+        actions: [
+          { kind: 'points' },
+          { kind: 'coupon' },
+          { kind: 'sms', at: '2026-12-16T11:00:00+08:00' },
+        ],
+      },
+    ],
+  )
+  assert.deepEqual(
+    result.differences.map((d) => d.field),
+    ['actions', 'at'],
+  )
+  assert.equal(result.differences[1].message, '短信发送提前 1 小时')
+})

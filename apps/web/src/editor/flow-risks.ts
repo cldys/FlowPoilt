@@ -82,7 +82,7 @@ function amountBoundary(label: string, rule: Comparison, result: boolean | undef
       change[op] +
       (rule.field.endsWith('.totalFen')
         ? '核对多笔订单累计至 ' + samples + ' 元时的判断结果。'
-        : '用 ' + samples + ' 元分别仿真。'),
+        : '用 ' + samples + ' 元分别预演。'),
   }
 }
 
@@ -188,7 +188,7 @@ function wakeTime(node: WorkflowNode, at: number, report: Report) {
       level: 'risk',
       title: '等待时间过长',
       impact: '按当前时间起算，唤醒时间超出可执行范围，后续动作无法执行。',
-      advice: '检查延时的数值和单位，缩短时长后用仿真时钟推进到唤醒点复测。',
+      advice: '检查延时的数值和单位，缩短时长后用预演的虚拟时钟推进到唤醒点复测。',
     })
     return undefined
   }

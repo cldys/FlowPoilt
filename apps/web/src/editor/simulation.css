@@ -7,313 +7,297 @@
   box-shadow: 0 0 0 3px #e3dfff;
 }
 .lab {
-  height: clamp(304px, 42dvh, 480px);
+  height: clamp(378px, 50dvh, 526px);
+  flex: none;
   background: white;
   border-top: 1px solid #dcdfea;
-  box-shadow: 0 -3px 10px #25346208;
+  box-shadow: 0 -4px 14px #2534620b;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   color: var(--ink);
   z-index: 2;
   font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  container-type: inline-size;
+}
+.lab.rhExpanded {
+  position: absolute;
+  inset: 69px 0 0;
+  height: auto;
+  z-index: 3;
 }
 .labTop,
 .labTop b,
-.lab button,
-.labHistory,
-.labStatus,
-.labHead {
+.rhBar,
+.rhLine,
+.rhOptions,
+.rhActions,
+.lab .compare > header {
   display: flex;
+  gap: 10px;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+}
+.labTop,
+.rhBar,
+.rhLine {
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--stroke);
+  overflow-wrap: anywhere;
 }
 .labTop {
-  padding: 10px 16px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--stroke);
+  padding-block: 7px;
 }
 .labTop b {
-  font-size: 14px;
-  margin-right: 10px;
-  white-space: nowrap;
+  font-size: 15px;
+  padding-right: 22px;
+  border-right: 1px solid var(--stroke);
+  margin-right: 6px;
 }
-.labTop b svg {
+.labTop b svg,
+.lab summary {
   color: var(--accent);
 }
-.lab :is(select, input, textarea) {
-  border-radius: 7px;
-  border: 1px solid #dce0ec;
+.lab button:not(.sceneForm *) {
+  min-height: 32px;
+  gap: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
-  background: #fff;
-  color: #303655;
-  padding: 6px;
+  padding: 5px 11px;
+  border-radius: 7px;
+}
+.lab button:not(.primary, .sceneForm *) {
+  border: 1px solid #dce0ed;
+  color: #454b6c;
+  background: white;
+}
+.lab .labTop button,
+.lab .rhActions button {
+  border-color: transparent;
+}
+.lab button:not(.primary, .sceneForm *):enabled:hover,
+.lab button[aria-pressed='true']:not(.sceneForm *) {
+  color: #513bd5;
+  background: #f0edff;
+  border-color: #d8d0ff;
+}
+.lab button:focus-visible,
+.lab summary:focus-visible {
+  outline: 2px solid #6a54e5;
+  outline-offset: 1px;
+}
+.lab .labTop button[aria-label],
+.rhActions button:not(.sceneForm *) {
+  padding-inline: 6px;
+}
+.lab small {
+  color: #616884;
+  font-size: 12px;
+  font-weight: 400;
+}
+.rhFill {
+  flex: 1;
   min-width: 0;
 }
-.lab select {
-  max-width: 215px;
-}
-.labHistory {
-  margin: 0;
-  font: inherit;
-  color: #656d88;
-  padding-left: 8px;
-}
-.labHistory select {
-  max-width: 155px;
-  border: 0;
-  color: #656d88;
-  padding-left: 0;
-}
-.labSpace,
-.labSteps small,
-.labDetails .labHead span {
-  margin-left: auto;
-}
-.labTop button,
-.labStatus button {
-  font-weight: 550;
-  min-height: 32px;
-  padding: 6px 10px;
-  border-radius: 7px;
-}
-.labTop button:not(.primary),
-.labStatus button {
-  color: #5446ca;
-  background: #f3f2ff;
-}
-.labTop button:hover:not(:disabled, .primary),
-.labStatus button:hover:not(:disabled) {
-  background: #e8e6ff;
-}
-.labStatus,
-.labError {
-  padding: 7px 18px;
-  font-size: 12px;
-  color: #626984;
-  background: #f8f9fe;
-  gap: 16px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--stroke);
-  min-height: 36px;
-}
-.labStatus input {
-  padding: 3px 5px;
-  font-size: 12px;
-}
-.labStatus button {
-  min-height: 26px;
-  padding: 3px 7px;
-}
-.labGrid {
+.rhScroll {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(460px, 1.6fr) minmax(204px, 0.7fr) minmax(250px, 1fr);
-}
-.labGrid > div {
   overflow: auto;
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #d9dcef transparent;
-  padding-bottom: 12px;
+  padding: 0 22px 12px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }
-.labGrid > div + div {
-  border-left: 1px solid var(--stroke);
+.rhScroll > .rhLine {
+  padding-inline: 2px;
 }
-.labGrid .labHead {
-  color: #6a728c;
+.rhSetup {
+  display: grid;
+  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  gap: 36px;
+  padding-block: 14px;
+}
+.rhSetup label,
+.rhSetup strong {
+  display: block;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.rhSetup label:not(:first-child) {
+  margin-top: 14px;
+}
+.rhSetup input,
+.rhSetup textarea,
+.rhLine select,
+.rhLine input,
+.lab input[aria-label='场景集名称'] {
+  font: inherit;
+  color: inherit;
+  line-height: 1.5;
+  border: 1px solid #d9ddeb;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #fff;
+}
+.rhSetup textarea,
+.rhSetup #rhFocus {
+  width: 100%;
+  display: block;
+}
+.rhSetup textarea {
+  resize: vertical;
+  min-height: 62px;
+  max-height: 28vh;
+  margin-bottom: 4px;
+}
+.rhSetup input[type='number'] {
+  width: 78px;
+}
+.rhOptions {
+  gap: 6px;
+}
+.rhSetup .rhOptions {
+  margin-bottom: 10px;
+}
+.rhBar {
+  border-bottom: 0;
+  border-top: 1px solid var(--stroke);
+  padding-block: 10px;
+}
+.lab .rhBar button.primary {
+  min-width: 120px;
+  padding: 8px 16px;
+  font-weight: 600;
+}
+.rhWarning,
+.rhBasis {
+  background: #fff7e8;
+  color: #8a4904;
+  padding: 7px 14px;
+  max-height: 84px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.rhSetup .rhWarning {
+  border-radius: 6px;
+  margin: 6px 0;
+}
+.rhBasis {
+  background: #f7f8fd;
+  color: #51597a;
+}
+.rhCandidate {
+  overflow: auto;
+  max-height: 48dvh;
+  overflow-wrap: anywhere;
+}
+.rhCandidate > div {
+  padding: 8px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 7px;
+}
+.lab .compare > header {
   justify-content: space-between;
-  font-size: 12px;
-  font-weight: 550;
-  background: white;
+}
+.lab table {
+  border-collapse: collapse;
+  text-align: left;
+  width: 100%;
+  font-size: 13px;
+}
+.lab th,
+.lab td {
+  padding: 8px 12px 8px 4px;
+  border-bottom: 1px solid var(--stroke);
+  vertical-align: middle;
+}
+.lab td {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+}
+.lab td:nth-child(2) {
+  min-width: 168px;
+}
+.lab th {
   position: sticky;
   top: 0;
-  padding: 8px 16px;
-  min-height: 34px;
+  background: white;
+  color: #646a84;
+  font-weight: 500;
+}
+.lab input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+}
+.lab summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.rhActions {
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.rhResult {
+  padding: 9px 0;
   border-bottom: 1px solid var(--stroke);
-  z-index: 1;
+  line-height: 1.75;
 }
-.labGrid .labRow {
-  scroll-margin-top: 36px;
-  scroll-margin-bottom: 8px;
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1.5fr;
-  text-align: left;
-  width: 100%;
-  gap: 9px;
-  min-height: 34px;
-  padding: 5px 16px;
-  border-bottom: 1px solid #eef0f5;
-  align-items: center;
+.rhResult .rhLine {
+  padding: 0;
+  border: none;
+}
+.rhResult details {
+  margin-top: 4px;
+}
+.rhResult pre {
   font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.labRow small {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 3px;
-}
-.labBad,
-.editor .labError {
-  color: #b13b27;
-}
-.labGood {
-  color: #06735a;
-}
-.labSteps button {
-  padding: 8px 16px;
-  width: 100%;
-  gap: 10px;
-  text-align: left;
-}
-.labSteps i {
-  background: #f0f2f9;
-  color: #687493;
-  border-radius: 50%;
-  line-height: 21px;
-  text-align: center;
-  width: 21px;
-  font-style: normal;
-  font-size: 11px;
-}
-.labSteps button:hover,
-.labOrders button:hover {
-  background: #f5f6ff;
-}
-.labGrid button[aria-pressed='true'] {
-  box-shadow: inset 3px 0 var(--accent);
-  color: #4436c3;
-  background: #f0efff;
-}
-.labSteps button[aria-pressed='true'] i {
-  background: var(--accent);
-  color: white;
-}
-.labGrid p,
-.labGrid details,
-.labGrid pre,
-.labGrid h3,
-.labDetails button.labBad {
-  margin: 8px 16px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-.labDetails button.labBad {
-  text-align: left;
-}
-.labGrid pre {
-  background: #f7f8fc;
-  padding: 10px;
-  border-radius: 8px;
   white-space: pre-wrap;
-  font-size: 12px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px;
+  background: #f6f7fb;
+  border-radius: 6px;
 }
-.labGrid details pre {
-  margin: 8px 0;
+.rhTimeline {
+  padding: 8px 12px;
+  margin-top: 6px;
+  background: #f7f8fc;
+  border-left: 3px solid #b7b0f3;
 }
-.labGuide {
-  grid-column: 2/-1;
-  padding: 12px 6px;
-  color: #636b87;
+.rhMetrics {
+  background: #fafaff;
 }
-.labGuide h3 {
-  font-size: 14px;
-  color: var(--ink);
+.rhRed {
+  color: #aa3d1e;
 }
-.lab textarea {
-  width: 100%;
-  margin: 12px 0;
-  min-height: 48dvh;
-  font: 12px/1.6 monospace;
-  padding: 12px;
-}
-.lab .compare .primary {
-  width: auto;
-}
-@media (max-width: 1050px) {
-  .lab {
-    overflow: auto;
-    display: block;
-    height: 45dvh;
-  }
+@container (max-width:900px) {
   .labTop,
-  .labStatus {
-    gap: 6px;
-    padding: 8px;
+  .rhBar,
+  .rhLine {
+    padding: 6px 10px;
+    gap: 5px;
   }
-  .labGrid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  }
-  .labOrders,
-  .labGuide {
-    grid-column: 1/-1;
-  }
-  .labGrid > div {
-    overflow: visible;
-  }
-  .labGrid .labHead {
-    position: static;
-  }
-  .labOrders {
-    border-bottom: 1px solid var(--stroke);
-  }
-}
-@media (max-width: 650px) {
-  .lab {
-    height: 48dvh;
-  }
-  .labTop button,
-  .lab select,
-  .labTop b,
-  .labStatus {
-    font-size: 12px;
-  }
-  .labTop button,
-  .lab select {
-    padding: 5px;
-  }
-  .labTop {
-    position: relative;
-    padding-right: 40px;
-  }
-  .labTop > button[aria-label='关闭仿真'] {
-    position: absolute;
-    right: 8px;
-    top: 8px;
-  }
-  .labTop > select {
-    max-width: min(42vw, 210px);
-  }
-  .labHistory select {
-    max-width: 115px;
-  }
-  .labHistory {
-    padding: 0;
-  }
-  .labTop b {
-    margin-right: 2px;
-  }
-  .labSpace {
+  .labTop > small,
+  .rhBar > small {
     display: none;
   }
-  .labGrid {
+  .rhSetup {
+    gap: 15px;
+    grid-template-columns: 1fr 1.4fr;
+  }
+  .labTop b {
+    padding-right: 8px;
+    margin: 0;
+  }
+}
+@container (max-width:620px) {
+  .rhSetup {
     display: block;
-  }
-  .labGrid .labRow,
-  .labSteps button {
-    padding: 8px;
-    gap: 4px;
-  }
-  .labGrid .labRow {
-    grid-template-columns: 1fr 1fr 1fr 1.2fr;
-  }
-  .labSteps small {
-    margin-left: 8px;
-  }
-  .studioHeader .studioTools button.primary {
-    padding-inline: 6px;
   }
 }

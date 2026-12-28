@@ -105,6 +105,7 @@ export type RehearsalResult = {
   error?: string
 }
 export type RehearsalRun = RehearsalRunSummary & {
+  priorFullId: string | null
   set: RehearsalSetSnapshot
   definitionSnapshot: WorkflowDefinition
   sceneIds: string[]

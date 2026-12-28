@@ -115,13 +115,15 @@ export function assess(
         kind: a.kind,
         at: new Date(a.at).toISOString(),
       }))
+      let orderMismatch = false
       for (let i = 0; i < Math.max(wanted.actions.length, delivered.length); i++) {
         const receipt = delivered[i]
         const target = wanted.actions[i]
         const step = steps.find((s) => s.nodeId === receipt?.nodeId)
         if (!receipt || !target || receipt.kind !== target.kind) {
-          issue('actions', '奖励或通知的动作顺序与预期不符', step)
-          break
+          if (!orderMismatch) issue('actions', '奖励或通知的动作顺序与预期不符', step)
+          orderMismatch = true
+          continue
         }
         if (target.at) {
           const delta = receipt.at - Date.parse(target.at)

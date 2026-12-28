@@ -17,6 +17,17 @@ bash delivery/local.sh status
 
 用 `bash delivery/local.sh stop` 停机并保留卷。API 重启时更换签名密钥，需重新登录。
 
+### 体验活动预演
+
+用运营账号跟随[演示视频](flowpilot-demo.mp4)操作。全程使用本地合成数据，无需模型密钥，不会发出真实权益或消息。
+
+1. 选择「会员满额礼」并「保存并编排」。保留活动原文，在画布把实付条件改成大于 100 元，限领改成每天一次。
+2. 打开「活动预演」，核对规则、数量和检查角度。选「本地生成」并点击「生成测试场景」。本例推荐 6 个场景，共 8 笔事件。核对预期后点「开始预演」。
+3. 报告会指出两项偏差。点击「定位金额判断」，将比较方式改回大于等于，解决恰好满额时漏发的问题。再点「定位限领规则」，改回活动期间每人一次，避免同一会员次日重复领券。
+4. 点「全部重新预演」，沿用原来的输入和预期，确认 6 个场景全部符合预期。进入「预演记录」回放首轮，仍能看到两处偏差。以后修改流程，可从「历史场景」选择「使用这组场景」，规则有变时先重新核对预期。
+
+预演使用当前画布，包含未保存的修改。送审只关联与已保存流程和规则匹配、已完成且所有场景均有明确判定的最近一轮整组报告。没有匹配报告或报告存在偏差时仍可送审。
+
 ## 本地开发
 
 需要 Node.js 24 及以上、pnpm 11.4.0 和 Docker Compose。新环境依次执行以下命令。
@@ -89,11 +100,11 @@ Vite 将 `/api` 转发到本机 4187 端口。若[健康检查](http://127.0.0.1
 
 仅对已备份的本机开发库使用 `CONFIRM_REVERT=flowpilot pnpm db:revert` 撤回最后一步迁移。
 
-旧版会员分层活动不会随模板更新。请复核等级判断前是否已排除非会员，修改后重新预检、保存、送审和发布。
+旧版会员分层活动不会随模板更新。请复核等级判断前是否已排除非会员，修改后重新进行活动预演、保存、送审和发布。
 
 ## 验证与录制
 
 开发依赖启动后运行 `pnpm typecheck`、`pnpm test`、`pnpm test:integration` 和 `pnpm test:browser`。首次浏览器测试前运行 `pnpm exec playwright install chromium`，或用 `CHROMIUM_PATH` 指定本机 Chromium。集成与浏览器测试使用临时数据库。审批和编排助手的专项测试另按 [CI 工作流](../.github/workflows/quality.yml)中的隔离环境及分组运行。
 
-- 运行 `pnpm build` 后执行 `node delivery/verify.mjs`，使用独立 Compose 项目和本机 58180 端口验证空库部署、重启和逻辑恢复。脚本结束时清理本次项目和卷。该检查无法验证已有备份或跨版本回退。
-- 重新录制演示时，先构建并启动开发版数据库和 Redis，安装 Playwright 的 Chromium 和 FFmpeg 组件，确保终端可调用 `ffmpeg`。运行 `node --env-file=.env scripts/record-demo.mjs`，从终端输出获取临时视频路径。
+- 运行 `pnpm build` 后执行 `node delivery/verify.mjs`，使用独立 Compose 项目和本机 58180 端口验证空库部署、离线活动预演、重启和逻辑恢复。脚本核对预演期间模型调用与演示账本均无新增，再对比重启前后与恢复库中的场景版本、两轮预演和旧仿真记录。脚本结束时清理本次项目和卷。该检查无法验证已有备份或跨版本回退。
+- 重新录制演示时，先构建并启动开发版数据库和 Redis。执行 `pnpm exec playwright install chromium ffmpeg` 安装与当前 Playwright 匹配的组件，并确保终端可调用 `ffmpeg` 转换视频。已有 `CHROMIUM_PATH` 时也需要录制组件，可单独运行 `pnpm exec playwright install ffmpeg`。执行 `node --env-file=.env scripts/record-demo.mjs`，从终端输出获取临时视频路径。

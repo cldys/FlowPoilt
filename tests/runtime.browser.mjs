@@ -56,7 +56,7 @@ test('X01 草稿仅开放仿真，发布事件断网续看，历史执行可回�
         await p.locator('#password').fill(cfg.DEMO_PASSWORD)
         await click('登录')
         await click('编排流程')
-        await p.getByRole('button', { name: '仿真预检' }).waitFor()
+        await p.getByRole('button', { name: '活动预演' }).waitFor()
         await noDraftTest()
         for (const suffix of ['/new', '/new/' + reward.id + '/1']) {
           await p.goto(new URL('/#/executions' + suffix, base).href)

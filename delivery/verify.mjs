@@ -36,6 +36,19 @@ const sql = (db, query) =>
     .toString()
     .trim()
 const main = 'flowpilot_portfolio'
+// Compare every saved input, result and snapshot before and after recovery.
+function history(db) {
+  return JSON.parse(
+    sql(
+      db,
+      `SELECT jsonb_build_object(
+      'sets', (SELECT jsonb_agg(s ORDER BY created_at, id) FROM rehearsal_sets s),
+      'runs', (SELECT jsonb_agg(r ORDER BY created_at, id) FROM rehearsal_runs r),
+      'legacy', (SELECT jsonb_agg(l ORDER BY created_at, id) FROM simulation_runs l)
+    )`,
+    ),
+  )
+}
 const password = randomUUID()
 let cookie = ''
 async function api(path, body, stream = false) {
@@ -93,7 +106,7 @@ try {
     document: contracts.template('reward'),
   })
   const workflowId = flow.id
-  const { state } = await api('/simulations', {
+  const { state, id: legacyId } = await api('/simulations', {
     workflowId,
     name: '五笔订单',
     definitionSnapshot: flow.document.definition,
@@ -122,7 +135,26 @@ try {
   assert.deepEqual(await api('/workflows/' + workflowId), flow)
   assert.equal(sql(main, 'SELECT count(*) FROM ai_calls'), '0')
   assert.equal(sql(main, 'SELECT count(*) FROM demo_actions'), '0')
-  console.log('X07 · 运营登录、手动纠错与历史回放、A 仿真、模型离线、草稿一致、零调用')
+  const before = history(main)
+  assert.ok(before.legacy.some((r) => r.id === legacyId && r.state.done))
+  assert.equal(before.sets.length, 1)
+  const [set] = before.sets
+  assert.match(set.brief, /100/)
+  assert.equal(set.scenes.length, 6)
+  assert.deepEqual(
+    before.runs.map((r) => r.different),
+    [2, 0],
+  )
+  for (const run of before.runs) {
+    assert.equal(run.set_version_id, set.id)
+    assert.equal(run.scope, 'full')
+    assert.equal(run.completed, set.scenes.length)
+    assert.equal(run.failed + run.observed, 0)
+    assert.equal(run.done, true)
+  }
+  console.log(
+    'X07 · 本地生成、整组复测、首轮回放、历史场景复用、旧仿真兼容、零模型调用和权益写入',
+  )
   const { id } = await api('/events', { workflowId, revision: 1, ...sample.events[2] })
   const route = '/executions/' + id
   const stream = await api(route + '/events', undefined, true)
@@ -137,6 +169,7 @@ try {
   await login()
   await sleep(3500)
   assert.deepEqual(await api(route), first)
+  assert.deepEqual(history(main), before)
   const check = "SELECT count(*) FROM demo_actions WHERE kind='coupon' AND outcome='已发放'"
   assert.equal(sql(main, check), '1')
   const dump = compose('exec -T db pg_dump -U postgres --no-tablespaces --no-owner ' + main)
@@ -147,8 +180,8 @@ try {
     sql('fp_restore', "SELECT status FROM executions WHERE id='" + id + "'"),
     'SUCCEEDED',
   )
-  assert.equal(sql('fp_restore', 'SELECT count(*) FROM simulation_runs'), '3')
-  console.log('X08 · 5 个账号，O03 重启前后及恢复库各 1 张券，历史完整', id)
+  assert.deepEqual(history('fp_restore'), before)
+  console.log('X08 · 重启与恢复后核对场景版本、两轮预演和旧仿真，O03 仍仅发 1 张券', id)
 } finally {
   compose('down -v')
 }
