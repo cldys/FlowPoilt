@@ -85,6 +85,14 @@ export async function advanceBatch(
       item.assertions = assess(state, timeline, expected)
       const error = state.jobs.find((j) => j.error)?.error
       if (error) {
+        // Interrupted events have only a partial ledger. Keep the raw receipt,
+        // but never infer a business discrepancy from work that did not finish.
+        if (set.sourceDefinition) {
+          for (const row of item.assertions ?? []) {
+            const failure = row.differences.find((d) => d.field === 'error')
+            if (failure) row.differences = [failure]
+          }
+        }
         item.status = 'failed'
         item.error = error
       } else if (!item.assertions) item.status = 'observed'

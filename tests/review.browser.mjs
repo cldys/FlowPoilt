@@ -160,3 +160,48 @@ test('最后一张券用尽，覆盖显示已核对库存并区分业务判断',
     /已验证.*执行检查/s,
   )
 })
+
+test('完整预期的事件在等待节点异常时只显示中断，不推断权益漏发', async (t) => {
+  const { draft, browser, api } = await lab(t)
+  const document = c.template('welcome')
+  document.definition.nodes.find((n) => n.type === 'delay').config = {
+    duration: 999999999,
+    unit: 'days',
+  }
+  const flow = await draft(document, '')
+  const [, sample] = await api('simulations/examples')
+  const set = await api('rehearsals/sets', {
+    workflowId: flow.id,
+    requestId: crypto.randomUUID(),
+    name: '等待异常',
+    brief: '',
+    sourceDefinition: document.definition,
+    scenes: [
+      {
+        origin: '手工',
+        purpose: '核实等待时间',
+        id: 'wait',
+        name: '等待失败',
+        angles: ['动作时刻'],
+        sample,
+      },
+    ],
+  })
+  await api('rehearsals/runs', {
+    workflowId: flow.id,
+    requestId: crypto.randomUUID(),
+    setVersionId: set.id,
+    definitionSnapshot: document.definition,
+    sceneIds: ['wait'],
+  })
+  const p = await browser(flow.id, 'operator', 'workflows/' + flow.id)
+  p.setDefaultTimeout(5000)
+  const click = (name) => p.getByRole('button', { name, exact: true }).click()
+  await click('活动预演')
+  await click('预演记录')
+  await click('回放')
+  await p.getByText('失败 · 执行异常', { exact: true }).waitFor()
+  const text = await p.locator('.rhResult').innerText()
+  assert.doesNotMatch(text, /漏发|多发|数量与预期不符|积分或入账次数不符|短信条数不符/)
+  assert.match(text, /执行中断，未完成业务核对/)
+})

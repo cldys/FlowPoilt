@@ -126,4 +126,24 @@ test('后续触发异常仍保留第一笔风险，整场景只算执行失败',
   const { summary } = await advanceBatch(set, d, results)
   assert.equal(summary.errors, 1)
   assert.equal(summary.questions, 1)
+
+  // A completed purchase may have a real discrepancy. The interrupted purchase
+  // has no final business outcome even if an expectation was supplied.
+  set.scenes[0].sample.expected = [0, 1].map((i) => ({
+    eventId: 'e' + i,
+    orderId: 'o' + i,
+    userId: 'A',
+    couponsFen: [2000],
+    sms: 0,
+    points: 0,
+  }))
+  const asserted = prepare(set, { definitionSnapshot: d, sceneIds: ['one'] })
+  await advanceBatch(set, d, asserted)
+  const [complete, failed] = asserted[0].assertions
+  assert.match(complete.differences[0].message, /漏发/)
+  assert.deepEqual(
+    failed.differences.map((d) => d.field),
+    ['error'],
+  )
+  assert.equal(failed.differences[0].nodeId, 'wait')
 })

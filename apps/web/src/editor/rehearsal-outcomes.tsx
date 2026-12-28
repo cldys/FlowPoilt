@@ -113,7 +113,8 @@ export function Outcomes({
   return (
     <div className="rhOutcomes">
       {scene.sample.events.map((e) => {
-        if (!row.state.jobs.some((j) => j.eventId === e.eventId)) return null
+        const job = row.state.jobs.find((j) => j.eventId === e.eventId)
+        if (!job) return null
         const now = actual(row, e.eventId)
         const prior =
           previous && row.baseline?.input === 'same' ? actual(previous, e.eventId) : undefined
@@ -124,6 +125,9 @@ export function Outcomes({
             </span>
             {prior && prior !== now && <small>上次 {prior} → 本次 </small>}
             {now}
+            {job.error && (
+              <span className="rhRed"> · 执行中断，未完成业务核对。请检查异常节点后复测。</span>
+            )}
             {checks
               .filter((c) => c.eventId === e.eventId && (c.kind === 'question' || c.field))
               .map((c) => (

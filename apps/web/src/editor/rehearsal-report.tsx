@@ -354,11 +354,12 @@ export function RehearsalReport({
                   const s = sceneOf(run, r.sceneId)
                   const { state } = r
                   const diff = r.assertions?.flatMap((a) => a.differences) ?? []
-                  const primary = diff[0]
+                  const primary = (summary && diff.find((d) => d.field === 'error')) ?? diff[0]
                   const related = r.checks?.find(
                     (c) => c.status === 'failed' || c.status === 'risk',
                   )
                   const node =
+                    (summary ? state.steps.find((s) => s.error)?.nodeId : undefined) ??
                     primary?.nodeId ??
                     related?.nodeId ??
                     state.steps.find((s) => s.error)?.nodeId
@@ -414,6 +415,8 @@ export function RehearsalReport({
                             <div>{s.purpose}</div>
                           )}
                           {r.assertions?.map((a) => {
+                            if (summary && a.differences.some((d) => d.field === 'error'))
+                              return null
                             const want = s.sample.expected?.find((w) => w.eventId === a.eventId)
                             const event = s.sample.events.find((e) => e.eventId === a.eventId)
                             return (
