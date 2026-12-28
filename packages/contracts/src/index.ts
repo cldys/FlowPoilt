@@ -9,6 +9,7 @@ export * from './simulation'
 export * from './rehearsal'
 export * from './rehearsal-api'
 export * from './preflight-local'
+export * from './preflight-generation'
 export * from './copilot'
 export * from './approval'
 

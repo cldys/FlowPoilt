@@ -24,6 +24,7 @@ import {
   type Citation,
   aiSession,
   type SimulationExample,
+  type RehearsalScene,
   type AiEvent,
   type AiCall,
   type AiErrorCode,
@@ -194,6 +195,7 @@ export class CopilotController {
     }
     let findings: FlowFinding[] | undefined
     let sample: SimulationExample | undefined
+    let scenes: RehearsalScene[] | undefined
     let purposes: Record<string, string> | undefined
     let citations: Citation[] | undefined
     let patch: Proposal | undefined
@@ -257,6 +259,9 @@ export class CopilotController {
         await requireCurrentRevision()
         if ('questions' in result) {
           text('请补充活动规则后重试。\n' + result.questions.join('\n'))
+        } else if ('scenes' in result) {
+          scenes = result.scenes
+          text('已生成 ' + scenes.length + ' 个候选场景，请核对预期。')
         } else {
           sample = result.sample
           purposes = result.purposes
@@ -352,7 +357,17 @@ export class CopilotController {
         "UPDATE ai_messages SET status='completed',answer=$2,proposal=$3,source=$4 WHERE id=$1",
         [messageId, answer, patch ?? null, citations ? 'knowledge' : source],
       )
-      emit({ type: 'done', messageId, call, patch, citations, findings, sample, purposes })
+      emit({
+        type: 'done',
+        messageId,
+        call,
+        patch,
+        citations,
+        findings,
+        sample,
+        purposes,
+        scenes,
+      })
     } catch (error) {
       await db.query('UPDATE ai_messages SET status=$2,answer=NULL,proposal=NULL WHERE id=$1', [
         messageId,

@@ -241,7 +241,8 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     elapsedMs: 0,
     diagnostics,
   }
-  const preflight = request.promptVersion === 'preflight-v1'
+  const preflight =
+    request.promptVersion === 'preflight-v1' || request.promptVersion === 'preflight-v2'
   const composing = request.promptVersion === 'copilot-v4' || preflight
   const auditing = request.promptVersion === 'flow-audit-v1'
   const knowledge =
