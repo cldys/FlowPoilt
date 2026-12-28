@@ -44,6 +44,7 @@ function history(db) {
       `SELECT jsonb_build_object(
       'sets', (SELECT jsonb_agg(s ORDER BY created_at, id) FROM rehearsal_sets s),
       'runs', (SELECT jsonb_agg(r ORDER BY created_at, id) FROM rehearsal_runs r),
+      'reviews', (SELECT jsonb_agg(v ORDER BY id) FROM rehearsal_reviews v),
       'legacy', (SELECT jsonb_agg(l ORDER BY created_at, id) FROM simulation_runs l)
     )`,
     ),
@@ -88,6 +89,67 @@ async function verifyWorkspace() {
   } finally {
     await browser.close()
   }
+}
+// Use a separate workflow without preset expectations so the operator decision
+// is persisted independently from the two manually asserted demo runs.
+async function verifyDecision(flow) {
+  const workflowId = flow.id
+  const definition = flow.document.definition
+  const startAt = '2026-12-16T10:00:00+08:00'
+  const name = '确认会员满额发券'
+  const sceneId = 'boundary'
+  const eventId = 'purchase'
+  const set = await api('/rehearsals/sets', {
+    workflowId,
+    requestId: randomUUID(),
+    sourceDefinition: definition,
+    name,
+    brief: '',
+    scenes: [
+      {
+        id: sceneId,
+        name,
+        purpose: '核对恰好满额时的业务意图',
+        origin: '手工',
+        angles: ['金额边界'],
+        sample: {
+          name,
+          initialState: { startAt, openingStock: 1, users: [{ userId: 'A', isMember: true }] },
+          events: [
+            {
+              type: 'order.paid',
+              userId: 'A',
+              orderId: 'O1',
+              eventId,
+              occurredAt: startAt,
+              paidAmountFen: 10000,
+            },
+          ],
+        },
+      },
+    ],
+  })
+  const run = await api('/rehearsals/runs', {
+    workflowId,
+    requestId: randomUUID(),
+    setVersionId: set.id,
+    definitionSnapshot: definition,
+    sceneIds: [sceneId],
+  })
+  assert.equal(run.summary.risk, 1)
+  const reviewed = await api('/rehearsals/runs/' + run.id + '/reviews', {
+    requestId: randomUUID(),
+    version: run.version,
+    sceneId,
+    eventId,
+    field: 'couponsFen',
+    decision: 'accept',
+  })
+  assert.equal(reviewed.summary.passed, 1)
+  assert.equal(reviewed.summary.questions, 0)
+  assert.equal(reviewed.reviews.length, 1)
+  assert.deepEqual(reviewed.reviews[0].expected, [2000])
+  return reviewed
 }
 try {
   compose('up --build --wait --wait-timeout 150')
@@ -135,17 +197,25 @@ try {
   assert.deepEqual(await api('/workflows/' + workflowId), flow)
   assert.equal(sql(main, 'SELECT count(*) FROM ai_calls'), '0')
   assert.equal(sql(main, 'SELECT count(*) FROM demo_actions'), '0')
-  const before = history(main)
-  assert.ok(before.legacy.some((r) => r.id === legacyId && r.state.done))
-  assert.equal(before.sets.length, 1)
-  const [set] = before.sets
-  assert.match(set.brief, /100/)
-  assert.equal(set.scenes.length, 6)
+  const demo = history(main)
+  assert.ok(demo.legacy.some((r) => r.id === legacyId && r.state.done))
+  assert.equal(demo.sets.length, 2)
+  const set = demo.sets.find((s) => s.version === 2)
+  assert.equal(set.brief, '')
+  assert.equal(set.scenes.length, 2)
   assert.deepEqual(
-    before.runs.map((r) => r.different),
+    set.scenes.map((s) => s.origin),
+    ['手工', '手工'],
+  )
+  assert.deepEqual(
+    set.scenes.map((s) => s.sample.expected.map((e) => e.couponsFen)),
+    [[[2000]], [[2000], []]],
+  )
+  assert.deepEqual(
+    demo.runs.map((r) => r.summary.failed),
     [2, 0],
   )
-  for (const run of before.runs) {
+  for (const run of demo.runs) {
     assert.equal(run.set_version_id, set.id)
     assert.equal(run.scope, 'full')
     assert.equal(run.completed, set.scenes.length)
@@ -153,8 +223,16 @@ try {
     assert.equal(run.done, true)
   }
   console.log(
-    'X07 · 本地生成、整组复测、首轮回放、历史场景复用、旧仿真兼容、零模型调用和权益写入',
+    'X07 · 手动添加、整组复测、首轮回放、历史场景复用、旧仿真兼容、零模型调用和权益写入',
   )
+  const reviewed = await verifyDecision(flow)
+  const before = history(main)
+  assert.deepEqual(
+    before.reviews.map((v) => v.entry),
+    reviewed.reviews,
+  )
+  assert.equal(sql(main, 'SELECT count(*) FROM ai_calls'), '0')
+  assert.equal(sql(main, 'SELECT count(*) FROM demo_actions'), '0')
   const { id } = await api('/events', { workflowId, revision: 1, ...sample.events[2] })
   const route = '/executions/' + id
   const stream = await api(route + '/events', undefined, true)
@@ -170,6 +248,7 @@ try {
   await sleep(3500)
   assert.deepEqual(await api(route), first)
   assert.deepEqual(history(main), before)
+  assert.deepEqual((await api('/rehearsals/runs/' + reviewed.id)).reviews, reviewed.reviews)
   const check = "SELECT count(*) FROM demo_actions WHERE kind='coupon' AND outcome='已发放'"
   assert.equal(sql(main, check), '1')
   const dump = compose('exec -T db pg_dump -U postgres --no-tablespaces --no-owner ' + main)
@@ -181,7 +260,10 @@ try {
     'SUCCEEDED',
   )
   assert.deepEqual(history('fp_restore'), before)
-  console.log('X08 · 重启与恢复后核对场景版本、两轮预演和旧仿真，O03 仍仅发 1 张券', id)
+  console.log(
+    'X08 · 重启与恢复后核对场景版本、预演结果、运营确认和旧仿真，O03 仍仅发 1 张券',
+    id,
+  )
 } finally {
   compose('down -v')
 }

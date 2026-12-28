@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { expectation, simulationExample, type SimulationExample } from './simulation'
-import { sceneRequest } from './preflight-generation'
+import { workflowSceneRequest, type GenerationStats } from './workflow-scenes'
+export * from './workflow-scenes'
 import type { RehearsalScene } from './rehearsal'
 import { nodeTypes, workflowDocument } from './workflow/schema'
 export const aiSession = z.strictObject({ workflowId: z.uuid() })
@@ -15,9 +15,13 @@ export const aiInput = z
     revision: z.int().positive(),
     document: workflowDocument,
     source: z.enum(['model', 'preflight', 'audit']),
-    rehearsal: sceneRequest.optional(),
+    rehearsal: workflowSceneRequest.optional(),
   })
-  .refine((input) => !input.rehearsal || input.source === 'preflight')
+  .refine((input) =>
+    input.source === 'preflight'
+      ? !!input.rehearsal && input.instruction === '生成场景'
+      : !input.rehearsal,
+  )
   .refine((input) => input.source !== 'audit' || input.instruction === '检查流程')
 export type AiInput = z.infer<typeof aiInput>
 export type AiErrorCode =
@@ -59,9 +63,14 @@ export type AiCall = {
   diagnostics?: AiDiagnostics | null
 }
 export type AiEvent =
-  | { type: 'tool' | 'text'; text: string }
+  | {
+      type: 'tool' | 'text'
+      text: string
+      scenes?: RehearsalScene[]
+      generation?: GenerationStats
+    }
   | { type: 'discardText' }
-  | { type: 'error'; text: string; call?: AiCall }
+  | { type: 'error'; text: string; call?: AiCall; status?: number }
   | {
       type: 'done'
       messageId: string
@@ -69,9 +78,8 @@ export type AiEvent =
       patch?: Proposal
       citations?: Citation[]
       findings?: FlowFinding[]
-      sample?: SimulationExample
+      generation?: GenerationStats
       scenes?: RehearsalScene[]
-      purposes?: Record<string, string>
     }
 
 const plain = (size: number) =>
@@ -81,40 +89,6 @@ const plain = (size: number) =>
     .min(1)
     .max(size)
     .regex(/^[^\0]+$/)
-export const preflightResult = z.union([
-  z.strictObject({ questions: z.array(plain(300)).min(1).max(10) }),
-  z.strictObject({
-    sample: simulationExample.safeExtend({
-      expected: z
-        .array(expectation.omit({ reason: true, path: true, pointEntries: true }))
-        .min(2)
-        .max(100),
-    }),
-    purposes: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), plain(300)),
-  }),
-])
-// V2 generates independent scenes. IDs and provenance are assigned by the server.
-export const rehearsalCandidates = z.union([
-  z.strictObject({ questions: z.array(plain(300)).min(1).max(10) }),
-  z.strictObject({
-    scenes: z
-      .array(
-        z.strictObject({
-          purpose: plain(160),
-          basis: plain(120),
-          angles: sceneRequest.shape.angles,
-          sample: simulationExample.safeExtend({
-            expected: z
-              .array(expectation.omit({ path: true }))
-              .min(1)
-              .max(100),
-          }),
-        }),
-      )
-      .min(1)
-      .max(20),
-  }),
-])
 export const knowledgeDelete = z.strictObject({
   replacesId: z.uuid().nullable(),
   candidateId: z.uuid().nullable(),

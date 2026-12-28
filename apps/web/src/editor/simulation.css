@@ -114,23 +114,57 @@
 .rhScroll > .rhLine {
   padding-inline: 2px;
 }
+.rhTitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: right;
+}
 .rhSetup {
   display: grid;
-  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-  gap: 36px;
-  padding-block: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: center;
+  align-content: safe center;
+  gap: clamp(20px, 5cqw, 80px);
+  padding: 18px clamp(22px, 4cqw, 72px);
 }
-.rhSetup label,
-.rhSetup strong {
-  display: block;
-  font-weight: 600;
+.lab .rhSetup h3,
+.lab .rhCandidate h3 {
   margin: 0 0 6px;
+  font-size: 16px;
 }
-.rhSetup label:not(:first-child) {
-  margin-top: 14px;
+.rhSetup p {
+  margin: 0 0 16px;
+  color: #515977;
+}
+.rhTopics {
+  border-left: 1px solid var(--stroke);
+  padding-left: clamp(20px, 4cqw, 60px);
+}
+.rhChips {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 10px 0 15px;
+}
+.rhChips span {
+  border: 1px solid #e0e4f2;
+  color: #414865;
+  padding: 3px 9px;
+  background: #f8f9ff;
+  border-radius: 6px;
+}
+.rhDisclosure,
+.rhDisclosure summary {
+  color: #596183;
+  font-size: 12px;
+}
+.rhDisclosure summary {
+  text-decoration: underline dotted #b8bdd5;
+  text-underline-offset: 4px;
 }
 .rhSetup input,
-.rhSetup textarea,
 .rhLine select,
 .rhLine input,
 .lab input[aria-label='场景集名称'] {
@@ -142,17 +176,6 @@
   border-radius: 7px;
   background: #fff;
 }
-.rhSetup textarea,
-.rhSetup #rhFocus {
-  width: 100%;
-  display: block;
-}
-.rhSetup textarea {
-  resize: vertical;
-  min-height: 62px;
-  max-height: 28vh;
-  margin-bottom: 4px;
-}
 .rhSetup input[type='number'] {
   width: 78px;
 }
@@ -160,8 +183,78 @@
   gap: 6px;
 }
 .rhSetup .rhOptions {
-  margin-bottom: 10px;
+  margin: 12px 0 6px;
 }
+.rhSetup .rhOptions strong {
+  margin-right: 6px;
+}
+.rhSetup .rhOptions button {
+  min-width: 54px;
+}
+.rhSetName {
+  max-width: min(290px, 25cqw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rhUnsaved {
+  padding: 3px 22px;
+  text-align: right;
+}
+.lab .rhScenes button.rhExpand {
+  border-color: transparent;
+  justify-content: flex-start;
+  padding: 2px 1px;
+  color: #4938b5;
+  text-align: left;
+  font-weight: 600;
+  min-height: 24px;
+}
+.rhScenes small,
+.rhSceneDetail small {
+  display: block;
+}
+.rhScenes .rhExpand svg {
+  flex: none;
+}
+.rhSceneDetail {
+  background: #f7f8fd;
+  padding: 10px 14px;
+  border-radius: 8px;
+  line-height: 1.9;
+}
+.rhScenes thead th {
+  z-index: 2;
+}
+.rhScenes tr > :is(th, td):first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  width: 38px;
+  min-width: 38px;
+  background: white;
+}
+.rhScenes tr > :is(th, td):nth-child(2) {
+  position: sticky;
+  min-width: 188px;
+  left: 38px;
+  background: white;
+}
+.rhScenes thead th:nth-child(-n + 2) {
+  z-index: 3;
+}
+.rhScenes td:nth-last-child(2) {
+  min-width: 105px;
+}
+.rhScenes tbody tr:hover td {
+  background: #f9f9ff;
+}
+.rhScenes td[colspan] {
+  max-width: none;
+}
+.rhScenes td:last-child:not([colspan]) {
+  width: 150px;
+}
+
 .rhBar {
   border-bottom: 0;
   border-top: 1px solid var(--stroke);
@@ -299,5 +392,9 @@
 @container (max-width:620px) {
   .rhSetup {
     display: block;
+  }
+  .rhTopics {
+    padding: 12px 0 0;
+    border: 0;
   }
 }

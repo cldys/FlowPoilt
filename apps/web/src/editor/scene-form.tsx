@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
-import { registry, type RehearsalScene, type WorkflowDefinition } from '@flowpilot/contracts'
+import {
+  registry,
+  comparisons,
+  type RehearsalScene,
+  type WorkflowDefinition,
+} from '@flowpilot/contracts'
 import { Dialog } from './transfer'
 import {
   eventNames,
@@ -125,7 +130,9 @@ function Rewards({
         设定预期
       </label>
       <span>
-        {row.check ? '券额留空表示不发券，积分和短信填 0 表示不发。' : '未设预期，仅观察执行。'}
+        {row.check
+          ? '券额留空表示不发券，积分和短信填 0 表示不发。'
+          : '未设业务预期，执行后可核对潜在风险。'}
       </span>
       {row.check && (
         <>
@@ -226,6 +233,17 @@ export function SceneForm({
   const userChoices = Object.fromEntries(
     users.map((u) => [u.key, [u.userId, u.name].filter(Boolean).join(' · ')]),
   )
+  const usesOrders = definition.nodes.some(
+    (n) =>
+      n.type === 'paid' ||
+      n.type === 'orders' ||
+      n.type === 'classify' ||
+      (n.type === 'condition' &&
+        comparisons(n.config.when).some((c) => c.field.endsWith('.totalFen'))),
+  )
+  const types = usesOrders
+    ? eventNames
+    : Object.fromEntries(Object.entries(eventNames).filter(([type]) => type !== 'order.paid'))
   const hasExpected = events.some((e) => e.type === trigger && e.check)
   useEffect(() => {
     form.current?.querySelector('input')?.focus()
@@ -308,11 +326,11 @@ export function SceneForm({
           <div className="sceneGrid sceneIntro">
             {meta.input('name', '场景名称', {
               maxLength: 120,
-              placeholder: '例如，会员次日复购',
+              placeholder: '例如，刚好达到参与门槛',
             })}
             {meta.input('purpose', '检查目的', {
               maxLength: 300,
-              placeholder: '例如，活动期间每人只能领一次券',
+              placeholder: '例如，确认处于临界值的用户走哪条分支',
             })}
             {meta.input('angles', '检查角度', { placeholder: '选填，多项用逗号分隔' })}
           </div>
@@ -322,7 +340,8 @@ export function SceneForm({
           </div>
           <div className="sceneGrid sceneStart">
             {state.input('startAt', '预演起点', date)}
-            {state.input('stock', '每种券的初始库存（张）', integer)}
+            {definition.nodes.some((n) => n.type === 'coupon') &&
+              state.input('stock', '每种券的初始库存（张）', integer)}
           </div>
           {users.map((u, i) => {
             const { input, select } = controls('user' + i + '.', u, (next) =>
@@ -382,10 +401,12 @@ export function SceneForm({
               <Plus size={14} />
               添加用户
             </button>
-            <button type="button" onClick={addOrder} disabled={orders.length >= 500}>
-              <Plus size={14} />
-              添加历史订单
-            </button>
+            {usesOrders && (
+              <button type="button" onClick={addOrder} disabled={orders.length >= 500}>
+                <Plus size={14} />
+                添加历史订单
+              </button>
+            )}
           </div>
           <div className="sceneHeading">
             <h3>事件时间线</h3>
@@ -417,7 +438,7 @@ export function SceneForm({
                 </div>
                 <div className="sceneGrid sceneEventLine">
                   {input('eventId', '事件编号', { maxLength: 80 })}
-                  {select('type', '事件类型', eventNames)}
+                  {select('type', '事件类型', row.type === 'order.paid' ? eventNames : types)}
                   {select('user', '参与用户', userChoices)}
                   {input('occurredAt', '发生时间', date)}
                   {row.type === 'order.paid' && (
@@ -458,7 +479,7 @@ export function SceneForm({
               !error && (
                 <span>
                   {users.length} 名用户 · {events.length} 笔事件
-                  {!hasExpected && ' · 未设预期，仅观察'}
+                  {!hasExpected && ' · 未设业务预期'}
                 </span>
               )
             )}

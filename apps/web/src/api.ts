@@ -58,7 +58,11 @@ export async function api(
         : undefined
     throw new ApiError(
       result.status,
-      typeof failure?.message === 'string' ? failure.message : undefined,
+      path.startsWith('/rehearsals/') && result.status === 503
+        ? '服务尚未完成预演升级，请联系管理员。'
+        : typeof failure?.message === 'string'
+          ? failure.message
+          : undefined,
       generationFailed && Array.isArray(failure?.passages) ? failure.passages : undefined,
     )
   }

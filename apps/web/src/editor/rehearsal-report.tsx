@@ -1,3 +1,12 @@
+import { Decision } from './rehearsal-decision'
+import {
+  Outcomes,
+  Branches,
+  changesLabel,
+  resultsOrder,
+  conclusion,
+} from './rehearsal-outcomes'
+import './rehearsal-report.css'
 import { benefits, coverage, groupRisks } from './rehearsal-evidence'
 import { useMemo, useState } from 'react'
 import {
@@ -5,6 +14,7 @@ import {
   workflowDefinition,
   registry,
   sameRehearsalRules,
+  type RehearsalCheck,
   type RehearsalRun,
   type WorkflowDefinition,
   type SimulationStep,
@@ -16,6 +26,8 @@ import { time, scopes } from './rehearsal-history'
 import { SceneDetail, behavior, reward } from './rehearsal-scenes'
 
 type Props = {
+  onReview: (r: RehearsalRun) => void
+  denied: () => void
   run: RehearsalRun
   baseline?: RehearsalRun
   definition: WorkflowDefinition
@@ -47,16 +59,24 @@ function inputs(scene: RehearsalScene) {
   return { initialState, events, expected }
 }
 const sceneOf = (run: RehearsalRun, id: string) => run.set.scenes.find((s) => s.id === id)!
-const problem = (r: RehearsalResult) => r.status === 'different' || r.status === 'failed'
+const problem = (r: RehearsalResult) =>
+  r.verdict ? r.verdict === 'failed' : r.status === 'different' || r.status === 'failed'
 function comparison(run: RehearsalRun, baseline?: RehearsalRun) {
   const tally = new Map<string, number>()
   const add = (s: string, n = 1) => tally.set(s, (tally.get(s) ?? 0) + n)
   const prior =
     baseline?.set.setId === run.set.setId &&
-    sameRehearsalRules(run.set.brief, baseline.set.brief)
+    (run.summary || sameRehearsalRules(run.set.brief, baseline.set.brief))
       ? baseline
       : undefined
-  if (prior)
+  if (run.summary) {
+    for (const r of run.results)
+      if (r.comparison && r.comparison !== 'same') add(changesLabel[r.comparison])
+    const removed = prior?.sceneIds.filter(
+      (id) => !run.set.scenes.some((s) => s.id === id),
+    ).length
+    if (removed) add('已移除', removed)
+  } else if (prior)
     for (const next of run.results) {
       const prev = prior.results.find((r) => r.sceneId === next.sceneId)
       const original = prior.set.scenes.find((s) => s.id === next.sceneId)
@@ -68,9 +88,10 @@ function comparison(run: RehearsalRun, baseline?: RehearsalRun) {
       else if (next.status === 'passed' && problem(prev)) add('已修复')
     }
   const omitted = new Set(
-    [...(prior?.sceneIds ?? []), ...run.set.scenes.map((s) => s.id)].filter(
-      (id) => !run.sceneIds.includes(id),
-    ),
+    [
+      ...(run.summary ? [] : (prior?.sceneIds ?? [])),
+      ...run.set.scenes.map((s) => s.id),
+    ].filter((id) => !run.sceneIds.includes(id)),
   )
   return (
     <>
@@ -172,6 +193,8 @@ function timeline(scene: RehearsalScene, result: RehearsalResult) {
 
 export function RehearsalReport({
   run,
+  onReview,
+  denied,
   baseline,
   definition,
   brief,
@@ -197,7 +220,23 @@ export function RehearsalReport({
     definitionSnapshot: snapshot,
   } = run
   const issues = results.filter(problem)
-  const [view, choose] = useState(issues.length ? '风险问题' : '全部场景')
+  const { summary } = run
+  const [review, confirm] = useState<{ scene: RehearsalScene; check: RehearsalCheck }>()
+  const [view, choose] = useState(!summary && issues.length ? '风险问题' : '全部场景')
+  const order = Object.keys(resultsOrder) as (keyof typeof resultsOrder)[]
+  const rank = (r: RehearsalResult) => order.indexOf(r.verdict ?? 'pending')
+  const rows = summary
+    ? results
+        .filter((r) =>
+          view === '查看待确认问题'
+            ? r.checks?.some((c) => c.status === 'risk')
+            : !Object.values(resultsOrder).includes(view) ||
+              resultsOrder[r.verdict ?? 'pending'] === view,
+        )
+        .sort((a, b) => rank(a) - rank(b))
+    : results
+  const byIssue = view === '相同问题' || view === '风险问题'
+  const showCoverage = view === '查看流程覆盖' || view === '规则覆盖'
   const [step, inspect] = useState<SimulationStep>()
   const old = !set.brief.trim() || !sameRehearsalRules(brief, set.brief)
   const stale = !sameCanvas(snapshot, definition)
@@ -219,22 +258,46 @@ export function RehearsalReport({
   return (
     <>
       <div className="rhLine rhMetrics">
-        <b>预演报告</b>
+        <b>{summary ? '预演结果' : '预演报告'}</b>
         <span>{scopes[scope]}</span>
         {readonly && <b>只读回放</b>}
-        <strong>
-          {passed} / {total} 个场景符合预期
-        </strong>
-        {!!different && <b className="rhRed">{different} 个偏差</b>}
-        {!!failed && <b className="rhRed">{failed} 个执行失败</b>}
-        {!!observed && <b>{observed} 个仅观察</b>}
+        {summary ? (
+          <>
+            {order.map((k) =>
+              k === 'pending' && done ? null : (
+                <button
+                  key={k}
+                  aria-label={resultsOrder[k]}
+                  aria-pressed={view === resultsOrder[k]}
+                  onClick={() => choose(resultsOrder[k])}
+                >
+                  {resultsOrder[k]} {summary[k]}
+                </button>
+              ),
+            )}
+            <small>
+              {summary.passed - summary.technical} / {total} 个场景符合预期 · 仅执行检查通过{' '}
+              {summary.technical} 个
+              {summary.errors ? ' · 执行异常 ' + summary.errors + ' 个' : ''}
+            </small>
+          </>
+        ) : (
+          <>
+            <strong>
+              {passed} / {total} 个场景符合预期
+            </strong>
+            {!!different && <b className="rhRed">{different} 个偏差</b>}
+            {!!failed && <b className="rhRed">{failed} 个执行失败</b>}
+            {!!observed && <b>{observed} 个仅观察</b>}
+          </>
+        )}
         {!done && (
           <b role="status">
             已完成 {completed} / {total}
           </b>
         )}
         {done && comparison(run, baseline)}
-        {old && (
+        {!summary && old && (
           <span className="rhRed">
             {set.brief ? '按原规则对照' : '原规则未知'} · 不代表当前规则
           </span>
@@ -244,21 +307,29 @@ export function RehearsalReport({
       </div>
       {!done && scope === 'debug' && <Clock {...{ run, busy, advance }} />}
       <div className="rhLine rhOptions">
-        {['风险问题', '全部场景', '用户明细', '规则覆盖'].map((v) => (
-          <button key={v} aria-pressed={view === v} onClick={() => choose(v)}>
+        {(summary
+          ? ['全部场景', '查看待确认问题', '相同问题', '用户明细', '查看流程覆盖']
+          : ['风险问题', '全部场景', '用户明细', '规则覆盖']
+        ).map((v) => (
+          <button key={v} aria-label={v} aria-pressed={view === v} onClick={() => choose(v)}>
             {v}
+            {v === '查看待确认问题' && '（' + summary?.questions + '）'}
           </button>
         ))}
         <small>北京时间 · 仅核验已运行范围 · AI 节点使用模拟输出</small>
       </div>
-      <div className="rhScroll">
+      <div className="rhScroll" key={view}>
+        {summary && showCoverage && <Branches run={run} />}
+        {summary && !showCoverage && !(byIssue ? risks : rows).length && (
+          <p>本轮暂无符合该筛选的场景。</p>
+        )}
         {view === '风险问题' && !issues.length && (
           <p>{done ? '本轮没有检测到偏差，请核对覆盖范围。' : '尚有未完成场景。'}</p>
         )}
-        {view === '风险问题' && !!changes.length && (
+        {byIssue && !!changes.length && (
           <div className="rhBasis">模拟权益差异　{changes.join('　·　')}</div>
         )}
-        {view === '规则覆盖'
+        {showCoverage
           ? evidence.map((row, i) => (
               <div key={i} className="rhLine">
                 <b>{row.label}</b>
@@ -274,7 +345,7 @@ export function RehearsalReport({
                 )}
               </div>
             ))
-          : (view === '风险问题' ? risks : results.map((r) => [r])).map((group) => (
+          : (byIssue ? risks : rows.map((r) => [r])).map((group) => (
               <div key={group[0]!.sceneId}>
                 {group.length > 1 && (
                   <div className="rhBasis">同一问题涉及 {group.length} 个场景</div>
@@ -284,20 +355,31 @@ export function RehearsalReport({
                   const { state } = r
                   const diff = r.assertions?.flatMap((a) => a.differences) ?? []
                   const primary = diff[0]
-                  const node = primary?.nodeId
-                  const label = primary?.message.includes('限领')
-                    ? '限领规则'
-                    : primary?.message.includes('金额')
-                      ? '金额判断'
-                      : '相关配置'
+                  const related = r.checks?.find(
+                    (c) => c.status === 'failed' || c.status === 'risk',
+                  )
+                  const node =
+                    primary?.nodeId ??
+                    related?.nodeId ??
+                    state.steps.find((s) => s.error)?.nodeId
+                  const target = snapshot.nodes.find((n) => n.id === node)
+                  const label =
+                    primary?.message.includes('限领') || related?.message.includes('跨日')
+                      ? '限领规则'
+                      : primary?.message.includes('金额') ||
+                          (target?.type === 'condition' &&
+                            JSON.stringify(target.config).includes('.paidAmountFen'))
+                        ? '金额判断'
+                        : '相关配置'
                   return (
                     <article key={s.id} className="rhResult">
                       <div className="rhLine">
                         <b>{s.name}</b>
                         <strong className={problem(r) ? 'rhRed' : ''}>
-                          {labels[r.status]}
+                          {summary ? conclusion(r) : labels[r.status]}
                         </strong>
                         <b>{r.error || primary?.message}</b>
+                        {r.comparison && <small>{changesLabel[r.comparison]}</small>}
                         <span className="rhFill" />
                         {index === 0 &&
                           node &&
@@ -313,7 +395,24 @@ export function RehearsalReport({
                         timeline(s, r)
                       ) : (
                         <>
-                          <div>{s.purpose}</div>
+                          {summary ? (
+                            <Outcomes
+                              row={r}
+                              scene={s}
+                              previous={
+                                baseline?.id === run.priorFullId
+                                  ? baseline.results.find((p) => p.sceneId === r.sceneId)
+                                  : undefined
+                              }
+                              review={
+                                done && scope !== 'debug' && !busy
+                                  ? (check) => confirm({ scene: s, check })
+                                  : undefined
+                              }
+                            />
+                          ) : (
+                            <div>{s.purpose}</div>
+                          )}
                           {r.assertions?.map((a) => {
                             const want = s.sample.expected?.find((w) => w.eventId === a.eventId)
                             const event = s.sample.events.find((e) => e.eventId === a.eventId)
@@ -349,7 +448,7 @@ export function RehearsalReport({
                             <summary>
                               查看输入、预期与节点轨迹（{state.steps.length} 步）
                             </summary>
-                            <SceneDetail scene={s} />
+                            <SceneDetail scene={s} definition={snapshot} />
                             <div className="rhOptions">
                               {state.steps.map((st, i) => (
                                 <button
@@ -389,12 +488,13 @@ export function RehearsalReport({
               </div>
             ))}
         <small>
-          {set.name} · {time(run.createdAt)} · {set.brief || '原规则未知'}
+          {set.name} · {time(run.createdAt)} ·{' '}
+          {summary ? '场景版本 ' + set.version : set.brief || '原规则未知'}
         </small>
       </div>
       <footer className="rhBar">
         <button disabled={busy} onClick={back}>
-          {run.setVersionId ? '返回场景' : '整轮导入为待核对场景'}
+          {run.setVersionId ? (summary ? '返回场景清单' : '返回场景') : '整轮导入为待核对场景'}
         </button>
         {run.setVersionId && (
           <>
@@ -410,7 +510,7 @@ export function RehearsalReport({
                 disabled={!selectable}
                 onClick={() => restart(issues.map((r) => r.sceneId))}
               >
-                仅复测异常场景
+                {summary ? '复测失败场景' : '仅复测异常场景'}
               </button>
             )}
             <button
@@ -423,6 +523,15 @@ export function RehearsalReport({
           </>
         )}
       </footer>
+      {review && (
+        <Decision
+          run={run}
+          {...review}
+          close={() => confirm(undefined)}
+          onReview={onReview}
+          denied={denied}
+        />
+      )}
     </>
   )
 }

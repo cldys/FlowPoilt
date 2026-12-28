@@ -273,7 +273,7 @@ export function readScene(
       if (!row.check)
         throw new FieldError(
           key + 'check',
-          '请补齐每笔触发事件的预期，或全部取消预期，仅观察执行。',
+          '请补齐每笔触发事件的预期，或全部取消预期，在预演后核对结果。',
         )
       expected.push(rewards(row, key, event))
     }
@@ -287,6 +287,9 @@ export function readScene(
   const origin = initial?.origin ?? '手工'
   const parsed = rehearsalScene.safeParse({
     id: initial?.id ?? crypto.randomUUID(),
+    targetNodeId: initial?.targetNodeId,
+    check: initial?.check,
+    question: initial?.question,
     name,
     purpose,
     angles,

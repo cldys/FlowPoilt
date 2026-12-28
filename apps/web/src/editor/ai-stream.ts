@@ -4,6 +4,7 @@ import { ApiError } from '../api'
 export type Session = {
   id: string
   available: boolean
+  online?: boolean
   modelLabel: string
   cloudSearch: boolean
 }

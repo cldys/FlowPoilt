@@ -1,7 +1,8 @@
+import { Dialog } from './transfer'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  sameRehearsalRules,
+  type AiCall,
   type RehearsalPage,
   type RehearsalRunSummary,
   type RehearsalSetSummary,
@@ -14,16 +15,26 @@ import { api, ApiError } from '../api'
 export const time = (value: string | number) =>
   new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 export const scopes = { full: '整组', partial: '局部', debug: '高级调试' }
-const verdict = (r: RehearsalRunSummary) =>
+export const verdict = (r: RehearsalRunSummary) =>
   !r.done
     ? '未完成 ' + r.completed + ' / ' + r.total
-    : r.failed
-      ? r.failed + ' 个执行失败'
-      : r.different
-        ? r.different + ' 个偏差'
-        : r.observed
-          ? r.observed + ' 个仅观察'
-          : r.total + ' 个符合预期'
+    : r.summary
+      ? [
+          r.summary.passed + ' 个通过',
+          r.summary.failed && r.summary.failed + ' 个失败',
+          r.summary.risk && r.summary.risk + ' 个潜在风险',
+          r.summary.unverified && r.summary.unverified + ' 个未验证',
+          r.summary.questions && r.summary.questions + ' 个问题待确认',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : r.failed
+        ? r.failed + ' 个执行失败'
+        : r.different
+          ? r.different + ' 个偏差'
+          : r.observed
+            ? r.observed + ' 个仅观察'
+            : r.total + ' 个符合预期'
 
 export function legacyRun(run: SimulationRun): RehearsalRun {
   const {
@@ -72,7 +83,7 @@ export function legacyRun(run: SimulationRun): RehearsalRun {
           id,
           name,
           origin: '旧记录',
-          purpose: '原规则未知，整轮保留原始事件及共享状态',
+          purpose: '整轮保留原始事件及共享状态，旧预期仅供参考',
           angles: [],
           sample: { name, events, initialState, expected: expected ?? undefined },
         },
@@ -119,7 +130,6 @@ export function useHistory<T>(
 }
 export function RehearsalHistory({
   workflowId,
-  brief,
   sets,
   useSet,
   openRun,
@@ -127,7 +137,6 @@ export function RehearsalHistory({
   busy,
 }: {
   workflowId: string
-  brief: string
   sets: boolean
   useSet: (id: string) => void
   openRun: (id: string, legacy?: boolean) => void
@@ -185,7 +194,10 @@ export function RehearsalHistory({
       )}
       <div className="rhScroll">
         {query.isError ? (
-          <button onClick={() => void query.refetch()}>加载失败，重试</button>
+          <p role="alert">
+            {query.error instanceof ApiError && query.error.detail}{' '}
+            <button onClick={() => void query.refetch()}>加载失败，重试</button>
+          </p>
         ) : query.isPending ? (
           '正在加载…'
         ) : !items.length && !legacy.length ? (
@@ -203,7 +215,7 @@ export function RehearsalHistory({
                     第 {row.version} 版 · {row.count} 个场景 · {row.origins.join('、')} ·{' '}
                     {row.angles.join('、')}
                   </div>
-                  <small>{row.brief || '原规则未知'}</small>
+                  {!row.sourceDefinition && <small>旧版场景 · 复用时可核对原预期</small>}
                 </>
               ) : (
                 <div>
@@ -214,14 +226,12 @@ export function RehearsalHistory({
             {'count' in row ? (
               <>
                 <div>
-                  {row.brief && sameRehearsalRules(row.brief, brief)
-                    ? '规则一致'
-                    : '需核对规则'}
+                  最近预演
                   <br />
                   <small>
                     {row.lastRun
                       ? scopes[row.lastRun.scope] + ' · ' + verdict(row.lastRun)
-                      : '待确认'}
+                      : '待运行'}
                   </small>
                 </div>
                 <button disabled={busy} onClick={() => useSet(row.id)}>
@@ -242,7 +252,7 @@ export function RehearsalHistory({
           legacy.map((r) => (
             <div key={r.id} className="rhLine">
               <div className="rhFill">
-                {r.name} · 旧记录 · 原规则未知 <small>{time(r.createdAt)}</small>
+                {r.name} · 旧记录 <small>{time(r.createdAt)}</small>
               </div>
               <button disabled={busy} onClick={() => openRun(r.id, true)}>
                 {r.done ? '回放旧记录' : '继续旧预演'}
@@ -265,5 +275,57 @@ export function RehearsalHistory({
         </button>
       </footer>
     </>
+  )
+}
+
+export function GenerationCalls({
+  workflowId,
+  close,
+  denied,
+}: {
+  workflowId: string
+  close: () => void
+  denied: () => void
+}) {
+  const calls = useQuery<Array<AiCall & { createdAt: string; messageId: string }>>({
+    queryKey: ['rehearsal', workflowId, 'calls'],
+    queryFn: () => api('/ai/workflows/' + workflowId + '/generation-calls'),
+    retry: false,
+    gcTime: 0,
+  })
+  useEffect(() => {
+    if (accessLost(calls.error)) denied()
+  }, [calls.error, denied])
+  return (
+    <Dialog title="生成记录" close={close}>
+      <div className="rhScroll">
+        <p>当前活动最近 100 次在线调用 · 用量单位为 Token</p>
+        {calls.isPending ? (
+          '正在读取…'
+        ) : calls.isError ? (
+          <button onClick={() => void calls.refetch()}>读取失败，重试</button>
+        ) : !calls.data.length ? (
+          '暂无在线生成记录'
+        ) : (
+          calls.data.map((c, i, rows) => (
+            <div key={c.id}>
+              {rows[i - 1]?.messageId !== c.messageId && (
+                <div className="rhBasis">{time(c.createdAt)}</div>
+              )}
+              <p>
+                第 {c.attempt} 批 · {c.model} · {c.promptVersion} ·{' '}
+                {c.status === 'completed'
+                  ? '完成'
+                  : c.status === 'cancelled'
+                    ? '已停止'
+                    : '失败'}{' '}
+                · {c.elapsedMs} ms · 输入 {c.inputTokens ?? '未知'} / 输出{' '}
+                {c.outputTokens ?? '未知'}
+              </p>
+            </div>
+          ))
+        )}
+      </div>
+    </Dialog>
   )
 }

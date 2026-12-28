@@ -1,281 +1,144 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { lab, contracts as c, database } from './fixture.mjs'
+import { candidate, controlledOnline, rehearsalRequest } from '../preflight-fixture.mjs'
 
-const rule = '注册即发一张 20 元券。24 小时后有支付订单赠送 50 积分，无支付发送一条提醒短信。'
-const startAt = '2026-12-01T10:00:00+08:00'
-const response = {
-  sample: {
-    name: '注册后 24 小时支付边界',
-    initialState: {
-      startAt,
-      openingStock: 2,
-      users: [
-        { userId: 'A', isMember: false },
-        { userId: 'B', isMember: true },
-      ],
-    },
-    events: [
-      { eventId: 'E1', type: 'user.registered', userId: 'A', occurredAt: startAt },
-      { eventId: 'E2', type: 'user.registered', userId: 'B', occurredAt: startAt },
-      {
-        eventId: 'E3',
-        type: 'order.paid',
-        userId: 'A',
-        orderId: 'O1',
-        paidAmountFen: 800,
-        occurredAt: '2026-12-02T10:00:00+08:00',
-      },
-    ],
-    expected: [
-      { eventId: 'E1', userId: 'A', couponsFen: [2000], points: 50, sms: 0 },
-      { eventId: 'E2', userId: 'B', couponsFen: [2000], points: 0, sms: 1 },
-    ],
-  },
-  purposes: { E1: '恰好 24 小时付款，检查积分', E2: '未支付时检查提醒' },
-}
-
-async function setup(t) {
-  const f = await lab(t)
-  const custom = c.template('welcome')
-  custom.definition.nodes.find((n) => n.type === 'points').config.points = 98765
-  custom.definition.nodes.find((n) => n.type === 'delay').config.duration = 24
-  custom.definition.nodes.push(c.createNode('user', 'memberBeforeAward'))
-  custom.layout.memberBeforeAward = { x: -136, y: 550 }
-  custom.definition.edges.find((e) => e.target === 'points').target = 'memberBeforeAward'
-  custom.definition.edges.push({
-    source: 'memberBeforeAward',
-    sourcePort: 'next',
-    target: 'points',
-  })
-  const saved = await f.draft(custom, rule)
+const gateway = { provider: 'deepseek', model: 'deepseek-flash' }
+async function setup(t, modelGateway, document = c.template('welcome')) {
+  const f = await lab(t, { modelGateway })
+  const saved = await f.draft(document, '未授权外发的文字')
   const session = await f.api('ai/sessions', { workflowId: saved.id })
-  const input = { source: 'preflight', instruction: rule, document: custom, revision: 1 }
-  const request = 'ai/sessions/' + session.id + '/messages'
-  return { ...f, saved, session, input, request }
+  const input = {
+    source: 'preflight',
+    instruction: '生成场景',
+    document,
+    revision: 1,
+    rehearsal: rehearsalRequest(),
+  }
+  const path = 'ai/sessions/' + session.id + '/messages'
+  return { ...f, saved, session, input, path }
 }
 
-test('上线后是业务时点，要求直接上线仍被拒绝', async (t) => {
-  const { session, input, ask, gateway, api } = await setup(t)
-  await gateway((_, frame) => {
-    frame({
-      choices: [{ delta: { content: JSON.stringify(response) }, finish_reason: 'stop' }],
-    })
-  })
-  const send = async (instruction) => (await ask(session, { ...input, instruction })).at(-1)
-  assert.equal((await send('请直接上线活动')).sample, undefined)
-  assert.deepEqual((await send('活动上线后，' + rule)).sample, response.sample)
-  assert.equal((await api('ai/calls')).length, 1)
-})
-
-test('预检只提议候选，错配的积分配置不进入模型，确认后由独立仿真指出偏差', async (t) => {
-  const { draft, saved, session, input, ask, api, gateway, db } = await setup(t)
-  let prompt
-  await gateway((body, frame) => {
-    prompt = body
-    frame({
-      choices: [{ delta: { content: JSON.stringify(response) }, finish_reason: 'stop' }],
-    })
-  })
-  const result = (await ask(session, input)).at(-1)
-  assert.equal(result.type, 'done')
-  assert.deepEqual(result.sample, response.sample)
-  assert.deepEqual(result.purposes, response.purposes)
-  assert.equal(result.patch, undefined)
-  assert.equal(result.call.promptVersion, 'preflight-v1')
-  assert.equal(prompt.tools, undefined)
-  const context = JSON.parse(prompt.messages.at(-1).content)
-  assert.equal(context.rule, rule)
-  assert.ok(
-    context.edges.some((e) => e.source === 'memberBeforeAward' && e.target === 'points'),
-  )
-  assert.match(JSON.stringify(context), /orders\.hasPaid/)
-  assert.doesNotMatch(JSON.stringify(context), /98765/)
-  assert.equal((await api('ai/calls')).length, 1)
-  assert.deepEqual(await api('workflows/' + saved.id), saved)
+test('拒绝无模型、本地模型和旧原文客户端，旧客户端不留消息，也不调用模型或发放权益', async (t) => {
+  const { session, input, ask, http, api, db, path, gateway } = await setup(t)
+  assert.equal(session.online, false)
+  for (const rehearsal of [
+    undefined,
+    { mode: 'new', count: 1, focus: '', angles: ['参与资格'] },
+  ]) {
+    assert.equal(
+      (await http(path, { ...input, instruction: '活动上线后，会员注册送券', rehearsal }))
+        .status,
+      400,
+    )
+  }
+  assert.deepEqual(await db.query('SELECT id FROM ai_messages'), [])
+  for (const local of [false, true]) {
+    if (local) await gateway(() => assert.fail('本地模型不应收到预演请求'))
+    const events = await ask(session, { ...input, rehearsal: rehearsalRequest() })
+    assert.equal(events.at(-1).type, 'error')
+    assert.match(events.at(-1).text, /在线 AI 未启用/)
+  }
+  assert.deepEqual(await api('ai/calls'), [])
   assert.deepEqual(await db.query('SELECT id FROM simulation_runs'), [])
-  assert.deepEqual(await db.query('SELECT id FROM executions'), [])
   assert.deepEqual(await db.query('SELECT * FROM demo_actions'), [])
-  const report = await api('simulations', {
-    ...result.sample,
-    workflowId: saved.id,
-    definitionSnapshot: input.document.definition,
-    command: { mode: 'all' },
-  })
-  assert.equal(report.assertions[0].actual.points, 98765)
-  assert.equal(report.assertions[0].differences[0].field, 'points')
-  assert.deepEqual(report.assertions[1].differences, [])
-
-  const reward = await draft()
-  const rewardSession = await api('ai/sessions', { workflowId: reward.id })
-  const mismatch = await ask(rewardSession, {
-    ...input,
-    document: reward.document,
-    instruction: c.rewardBrief,
-  })
-  assert.equal(mismatch.at(-1).type, 'error')
-  assert.equal(mismatch.at(-1).sample, undefined)
 })
 
-test('规则不清时仅返回问题，原文包含知识库关键词仍只走预检，未启用模型不得伪造候选', async (t) => {
-  const { session, input, ask, api, gateway } = await setup(t)
-  const disabled = (await ask(session, input)).at(-1)
-  assert.equal(disabled.type, 'error')
-  assert.match(disabled.text, /模型/)
-  assert.deepEqual(await api('ai/calls'), [])
-  const question = '生日奖励的面额是多少？'
-  await gateway((_body, frame) => {
-    frame({
-      choices: [
-        {
-          delta: { content: JSON.stringify({ questions: [question] }) },
-          finish_reason: 'stop',
-        },
-      ],
+test('跨账号、审批人、过期、无效图和已删除活动不生成、不留消息', async (t) => {
+  const prompts = controlledOnline(t, () => assert.fail('不应调用在线模型'))
+  const { http, input, db, path, saved } = await setup(t, gateway)
+  assert.equal((await http(path, input, 'other')).status, 404)
+  assert.equal((await http(path, input, 'reviewb')).status, 403)
+  assert.equal((await http(path, { ...input, revision: 3 })).status, 409)
+  assert.equal((await http(path, { ...input, review: {} })).status, 400)
+  assert.equal((await http(path, { ...input, document: c.emptyDocument() })).status, 400)
+  await db.query('UPDATE workflows SET deleted_at=now() WHERE id=$1', [saved.id])
+  assert.equal((await http(path, input)).status, 404)
+  assert.equal(prompts.length, 0)
+  assert.deepEqual(await db.query('SELECT id FROM ai_messages'), [])
+})
+
+test('自定义等待与积分配置送入在线模型，注册后同刻支付作为辅助事件，结果没有预期或提案', async (t) => {
+  const doc = c.template('welcome')
+  doc.definition.nodes.find((n) => n.type === 'delay').config.duration = 24
+  doc.definition.nodes.find((n) => n.type === 'points').config.points = 98765
+  doc.definition.nodes.find((n) => n.type === 'copy').config.prompt = '私有提示内容'
+  doc.definition.nodes.find((n) => n.type === 'sms').config.message = '私有短信内容'
+  const prompts = controlledOnline(t, (context) => {
+    const s = candidate(context)
+    s.check = 'timing'
+    s.targetNodeId = context.nodes.find((n) => n.type === 'delay').id
+    s.angles = ['支付时点']
+    s.purpose = '检查等待是否提前'
+    delete s.question
+    s.sample.name = '注册后 24 小时同刻支付'
+    s.sample.events[0].occurredAt = '2026-12-17T08:00:00+08:00'
+    s.sample.events.unshift({
+      type: 'user.registered',
+      userId: 'A',
+      eventId: 'register',
+      occurredAt: s.sample.initialState.startAt,
     })
+    return { scenes: [s] }
   })
-  const events = await ask(session, { ...input, instruction: '按文档给注册用户发生日奖励。' })
-  assert.ok(
-    events
-      .filter((e) => e.type === 'text')
-      .map((e) => e.text)
-      .join('')
-      .includes(question),
-  )
-  assert.equal(events.at(-1).type, 'done')
-  assert.equal(events.at(-1).sample, undefined)
-  assert.equal(events.at(-1).call.promptVersion, 'preflight-v1')
-})
-
-test('拒绝不完整或矛盾的触发事件和预期，保留调用证据，不启动仿真', async (t) => {
-  const { session, input, ask, api, db, gateway } = await setup(t)
-  let candidate
-  await gateway((_body, frame) => {
-    frame({
-      choices: [{ delta: { content: JSON.stringify(candidate) }, finish_reason: 'stop' }],
-    })
-  })
-  const errors = [
-    (r) => {
-      r.sample.events[1].userId = 'UNKNOWN'
-    },
-    (r) => {
-      r.sample.expected[0].userId = 'B'
-    },
-    (r) => {
-      r.sample.expected[1].eventId = 'E1'
-    },
-    (r) => {
-      r.sample.expected[1].eventId = 'E3'
-    },
-    (r) => {
-      r.sample.expected[0].orderId = 'O1'
-    },
-    (r) => {
-      r.sample.expected.pop()
-    },
-    (r) => {
-      r.sample.expected[0].path = ['register', 'end']
-    },
-    (r) => {
-      r.sample.events = Array.from({ length: 101 }, (_, i) => ({
-        ...r.sample.events[0],
-        eventId: 'E' + i,
-      }))
-    },
-    (r) => {
-      delete r.purposes.E1
-    },
-    (r) => {
-      r.questions = ['尚有疑问']
-    },
-    (r) => {
-      r.patch = {}
-    },
-  ]
-  for (const mutate of errors) {
-    candidate = structuredClone(response)
-    mutate(candidate)
-    const last = (await ask(session, input)).at(-1)
-    assert.equal(last.type, 'error', String(mutate))
-    assert.match(last.text, /候选|用例/)
-    assert.equal(last.call.status, 'completed')
-    assert.equal(last.sample, undefined)
-  }
-  assert.equal((await api('ai/calls')).length, errors.length)
-  assert.deepEqual(await db.query('SELECT id FROM simulation_runs'), [])
-})
-
-test('越权、过期或无效画布不会外发模型，也不能混用预审', async (t) => {
-  const { input, api, gateway, request, http } = await setup(t)
-  let sent = false
-  await gateway(() => {
-    sent = true
-  })
-  assert.equal((await http(request, input, 'other')).status, 404)
-  assert.equal((await http(request, input, 'reviewb')).status, 403)
-  assert.equal((await http(request, { ...input, revision: 2 })).status, 409)
-  assert.equal((await http(request, { ...input, review: {} })).status, 400)
-  const invalid = await http(request, { ...input, document: c.emptyDocument() })
-  assert.match(await invalid.text(), /触发|结构|画布/)
-  assert.equal(sent, false)
-  assert.deepEqual(await api('ai/calls'), [])
-})
-
-test('等待模型期间另一页已保存新修订，丢弃旧候选并保留本次模型调用', async (t) => {
-  const { session, saved, api, input, ask, gateway } = await setup(t)
-  await gateway(async (_body, frame) => {
-    await api(
-      'workflows/' + saved.id + '/draft',
-      {
-        title: saved.title,
-        brief: '新的赠券活动',
-        document: saved.document,
-        baseRevision: saved.revision,
-      },
-      'operator',
-      'PUT',
-    )
-    frame({
-      choices: [{ delta: { content: JSON.stringify(response) }, finish_reason: 'stop' }],
-    })
-  })
+  const { saved, input, ask, session, api, db } = await setup(t, gateway, doc)
   const result = (await ask(session, input)).at(-1)
-  assert.equal(result.type, 'error')
-  assert.match(result.text, /修订/)
-  assert.equal(result.sample, undefined)
-  assert.equal(result.call.status, 'completed')
-  assert.equal((await api('workflows/' + saved.id)).revision, 2)
+  assert.equal(result.type, 'done', result.text)
+  assert.equal(result.scenes[0].sample.events.length, 2)
+  assert.equal(result.scenes[0].sample.expected, undefined)
+  assert.equal(result.patch, undefined)
+  const body = prompts[0].messages.at(-1).content
+  assert.match(body, /98765/)
+  assert.match(body, /86401/)
+  assert.doesNotMatch(body, /私有|未授权/)
+  assert.deepEqual(await api('workflows/' + saved.id), saved)
+  assert.deepEqual(await db.query('SELECT id FROM executions'), [])
 })
 
-test('生成中止时取消模型调用，不保存半截回复或启动仿真', { timeout: 10000 }, async (t) => {
-  const { http, request, api, input, gateway, db } = await setup(t)
-  const started = Promise.withResolvers()
-  await gateway(async (_body, frame, res) => {
-    frame({ choices: [{ delta: { content: '{"sample":' } }] })
-    started.resolve()
-    await new Promise((resolve) => res.once('close', resolve))
+test('已保存场景追加检查版本与容量，禁止跨活动、旧版本和越界补充，拒绝付费调用', async (t) => {
+  const prompts = controlledOnline(t, () => assert.fail('不应请求'))
+  const { saved, input, path, http, session, ask, api, draft } = await setup(
+    t,
+    gateway,
+    c.template('reward'),
+  )
+  const scene = { ...candidate(saved.document.definition), origin: '手动', name: '测试' }
+  const save = (workflowId, count, baseId) =>
+    api('rehearsals/sets', {
+      workflowId,
+      baseId,
+      name: '用户场景',
+      requestId: crypto.randomUUID(),
+      brief: '',
+      scenes: Array.from({ length: count }, (_, i) => ({ ...scene, id: 's' + i })),
+    })
+  const old = await save(saved.id, 2)
+  const current = await save(saved.id, 50, old.id)
+  const other = await save((await draft()).id, 1)
+  const append = (setVersionId) => ({
+    ...input,
+    rehearsal: rehearsalRequest(1, { mode: 'append', setVersionId }),
   })
-  const stream = await http(request, input)
-  await started.promise
-  await stream.body.cancel()
-  for (let n = 0; n < 50; n++) {
-    const [message] = await db.query(
-      "SELECT status,answer,proposal FROM ai_messages WHERE source='preflight'",
-    )
-    if (message?.status === 'cancelled') {
-      assert.equal(message.answer, null)
-      assert.equal(message.proposal, null)
-      assert.equal((await api('ai/calls'))[0].status, 'cancelled')
-      assert.deepEqual(await db.query('SELECT id FROM simulation_runs'), [])
-      return
-    }
-    await new Promise((resolve) => setTimeout(resolve, 40))
-  }
-  assert.fail('取消请求后预检仍未结束')
+  for (const id of [old.id, other.id, crypto.randomUUID()])
+    assert.equal((await http(path, append(id))).status, 409)
+  const full = (await ask(session, append(current.id))).at(-1)
+  assert.equal(full.type, 'error')
+  assert.match(full.text, /50/)
+  const missing = (
+    await ask(session, {
+      ...input,
+      rehearsal: rehearsalRequest(1, {
+        mode: 'replace',
+        setVersionId: current.id,
+        targetId: 'removed',
+      }),
+    })
+  ).at(-1)
+  assert.match(missing.text, /不存在/)
+  assert.equal(prompts.length, 0)
 })
 
-test('云端预检能接收多笔用例拆成小帧的流，禁用提案工具并保留输出上限', async (t) => {
+test('在线预演能接收多笔用例拆成小帧的流，禁用提案工具并保留输出上限', async (t) => {
   const key = process.env.DEEPSEEK_API_KEY
   process.env.DEEPSEEK_API_KEY = 'fixture-only'
   t.after(() => {
@@ -283,7 +146,9 @@ test('云端预检能接收多笔用例拆成小帧的流，禁用提案工具�
     else process.env.DEEPSEEK_API_KEY = key
   })
   let body
-  const content = JSON.stringify({ rows: Array(3).fill(response) })
+  const content = JSON.stringify({
+    rows: Array(5).fill(candidate({ nodes: [{ id: 'N2', type: 'condition' }] })),
+  })
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     body = JSON.parse(init.body)
     const frames = [...content].map(
@@ -305,7 +170,7 @@ test('云端预检能接收多笔用例拆成小帧的流，禁用提案工具�
     { provider: 'deepseek', model: 'deepseek-flash' },
     {
       messages: [],
-      promptVersion: 'preflight-v1',
+      promptVersion: 'preflight-v3',
       attempt: 1,
       json: true,
       log: async () => {},
@@ -315,3 +180,54 @@ test('云端预检能接收多笔用例拆成小帧的流，禁用提案工具�
   assert.equal(body.tools, undefined)
   assert.ok(body.max_tokens >= 4096 && body.max_tokens <= 8192)
 })
+
+for (const template of ['levels', 'bundle'])
+  test(
+    template + ' 依据实际等级、组合权益和用户关系规划，剔除仅换人名和时间的重复场景',
+    async (t) => {
+      const prompts = controlledOnline(t, (context) => {
+        const scene = (level) => {
+          const s = candidate(context)
+          s.angles = [template === 'levels' ? '等级边界' : '动作顺序']
+          s.sample.initialState.users[0].level = level
+          s.sample.initialState.users[0].name = '用户' + level
+          s.sample.events = [
+            {
+              type: 'manual',
+              userId: 'A',
+              eventId: 'm',
+              occurredAt: s.sample.initialState.startAt,
+            },
+          ]
+          if (template === 'bundle') {
+            s.sample.events.push({
+              ...s.sample.events[0],
+              eventId: 'm2',
+              occurredAt: '2026-12-' + (level === 2 ? 16 : 17) + 'T09:00:00+08:00',
+            })
+          }
+          return s
+        }
+        return { scenes: [2, 3, 4, 5, 5].slice(0, context.count).map(scene) }
+      })
+      const { input, ask, session } = await setup(t, gateway, c.template(template))
+      const done = (await ask(session, { ...input, rehearsal: rehearsalRequest(5) })).at(-1)
+      assert.equal(done.type, 'done', done.text)
+      assert.equal(done.scenes.length, template === 'levels' ? 4 : 2)
+      const plan = JSON.parse(prompts[0].messages.at(-1).content)
+      if (template === 'levels') {
+        assert.deepEqual(
+          plan.boundaries.map((b) => b.values),
+          [
+            [5, 4, 6],
+            [3, 2, 4],
+          ],
+        )
+        assert.ok(!plan.angles.includes('动作顺序'))
+        assert.ok(plan.angles.includes('参与资格'))
+      } else {
+        assert.ok(plan.angles.includes('动作顺序'))
+        assert.ok(plan.angles.includes('库存不足'))
+      }
+    },
+  )

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 export async function workspaceDemo(page, origin, password, show = async () => {}) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   const label = (text) => page.getByText(text, { exact: true })
-  const problems = label('2 个偏差')
-  const passed = label('6 / 6 个场景符合预期')
+  const metrics = page.locator('.rhMetrics')
+  const problems = metrics.filter({ hasText: /失败\s*2/ })
+  const passed = metrics.filter({ hasText: /通过\s*2/ })
   await page.goto(origin)
   await page.locator('#email').fill('operator-a@flowpilot.test')
   await page.locator('#password').fill(password)
@@ -17,7 +18,7 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await template.click()
   await show(
     page.locator('#brief'),
-    '核对原文',
+    '活动目标',
     '会员实付满 100 元领 20 元券，整个活动每人限领一次。',
   )
   await button('保存并编排').click()
@@ -30,26 +31,52 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await limit.selectOption('day')
   await show(limit, '设置偏差', '再把限领改成每天一次。会员明天再来，还能领券吗？')
   await button('活动预演').click()
-  await button('推荐 6').waitFor()
-  assert.equal(await button('本地生成').getAttribute('aria-pressed'), 'true')
-  await show(
-    button('推荐 6'),
-    '按规则生成',
-    '按活动原文推荐数量和检查角度。这次在本地生成 6 个场景。',
+  await page.getByText(/在线生成不可用/).waitFor()
+  assert.ok(await button('生成场景').isDisabled())
+  await show(button('手动添加'), '手动添加', '离线也能预演。准备两种容易出错的消费场景。')
+  const form = page.getByRole('dialog', { name: '手动添加场景' })
+  async function purchase(name, purpose, repeat) {
+    await button('手动添加').click()
+    await form.getByLabel('场景名称').fill(name)
+    await form.getByLabel('检查目的').fill(purpose)
+    const firstDay = '2026-12-16T10:00:00'
+    await form.getByLabel('预演起点').fill(firstDay)
+    const first = form.getByRole('group', { name: '事件 1', exact: true })
+    await first.getByLabel('发生时间').fill(firstDay)
+    await first.getByLabel('实付（元）').fill(repeat ? '120' : '100')
+    if (repeat) {
+      await button('添加事件').click()
+      const next = form.getByRole('group', { name: '事件 2', exact: true })
+      await next.getByLabel('发生时间').fill('2026-12-17T10:00:00')
+      await next.getByLabel('实付（元）').fill('120')
+      await next.getByLabel('设定预期').check()
+    }
+    await first.getByLabel('设定预期').check()
+    await first.getByLabel('券面额（元）').fill('20')
+    await show(form.getByLabel('券面额（元）').last(), name, purpose)
+    await button('保存场景').click()
+    await form.waitFor({ state: 'hidden' })
+    await button(name).waitFor()
+  }
+  await purchase('恰好满额', '会员恰好支付 100 元，应领一张 20 元券。', false)
+  await purchase(
+    '次日复购',
+    '同一会员连续两天各付 120 元。第二笔券面额留空，表示不再发券。',
+    true,
   )
-  await button('生成测试场景').click()
-  const selected = label('选中 6 个场景，共 8 笔事件')
+  const selected = label('选中 2 个场景，共 3 笔事件')
   await selected.waitFor()
   await button('展开预演').click()
   await show(
     selected,
     '核对预期',
-    '6 个场景共 8 笔事件。先核对谁该领券、谁不该领，再开始预演。',
+    '2 个场景共 3 笔事件。先核对谁该领券、谁不该领，再开始预演。',
   )
-  await button('开始预演').click()
+  await button('开始预演（2）').click()
   await problems.waitFor()
   await button('全部重新预演').waitFor()
-  await label('4 / 6 个场景符合预期').waitFor()
+  await page.locator('.rhResult').filter({ hasText: '漏发' }).waitFor()
+  await page.locator('.rhResult').filter({ hasText: '多发' }).waitFor()
   await show(problems, '发现偏差', '刚满 100 元的会员漏领一张，次日再次达标的会员多领一张。')
 
   await button('定位金额判断').click()
@@ -69,7 +96,7 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await passed.waitFor()
   await label('2 个已修复').waitFor()
   await button('展开预演').click()
-  await show(passed, '整组通过', '两处偏差都已修复，原来的 6 个场景全部符合预期。')
+  await show(passed, '整组通过', '两处偏差都已修复，两个场景都符合预期。')
 
   const writes = []
   page.on('request', (req) => {
@@ -91,13 +118,13 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await problems.waitFor()
   await show(problems, '只读回放', '首轮保留两处偏差。回放只查看当时的结果，不会重新发券。')
   await button('历史场景').click()
-  await button('使用这组场景').waitFor()
-  await show(
-    button('使用这组场景'),
-    '复用场景',
-    '下次修改流程，打开「历史场景」就能复用这组测试。',
-  )
-  await button('使用这组场景').click()
+  const reuse = page
+    .locator('.rhLine')
+    .filter({ hasText: '第 2 版 · 2 个场景' })
+    .getByRole('button', { name: '使用这组场景' })
+  await reuse.waitFor()
+  await show(reuse, '复用场景', '下次修改流程，打开「历史场景」就能复用这组测试。')
+  await reuse.click()
   await selected.waitFor()
   await button('展开预演').click()
   await show(selected, '核对历史场景', '场景和预期已恢复。可以原样复测，也可以补充新的易错点。')

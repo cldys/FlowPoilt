@@ -97,7 +97,7 @@ async function record({ base, cfg, request }) {
     '+faststart',
     file,
   ])
-  console.log('会员满额礼 · 2 个偏差 → 6 / 6 个场景符合预期 · 只读回放', file)
+  console.log('会员满额礼 · 手动添加 2 个场景 · 从 2 个失败到全部通过 · 只读回放', file)
 }
 
 process.env.FLOWPILOT_AI_PROVIDER = 'off'

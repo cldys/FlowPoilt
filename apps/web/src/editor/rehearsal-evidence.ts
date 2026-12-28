@@ -1,5 +1,7 @@
 import {
   registry,
+  checkText,
+  workflowAngles,
   recommendScenes,
   type RehearsalRun,
   type RehearsalResult,
@@ -26,14 +28,35 @@ function observed(angle: string, scene: RehearsalScene, result: RehearsalResult)
   const paid = events.filter((e) => e.type === 'order.paid')
   const has = (type: string) => steps.some((s) => s.type === type)
   switch (angle) {
+    case '条件分支':
+      return steps.some((s) => s.type === 'condition' && !s.error && !!s.port)
+    case '未登录天数':
+      return field('inactiveDays')
+    case '回访状态':
+      return (
+        field('inactiveDays') &&
+        steps.some((s, i) => s.wake && steps.slice(i + 1).some((next) => next.type === 'user'))
+      )
+    case '支付时点':
+      return has('orders') || field('totalFen')
+    case '正常路径':
+      return has('end') && actions.some((a) => a.kind !== 'coupon' || a.outcome === '已发放')
     case '参与资格':
       return field('isMember')
     case '等级边界':
       return field('level') && initialState.users.some((u) => u.level !== undefined)
     case '金额边界':
-      return !!paid.length && field('paidAmountFen')
+      return (!!paid.length && field('paidAmountFen')) || field('totalFen')
     case '重复领取':
-      return new Set(paid.map((e) => e.userId)).size < paid.length && has('coupon')
+      return actions.some(
+        (a, i) =>
+          a.kind === 'coupon' &&
+          actions
+            .slice(0, i)
+            .some(
+              (b) => b.kind === 'coupon' && b.userId === a.userId && a.template === b.template,
+            ),
+      )
     case '库存不足':
       return actions.some((a) => a.kind === 'coupon' && a.outcome === '库存不足')
     case '分支互斥':
@@ -110,7 +133,9 @@ export function coverage(run: RehearsalRun): Row[] {
   const { definitionSnapshot: definition, set } = run
   const rows = rowsByScene(run)
   const angles = new Set([
-    ...recommendScenes(set.brief, definition).angles,
+    ...(run.summary
+      ? workflowAngles(definition)
+      : recommendScenes(set.brief, definition).angles),
     ...set.scenes.flatMap((s) => s.angles),
   ])
   const list: Row[] = []
@@ -122,7 +147,46 @@ export function coverage(run: RehearsalRun): Row[] {
     for (const { scene, result } of rows) {
       if (!scene.angles.includes(angle)) continue
       if (!result || result.status === 'pending') missing.push(scene.name + '未运行完成')
-      else if (!result.assertions?.length || result.status === 'failed') {
+      else if (run.summary && !result.assertions?.length && result.status !== 'failed') {
+        const checks = (result.checks ?? []).filter((c) => {
+          const type = definition.nodes.find((n) => n.id === c.nodeId)?.type
+          if (angle === '库存不足')
+            return (
+              c.field === 'couponsFen' ||
+              (c.kind === 'objective' && type === 'coupon' && /库存/.test(c.message))
+            )
+          if (angle === '重复领取') return c.field === 'couponsFen'
+          if (angle === '回访状态') return c.field === 'reason'
+          if (angle === '时间边界') return type === 'delay' || type === 'until' || !!c.field
+          return c.kind !== 'objective' || angle === '正常路径'
+        })
+        const confirmed = checks.filter((c) => c.status === 'passed' && c.kind !== 'objective')
+        const label =
+          scene.name +
+          '（' +
+          (confirmed.length
+            ? confirmed
+                .map((c) =>
+                  c.field && c.wanted !== undefined ? checkText(c.field, c.wanted) : c.message,
+                )
+                .join('、')
+            : '仅执行检查') +
+          '）'
+        if (
+          !checks.length ||
+          !observed(angle, scene, result) ||
+          checks.some((c) => c.status === 'unverified')
+        )
+          missing.push(scene.name + ' · 缺少目标轨迹或核对依据')
+        else if (checks.some((c) => c.status === 'failed')) {
+          mismatch = true
+          proofs.push(scene.name + '（发现偏差）')
+        } else if (checks.some((c) => c.status === 'risk')) {
+          uncertain = true
+          missing.push(scene.name + ' · 已到达，待确认')
+        } else if (checks.every((c) => c.status === 'passed')) proofs.push(label)
+        else missing.push(scene.name + ' · 尚未核对')
+      } else if (!result.assertions?.length || result.status === 'failed') {
         uncertain = true
         missing.push(scene.name + (result.status === 'failed' ? '执行失败' : '未设预期'))
       } else if (!observed(angle, scene, result))
@@ -142,10 +206,11 @@ export function coverage(run: RehearsalRun): Row[] {
     list.push({
       label: angle,
       status,
-      details: proofs.join('、') || (!missing.length ? '本轮没有对应的检查场景' : ''),
+      details:
+        proofs.join('、') || (missing.length ? missing.join('、') : '本轮没有对应的检查场景'),
       angle,
     })
-    if (missing.length)
+    if (missing.length && proofs.length)
       list.push({
         label: angle + ' · 缺口',
         status: uncertain ? '无法判断' : '未验证',
@@ -189,9 +254,17 @@ export function coverage(run: RehearsalRun): Row[] {
 export function groupRisks(run: RehearsalRun) {
   const groups = new Map<string, RehearsalResult[]>()
   for (const row of run.results) {
-    if (row.status !== 'different' && row.status !== 'failed') continue
+    if (
+      row.verdict
+        ? !['risk', 'failed'].includes(row.verdict)
+        : row.status !== 'different' && row.status !== 'failed'
+    )
+      continue
     const cause = row.assertions?.flatMap((a) => a.differences)[0]
-    const key = cause ? cause.nodeId + ' · ' + cause.message : row.error || row.sceneId
+    const check = row.checks?.find((c) => c.status === 'failed' || c.status === 'risk')
+    const key = cause
+      ? cause.nodeId + ' · ' + cause.message
+      : row.error || (check ? check.nodeId + ' · ' + check.message : row.sceneId)
     const group = groups.get(key) ?? []
     group.push(row)
     groups.set(key, group)
@@ -207,6 +280,19 @@ export function benefits(run: RehearsalRun) {
     amounts.set(key, (amounts.get(key) ?? 0) + Math.abs(count))
   }
   for (const { scene, result } of rowsByScene(run)) {
+    for (const c of result?.checks ?? []) {
+      if (c.status !== 'failed' || c.wanted === undefined || c.actual === undefined) continue
+      if (Array.isArray(c.actual) && Array.isArray(c.wanted)) {
+        const remaining = [...c.wanted]
+        for (const amount of c.actual) {
+          const match = remaining.indexOf(amount)
+          if (match < 0) sum(amount / 100 + ' 元券', 1)
+          else remaining.splice(match, 1)
+        }
+        for (const amount of remaining) sum(amount / 100 + ' 元券', -1)
+      } else if (typeof c.actual === 'number' && typeof c.wanted === 'number')
+        sum(c.field === 'sms' ? '短信' : '积分', c.actual - c.wanted)
+    }
     if (result?.status !== 'different') continue
     for (const { actual, eventId } of result.assertions ?? []) {
       const want = scene.sample.expected?.find((e) => e.eventId === eventId)

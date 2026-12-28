@@ -1,0 +1,73 @@
+.rhDecision,
+.rhOutcomes,
+.rhResult {
+  overflow-wrap: anywhere;
+}
+.rhDecision {
+  padding: 4px 2px;
+  line-height: 1.65;
+  font-size: 14px;
+}
+.rhDecision h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.rhDecision dl {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  background: #f5f6fc;
+  border-radius: 8px;
+  gap: 10px;
+  padding: 16px;
+}
+.rhDecision dt,
+.rhDecision p,
+.rhHistoryNote {
+  color: #555f7d;
+}
+.rhDecision dd {
+  margin: 0;
+}
+.rhDecision label {
+  display: grid;
+  gap: 6px;
+}
+.rhDecision input {
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #a9afd1;
+}
+.rhDecision .rhLine {
+  border: 0;
+  margin-top: 16px;
+  padding: 0;
+}
+.rhResult .rhAnswer {
+  margin: 4px 0;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #f1f6fb;
+}
+.rhAnswer.risk {
+  color: #784509;
+  background: #fff6e4;
+}
+.rhAnswer.failed {
+  color: #963921;
+  background: #fff2ee;
+}
+.rhOutcomes details {
+  font-size: 12px;
+  color: #53617d;
+}
+.rhResult strong:not(.rhRed) {
+  color: #414f81;
+}
+.rhMetrics button[aria-pressed='true'] {
+  color: #4332c2;
+  background: #edeaff;
+  border-color: #867bdf;
+}
+.rhResult .rhLine > span {
+  min-width: 0;
+}

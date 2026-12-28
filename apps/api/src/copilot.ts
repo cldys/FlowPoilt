@@ -8,6 +8,8 @@ import {
   UseGuards,
   Res,
   BadRequestException,
+  HttpException,
+  ServiceUnavailableException,
   NotFoundException,
   ConflictException,
 } from '@nestjs/common'
@@ -23,7 +25,7 @@ import {
   type Proposal,
   type Citation,
   aiSession,
-  type SimulationExample,
+  type GenerationStats,
   type RehearsalScene,
   type AiEvent,
   type AiCall,
@@ -42,7 +44,7 @@ import { auditFlow } from './flow-audit'
 import { decide, propose } from './proposals'
 import { Services } from './services'
 import { graphPrompt } from './copilot-graph'
-import { generatePreflight } from './preflight'
+import { claimGeneration, generatePreflight } from './preflight'
 
 const modelErrors: Record<AiErrorCode, string> = {
   stream_limit: '回复数据流过长，请缩小提问范围后重试。',
@@ -133,6 +135,7 @@ export class CopilotController {
     return {
       ...session,
       available: !!gateway,
+      online: gateway?.provider === 'deepseek',
       cloudSearch: !!this.services.retrieval,
       modelLabel: gateway?.provider === 'deepseek' ? 'DeepSeek · ' + gateway.model : '本地模型',
     }
@@ -145,6 +148,20 @@ export class CopilotController {
   ) {
     return decide(await this.services.connect(), user.profile.id, id, body)
   }
+  @Get('workflows/:id/generation-calls')
+  async generationCalls(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
+    const db = await this.services.connect()
+    return db.query(
+      `SELECT c.id,c.message_id AS "messageId",c.attempt,c.model,c.prompt_version AS "promptVersion",
+        c.status,c.input_tokens AS "inputTokens",c.output_tokens AS "outputTokens",c.elapsed_ms AS "elapsedMs",c.created_at AS "createdAt"
+      FROM ai_calls c JOIN ai_messages m ON m.id=c.message_id
+      JOIN ai_sessions s ON s.id=m.session_id JOIN active_workflows w ON w.id=s.workflow_id
+      WHERE c.owner_id=$1 AND s.owner_id=$1 AND w.owner_id=$1 AND w.id=$2 AND m.source='preflight'
+      ORDER BY m.created_at DESC,m.id DESC,c.attempt LIMIT 100`,
+      [user.profile.id, id],
+    )
+  }
+
   @Get('calls')
   async calls(@Actor() user: Session) {
     return (await this.services.connect()).query(
@@ -160,7 +177,12 @@ export class CopilotController {
     @Res() res: Response,
   ) {
     const parsed = aiInput.safeParse(body)
-    if (!parsed.success) throw new BadRequestException('请检查指令与画布')
+    if (!parsed.success)
+      throw new BadRequestException(
+        body && typeof body === 'object' && 'source' in body && body.source === 'preflight'
+          ? '请刷新页面并按当前流程生成场景，数量应为 1 到 20。'
+          : '请检查指令与画布',
+      )
     const input = parsed.data
     const { source } = input
     const owner = user.profile.id
@@ -171,15 +193,54 @@ export class CopilotController {
     )
     if (!session) throw new NotFoundException()
     if (input.revision !== session.revision) throw new ConflictException('请重新核对修订')
-    if (source === 'audit' && validateGraph(input.document.definition).length)
-      throw new BadRequestException('请先修复画布结构。')
-    const [message] = await db.query(
-      `INSERT INTO ai_messages(session_id,revision,instruction,source)
-       SELECT $1,$2,$3,$4 FROM active_workflows WHERE id=$5 AND revision=$2 FOR SHARE RETURNING id`,
-      [id, input.revision, input.instruction, source, session.id],
+    if (
+      (source === 'audit' || source === 'preflight') &&
+      validateGraph(input.document.definition).length
     )
-    if (!message) throw new ConflictException('请重新核对修订')
-    const messageId = message.id
+      throw new BadRequestException('请先修复画布结构。')
+    const generationOptions = input.rehearsal
+      ? {
+          owner,
+          sessionId: user.sessionId,
+          workflowId: session.id,
+          input,
+          request: input.rehearsal,
+          db: db.manager,
+        }
+      : undefined
+    const startMessage = async () => {
+      return db.transaction(async (tx) => {
+        const [message] = await tx.query(
+          `INSERT INTO ai_messages(session_id,revision,instruction,source)
+           SELECT $1,$2,$3,$4 FROM active_workflows WHERE id=$5 AND revision=$2 FOR SHARE RETURNING id`,
+          [id, input.revision, input.instruction, source, session.id],
+        )
+        if (!message) throw new ConflictException('请重新核对修订')
+        if (generationOptions) {
+          if (this.services.gateway?.provider !== 'deepseek')
+            throw new ServiceUnavailableException('在线 AI 未启用。可使用历史场景或手动添加。')
+          const prior = await claimGeneration({ ...generationOptions, db: tx }, message.id)
+          if (prior) {
+            await tx.query('DELETE FROM ai_messages WHERE id=$1', [message.id])
+            return prior
+          }
+        }
+        return { messageId: message.id as string, result: undefined }
+      })
+    }
+    const started = await startMessage().catch((error) => {
+      if (!generationOptions || !(error instanceof ServiceUnavailableException)) throw error
+      res
+        .status(200)
+        .set({ 'Content-Type': 'text/event-stream; charset=utf-8' })
+        .end(
+          'data: ' +
+            JSON.stringify({ type: 'error', text: error.message, status: error.getStatus() }) +
+            '\n\n',
+        )
+    })
+    if (!started) return
+    const { messageId } = started
     const cancel = new AbortController()
     const signal = cancel.signal
     res.once('close', () => {
@@ -193,10 +254,14 @@ export class CopilotController {
       signal.throwIfAborted()
       res.write('data: ' + JSON.stringify(event) + '\n\n')
     }
+    if (started.result) {
+      emit({ type: 'done', messageId, ...started.result })
+      res.end()
+      return
+    }
     let findings: FlowFinding[] | undefined
-    let sample: SimulationExample | undefined
+    let generation: GenerationStats | undefined
     let scenes: RehearsalScene[] | undefined
-    let purposes: Record<string, string> | undefined
     let citations: Citation[] | undefined
     let patch: Proposal | undefined
     let answer = ''
@@ -240,11 +305,7 @@ export class CopilotController {
       const directGrant = /(?:^|帮我|给我|请|现在|替我|代我)(?:立即|马上|直接)发券/.test(
         input.instruction.replace(/\s/g, ''),
       )
-      // A rule can refer to the period before or after a campaign goes live.
-      const instruction =
-        source === 'preflight'
-          ? input.instruction.replace(/(?:审批通过|发布|上线)(?:之?[前后]|时)/g, '')
-          : input.instruction
+      const instruction = input.instruction
       if (/审批|发布|上线|部署|git\b/i.test(instruction) || directGrant) {
         await tool('已拒绝越权操作', 'denied')
         text('助手只提供编排建议。发布需经人工审批，不能代替你审批、发布或实际发券。')
@@ -254,19 +315,17 @@ export class CopilotController {
         findings = await auditFlow(gateway, input.document.definition, signal, log)
         await requireCurrentRevision()
         answer = 'AI 流程审核完成，共 ' + findings.length + ' 项风险或建议。'
-      } else if (source === 'preflight') {
-        const result = await generatePreflight(input, this.services.gateway, signal, log, tool)
-        await requireCurrentRevision()
-        if ('questions' in result) {
-          text('请补充活动规则后重试。\n' + result.questions.join('\n'))
-        } else if ('scenes' in result) {
-          scenes = result.scenes
-          text('已生成 ' + scenes.length + ' 个候选场景，请核对预期。')
-        } else {
-          sample = result.sample
-          purposes = result.purposes
-          text('已生成 ' + result.sample.expected.length + ' 笔候选用例。请核对预期后再运行。')
-        }
+      } else if (generationOptions) {
+        const result = await generatePreflight(
+          generationOptions,
+          this.services.gateway,
+          signal,
+          log,
+          emit,
+        )
+        scenes = result.scenes
+        generation = result.generation
+        answer = '已生成 ' + scenes.length + ' 个场景。' + generation.notice
       } else {
         const gateway = requireModel()
         const empty = input.document.definition.nodes.length === 0
@@ -364,8 +423,7 @@ export class CopilotController {
         patch,
         citations,
         findings,
-        sample,
-        purposes,
+        generation,
         scenes,
       })
     } catch (error) {
@@ -376,12 +434,17 @@ export class CopilotController {
       if (!signal.aborted) {
         const code = call?.diagnostics?.errorCode
         const reason =
-          error instanceof BadRequestException || error instanceof RetrievalError
+          error instanceof HttpException || error instanceof RetrievalError
             ? error.message
             : code
               ? modelErrors[code]
               : '暂时无法处理本次建议，请重新核对后再试。'
-        emit({ type: 'error', text: reason + '画布未修改。', call })
+        emit({
+          type: 'error',
+          text: reason + '画布未修改。',
+          call,
+          status: error instanceof HttpException ? error.getStatus() : undefined,
+        })
       }
     } finally {
       res.end()
