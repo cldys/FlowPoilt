@@ -4,21 +4,13 @@ import {
   matches,
   registry,
   type Comparison,
+  type FlowFinding,
   type Condition,
   type WorkflowDefinition,
   type WorkflowNode,
 } from '@flowpilot/contracts'
 
-export type FlowRisk = {
-  level: 'risk' | 'suggestion'
-  nodeId: string
-  title: string
-  impact: string
-  advice: string
-  relatedId?: string
-}
-
-type Finding = Omit<FlowRisk, 'nodeId'>
+type Finding = Omit<FlowFinding, 'nodeId'>
 type Report = (finding: Finding) => void
 type Step = { node: WorkflowNode; at: number; required?: Comparison[] }
 
@@ -390,9 +382,9 @@ function upstreamConflict(path: Step[], terms: Comparison[]) {
 }
 
 // A validated graph is a rooted tree. Keep ancestor state local to each branch.
-export function flowRisks(graph: WorkflowDefinition, now = Date.now()): FlowRisk[] {
+export function flowRisks(graph: WorkflowDefinition, now = Date.now()): FlowFinding[] {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
-  const findings: FlowRisk[] = []
+  const findings: FlowFinding[] = []
   function visit(node: WorkflowNode, path: Step[], at: number) {
     const report: Report = (finding) => findings.push({ nodeId: node.id, ...finding })
     const matched = references(node, path, at, report)

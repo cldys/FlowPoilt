@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as pause } from 'node:timers/promises'
 import { readFile } from 'node:fs/promises'
 import { runtimeQueue } from '../../apps/worker/dist/runtime.js'
-import { contracts, send, modelReplies, rewardFindings } from '../copilot/fixture.mjs'
+import { contracts, send, modelReplies } from '../copilot/fixture.mjs'
 import { releaseLab } from './fixture.mjs'
 
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click()
@@ -39,11 +39,10 @@ async function completed(api, id) {
   assert.fail('等待演示事件处理超时')
 }
 async function repaired(f) {
-  await modelReplies(
-    f.gateway,
-    { kind: 'create', definition: contracts.template('reward').definition },
-    JSON.stringify({ findings: rewardFindings }),
-  )
+  await modelReplies(f.gateway, {
+    kind: 'create',
+    definition: contracts.template('reward').definition,
+  })
   const saved = await f.draft(contracts.emptyDocument(), contracts.rewardBrief)
   const page = await f.browser(saved.id)
   await send(page, contracts.rewardBrief)
@@ -62,10 +61,10 @@ async function repaired(f) {
   await click(page, '仿真预检')
   await click(page, '确认并运行')
   await visible(page, '3 / 5 笔符合预期')
-  await click(page, 'AI 预审本轮')
-  await click(page, '开始预审')
-  await click(page, '确认应用')
-  await page.locator('.aiProposal [role="status"]').waitFor()
+  await page.getByRole('button', { name: /O03/ }).click()
+  await page.getByLabel('比较方式').last().selectOption('gte')
+  await page.getByRole('button', { name: /O05/ }).click()
+  await page.getByLabel('限领规则').selectOption('campaign')
   await click(page, '按当前画布重跑')
   await visible(page, '5 / 5 笔符合预期')
   await click(page, '保存')
@@ -96,10 +95,10 @@ test(
     page.on('pageerror', (e) => errors.push(e.message))
     const initial = await ledger(db)
     assert.deepEqual(initial.demo_actions, [])
-    assert.deepEqual(initial.ai_calls.map((call) => call.prompt_version).sort(), [
-      'copilot-v4',
-      'review-v1',
-    ])
+    assert.deepEqual(
+      initial.ai_calls.map((call) => call.prompt_version),
+      ['copilot-v4'],
+    )
     await click(page, '提交审批')
     await click(page, '确认提交')
     await click(page, '查看审批进度')

@@ -4,10 +4,6 @@ import assert from 'node:assert/strict'
 import { lab, contracts as c } from './fixture.mjs'
 import { evaluationGateway } from './evaluation-gateway.mjs'
 
-const brief =
-  '注册即发一张 20 元优惠券。72 小时后查询新订单，已支付则赠送 100 积分，否则发送一条优惠券提醒。'
-const changedRule =
-  '注册即发一张 100 元优惠券。等待 72 小时后，查询自注册以来是否有支付订单。有则赠送 100 积分，否则发送一条优惠券提醒短信。'
 const custom =
   '帮我生成新流程，订单支付成功时，实付满 80 元赠送 35 积分，否则发送短信“感谢您的支持”，两条分支分别结束。'
 const compare = (original, patch, edits) => {
@@ -17,7 +13,7 @@ const compare = (original, patch, edits) => {
   assert.deepEqual(patch?.after, expected)
 }
 
-test('真实模型 · 跨场景编排和预审不覆盖草稿', async (t) => {
+test('真实模型 · 跨场景编排和流程审核不覆盖草稿', async (t) => {
   const modelGateway = evaluationGateway()
   assert.equal(modelGateway.provider, 'deepseek')
   const { api, draft, ask, db } = await lab(t, { modelGateway })
@@ -29,21 +25,14 @@ test('真实模型 · 跨场景编排和预审不覆盖草稿', async (t) => {
       check: ({ patch }) => compare(welcome, patch, { coupon: { amountFen: 10000 } }),
     },
     {
-      label: '注册转化原文预审',
-      instruction: brief,
-      review: {},
-      check: ({ patch, answer }) => {
-        assert.ok(answer.length > 10 && !answer.includes('请提供会员单笔实付'))
+      label: '注册转化只读审核',
+      instruction: '检查流程',
+      source: 'audit',
+      check: ({ patch, findings }) => {
         assert.equal(patch, undefined)
-      },
-    },
-    {
-      label: '预审发现原文面额差异',
-      instruction: changedRule,
-      review: {},
-      check: ({ patch, answer }) => {
-        assert.match(answer, /100/)
-        compare(welcome, patch, { coupon: { amountFen: 10000 } })
+        assert.ok(Array.isArray(findings))
+        for (const finding of findings)
+          assert.ok(welcome.definition.nodes.some((node) => node.id === finding.nodeId))
       },
     },
     {
@@ -78,15 +67,14 @@ test('真实模型 · 跨场景编排和预审不覆盖草稿', async (t) => {
       },
     },
   ]
-  for (const { label, document = welcome, instruction, review, check } of cases) {
+  for (const { label, document = welcome, instruction, source = 'model', check } of cases) {
     await t.test(label, async () => {
       const saved = await draft(document)
       const session = await api('ai/sessions', { workflowId: saved.id })
       const events = await ask(session, {
-        source: 'model',
+        source,
         document,
         instruction,
-        review,
         revision: saved.revision,
       })
       const last = events.at(-1)
@@ -107,14 +95,15 @@ test('真实模型 · 跨场景编排和预审不覆盖草稿', async (t) => {
           outputTokens,
           elapsedMs,
           answer: answer.slice(0, 350),
+          findings: last.findings,
           changes: last.patch?.changes.map((m) => [m.label, m.to]),
         }),
       )
       assert.deepEqual(await api('workflows/' + saved.id), saved)
       assert.equal(status, 'completed')
-      assert.equal(promptVersion, review ? 'review-v2' : 'copilot-v4')
+      assert.equal(promptVersion, source === 'audit' ? 'flow-audit-v1' : 'copilot-v4')
       assert.equal(last.type, 'done')
-      check({ patch: last.patch, answer })
+      check(last)
     })
   }
   assert.equal((await api('ai/calls')).length, cases.length)

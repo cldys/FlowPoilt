@@ -5,23 +5,68 @@ import {
   workflowDocument,
   validateGraph,
   type Problem,
+  type FlowFinding,
+  type AiCall,
   type WorkflowDocument,
 } from '@flowpilot/contracts'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { connect, fieldLabel, newNode, portLabel, problems, type EditorStore } from './model'
 import type { DraftProposal, PreviewTarget } from './canvas'
-import { flowRisks, type FlowRisk } from './flow-risks'
+import { messages, type Session } from './ai-stream'
+import { flowRisks } from './flow-risks'
 import './flow-check.css'
+
+type Audit = (
+  | { status: 'pending' | 'disabled' }
+  | { status: 'complete'; findings: FlowFinding[] }
+  | { status: 'failed'; error: string }
+) & { call?: AiCall }
+
+export async function auditFlow(
+  session: Session | undefined,
+  document: WorkflowDocument,
+  revision: number,
+  signal: AbortSignal,
+): Promise<Audit> {
+  if (!session) return { status: 'failed', error: '模型会话连接失败。' }
+  if (!session.available) return { status: 'disabled' }
+  let result: Audit | undefined
+  try {
+    await messages(
+      session.id,
+      { source: 'audit', instruction: '检查流程', document, revision },
+      signal,
+      (event) => {
+        if (event.type === 'done' && event.findings)
+          result = { status: 'complete', findings: event.findings, call: event.call }
+        if (event.type === 'error')
+          result = { status: 'failed', error: event.text, call: event.call }
+      },
+    )
+  } catch (error) {
+    if (error instanceof ApiError)
+      return {
+        status: 'failed',
+        error: error.status === 409 ? '修订已变化，请刷新画布。' : error.message,
+      }
+  }
+  return result ?? { status: 'failed', error: '未收到完整结果，请重试。' }
+}
 
 export type CheckResult = {
   source: WorkflowDocument
   issues: Problem[]
   invalid: boolean
-  findings: FlowRisk[]
-  status: 'pending' | 'failed' | 'complete'
+  findings: FlowFinding[]
+  audit?: Audit
+  status: 'pending' | 'failed' | 'complete' | 'stale'
 }
 
-export async function inspectFlow(id: string, source: WorkflowDocument): Promise<CheckResult> {
+export async function inspectFlow(
+  id: string,
+  source: WorkflowDocument,
+  signal: AbortSignal,
+): Promise<CheckResult> {
   const { issues, invalid } = problems(source)
   const local = {
     source,
@@ -31,7 +76,7 @@ export async function inspectFlow(id: string, source: WorkflowDocument): Promise
   }
   if (invalid.length) return { ...local, status: 'complete' }
   try {
-    const result = (await api('/workflows/' + id + '/validate', source)) as {
+    const result = (await api('/workflows/' + id + '/validate', source, 'POST', signal)) as {
       issues: Problem[]
       valid: boolean
     }
@@ -157,13 +202,11 @@ type Props = {
   check: CheckResult
   store: EditorStore
   busy: boolean
-  canReview: boolean
   preview?: DraftProposal
   showPreview: (target?: PreviewTarget) => void
   locate: (id: string) => void
   editNode: (id: string) => void
   retry: () => void
-  review: () => void
   simulate: () => void
 }
 
@@ -171,23 +214,39 @@ export function FlowReport({
   check,
   store,
   busy,
-  canReview,
   preview,
   showPreview,
   locate,
   editNode,
   retry,
-  review,
   simulate,
 }: Props) {
   const { doc, saved } = store.getState()
-  const { source, issues, findings, status, invalid } = check
+  const { source, issues, audit, status, invalid } = check
+  const findings = check.findings.map((item) => ({ ...item, ai: false }))
+  if (audit?.status === 'complete') {
+    for (const item of audit.findings) {
+      if (
+        !findings.some(
+          (f) =>
+            f.nodeId === item.nodeId &&
+            f.relatedId === item.relatedId &&
+            f.level === item.level &&
+            f.title === item.title &&
+            f.impact === item.impact &&
+            f.advice === item.advice,
+        )
+      )
+        findings.push({ ...item, ai: true })
+    }
+  }
+  const added = findings.length - check.findings.length
   const repair = useMemo(() => endRepair(check, saved.revision), [check, saved.revision])
-  const stale = source !== doc
-  const blocked = busy || !!preview
+  const stale = source !== doc || status === 'stale'
+  const blocked = (busy && audit?.status !== 'pending') || !!preview
   const previewing = repair && preview === repair
-  const [expanded, setExpanded] = useState<{ check: CheckResult; count: number }>()
-  const visible = expanded?.check === check ? expanded.count : 5
+  const [expanded, setExpanded] = useState<{ findings: FlowFinding[]; count: number }>()
+  const visible = expanded?.findings === check.findings ? expanded.count : 5
   const risks = findings.filter((f) => f.level === 'risk')
   const suggestions = findings.filter((f) => f.level === 'suggestion')
   const rows = [
@@ -195,6 +254,7 @@ export function FlowReport({
       const [impact, advice] = errorAdvice(i)
       return {
         nodeId: i.nodeId,
+        ai: false,
         level: 'error' as const,
         title: i.message,
         impact,
@@ -262,9 +322,30 @@ export function FlowReport({
                 ? '可保存草稿，修复后才能仿真或送审。'
                 : '已检查结构、配置和变量引用。风险提示不影响保存。'}
           </p>
+          {audit && (
+            <div
+              className={'auditStatus ' + audit.status}
+              role={audit.status === 'failed' ? 'alert' : 'status'}
+            >
+              {audit.status === 'pending' && '正在进行 AI 审核…'}
+              {audit.status === 'disabled' && '模型未启用，仅展示基础检查结果。'}
+              {audit.status === 'complete' &&
+                (added
+                  ? 'AI 审核完成，新增 ' + added + ' 项供核对。'
+                  : 'AI 审核完成，未发现新增风险或建议。')}
+              {audit.status === 'failed' && (
+                <>
+                  AI 审核未完成。{audit.error}
+                  <button disabled={blocked} onClick={retry}>
+                    重新检查
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {rows
             .slice(0, visible)
-            .map(({ level, nodeId, title, impact, advice, relatedId }, i) => {
+            .map(({ level, nodeId, title, impact, advice, relatedId, ai }, i) => {
               const node = source.definition.nodes.find((n) => n.id === nodeId)
               const Icon =
                 level === 'risk' ? TriangleAlert : level === 'error' ? CircleAlert : Lightbulb
@@ -273,6 +354,7 @@ export function FlowReport({
                   <div className="findingTitle">
                     <span className={level}>
                       <Icon size={14} />
+                      {ai && 'AI '}
                       {{ error: '错误', risk: '风险', suggestion: '建议' }[level]}
                     </span>
                     <strong>{title}</strong>
@@ -308,7 +390,9 @@ export function FlowReport({
               )
             })}
           {rows.length > visible && (
-            <button onClick={() => setExpanded({ check, count: visible + 10 })}>
+            <button
+              onClick={() => setExpanded({ findings: check.findings, count: visible + 10 })}
+            >
               查看更多（剩余 {rows.length - visible} 项）
             </button>
           )}
@@ -334,11 +418,8 @@ export function FlowReport({
           )}
           {!issues.length && (
             <>
-              <p className="checkScope">本次未核对活动原文或实际执行结果。</p>
+              <p className="checkScope">实际执行结果请在仿真预检中验证。</p>
               <footer>
-                <button disabled={blocked || !canReview} onClick={review}>
-                  对照原文预审
-                </button>
                 <button disabled={blocked} onClick={simulate}>
                   去仿真预检
                 </button>

@@ -53,9 +53,8 @@ export function useCopilotScroll(open: boolean, turns: Turn[]) {
         log.scrollTop +=
           report.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
     } else if (following.current) {
-      // Keep review findings, proposal actions and recovery controls in view.
-      const showStart =
-        current.state !== 'active' && (current.review || current.patch || current.error)
+      // Keep proposal actions and recovery controls in view.
+      const showStart = current.state !== 'active' && (current.patch || current.error)
       const result = showStart && log.querySelector('article:last-child .aiTrace')
       if (result) {
         log.scrollTop +=

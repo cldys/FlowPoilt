@@ -14,7 +14,7 @@ import {
 import { checkTiming, limits, units, periods, operators } from './copilot-graph'
 import { affirmativeClauses } from './instruction-evidence'
 
-export function checkedPatch(
+function checkedPatch(
   input: AiInput,
   after: WorkflowDocument,
   changes: Proposal['changes'],
@@ -94,13 +94,7 @@ function locate(node: WorkflowNode, field: string) {
 
 // Quantities must be grounded in user input, independent of the model's explanation.
 // Omitted currency units are allowed for a single amount in a request about a coupon.
-function supportsQuantity(
-  text: string,
-  value: number,
-  money: boolean,
-  key: string,
-  review: boolean,
-) {
+function supportsQuantity(text: string, value: number, money: boolean, key: string) {
   const matches = [...text.matchAll(/\d+(?:\.\d+)?/g)]
   return matches.some((m) => {
     const before = text.slice(0, m.index)
@@ -125,13 +119,6 @@ function supportsQuantity(
       )
         return false
       if (key === 'value' && /^(元|块)(的)?(优惠)?券/.test(after)) return false
-      if (
-        review &&
-        key === 'amountFen' &&
-        !/^(元|块)(钱)?[^\d。，]{0,4}券/.test(after) &&
-        !/券[^\d。，]{0,8}$/.test(before)
-      )
-        return false
       if (/^分(?!钟)/.test(after)) return number === value
       return (m[0].split('.')[1]?.length ?? 0) <= 2 && Math.round(number * 100) === value
     }
@@ -219,7 +206,7 @@ function checkScope(
   )
   if (
     typeof value === 'number' &&
-    !matching.some((c) => supportsQuantity(c.text, value, money, key, !!input.review))
+    !matching.some((c) => supportsQuantity(c.text, value, money, key))
   )
     throw new BadRequestException(
       money

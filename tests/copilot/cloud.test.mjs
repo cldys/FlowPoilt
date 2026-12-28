@@ -36,7 +36,7 @@ test('DeepSeek 显式启用，密钥只发往固定端点，本地模型不携�
   for (const gateway of [cloud, { port: 1234, model: 'lab' }]) {
     await database.requestModel(gateway, {
       messages: [],
-      promptVersion: 'review-v2',
+      promptVersion: 'flow-audit-v1',
       attempt: 1,
       log: async (c) => logs.push(c),
     })

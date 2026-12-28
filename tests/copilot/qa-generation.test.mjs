@@ -37,7 +37,7 @@ test('知识回答和核验使用独立的输出预算，不改变既有短回�
     'knowledge-answer-v1',
     'knowledge-verify-v1',
     'knowledge-rewrite-v1',
-    'review-v1',
+    'citation-v1',
   ]) {
     await requestModel(gateway, {
       promptVersion,

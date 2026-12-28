@@ -68,8 +68,8 @@ test('逐字小帧超过旧上限，跨 UTF-8 分块和缺少用量仍完整接�
 for (const [promptVersion, limit] of [
   ['copilot-v4', 4194304],
   ['preflight-v1', 4194304],
-  ['review-v2', 1048576],
-  ['review-v1', 262144],
+  ['flow-audit-v1', 1048576],
+  ['citation-v1', 262144],
 ]) {
   test(promptVersion + ' 的协议上限允许恰好到达，超出一个字符即拒绝', async (t) => {
     const answer = frame({ content: '完成' }, 'stop') + done

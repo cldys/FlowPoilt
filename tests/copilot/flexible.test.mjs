@@ -236,26 +236,17 @@ test('模型阶段与校验错误可区分，确认前不改草稿', async (t) =
   assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
-test('流程说明中提到注册时立即发券，仍可预审，不能直接执行营销动作', async (t) => {
+test('流程说明中提到注册时立即发券，仍可咨询，不能直接执行营销动作', async (t) => {
   const { api, draft, ask, gateway } = await lab(t)
   const saved = await draft(c.template('welcome'))
   const session = await api('ai/sessions', { workflowId: saved.id })
   let count = 0
   await gateway((body, frame) => {
     count++
-    const content = JSON.stringify({
-      summary: '已核对原文。',
-      differences: [],
-      questions: [],
-      updates: [],
-    })
-    frame({ choices: [{ delta: { content }, finish_reason: 'stop' }] })
+    frame({ choices: [{ delta: { content: '注册后发券。' }, finish_reason: 'stop' }] })
   })
-  const events = await ask(session, {
-    ...input('用户注册后立即发券，券面额20元。'),
-    review: {},
-  })
-  assert.equal(events.at(-1).call?.promptVersion, 'review-v2')
+  const events = await ask(session, input('用户注册后立即发券，券面额20元。这个流程如何配置？'))
+  assert.equal(events.at(-1).call?.promptVersion, 'copilot-v4')
   const denied = await ask(session, input('请马上发券给所有用户'))
   assert.match(denied.map((e) => e.text).join(''), /人工审批/)
   assert.equal(count, 1)

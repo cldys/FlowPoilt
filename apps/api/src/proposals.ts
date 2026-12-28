@@ -13,7 +13,7 @@ import type { Proposal } from '@flowpilot/contracts'
 import { createGraphProposal } from './copilot-graph'
 import { configProposal } from './config-proposal'
 
-export function targets(doc: WorkflowDocument) {
+function targets(doc: WorkflowDocument) {
   const amounts: { nodeId: string; rule: Comparison }[] = []
   for (const node of doc.definition.nodes)
     if (node.type === 'condition')
@@ -59,7 +59,7 @@ export async function decide(db: DataSource, owner: string, id: string, body: un
   return db.transaction(async (tx) => {
     const [row] = await tx.query(
       `SELECT m.proposal,m.decision,w.revision FROM ai_messages m JOIN ai_sessions s ON m.session_id=s.id JOIN workflows w ON s.workflow_id=w.id WHERE m.id=$1 AND s.owner_id=$2 AND w.owner_id=$2 AND m.status='completed' AND m.proposal IS NOT NULL
-       AND m.source IN ('model','review')
+       AND m.source='model'
        AND EXISTS (SELECT 1 FROM ai_calls c WHERE c.message_id=m.id AND c.owner_id=$2 AND c.status='completed')
        FOR UPDATE OF m,w`,
       [id, owner],

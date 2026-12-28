@@ -219,11 +219,6 @@ export function modelReplies(gateway, ...replies) {
   })
 }
 
-export const rewardFindings = [
-  { nodeId: 'condition', field: 'operator' },
-  { nodeId: 'coupon', field: 'limit' },
-]
-
 export const raiseThreshold = {
   kind: 'configure',
   updates: [

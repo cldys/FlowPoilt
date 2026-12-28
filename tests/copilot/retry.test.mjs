@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contracts, lab, send } from './fixture.mjs'
+import { lab, send } from './fixture.mjs'
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 
@@ -60,33 +60,4 @@ test('重新生成只重发一次原问题，读取最新画布并保留输入�
   await page.getByText(/已应用到画布/).waitFor()
   assert.equal(await page.locator('.editor').getAttribute('data-dirty'), 'true')
   assert.equal((await api('workflows/' + saved.id)).revision, 2)
-})
-
-test('重新生成报告预审时保留原文和对应的仿真报告', async (t) => {
-  const { draft, browser, gateway, api } = await lab(t)
-  const saved = await draft(contracts.template('reward'), contracts.rewardBrief)
-  let calls = 0
-  await gateway((_, frame, res) => {
-    if (++calls === 1) return res.end()
-    frame({ choices: [{ delta: { content: '{"findings":[]}' }, finish_reason: 'stop' }] })
-  })
-  const page = await browser(saved.id)
-  const sent = messages(page)
-  await button(page, '仿真预检').click()
-  await button(page, '确认并运行').click()
-  await button(page, 'AI 预审本轮').click()
-  await button(page, '开始预审').click()
-  await page.getByText(/模型连接中断/).waitFor()
-  const retry = button(page, '重新生成')
-  assert.equal(await retry.count(), 1)
-  await retry.click()
-  await page.getByText(/预审不能代替逐单仿真/).waitFor()
-  const [run] = await api('simulations?workflowId=' + saved.id)
-  assert.equal(sent.length, 2)
-  assert.equal(sent[1].review.runId, run.id)
-  assert.equal(sent[1].instruction, contracts.rewardBrief)
-  assert.deepEqual(
-    sent.map((request) => request.source),
-    ['model', 'model'],
-  )
 })

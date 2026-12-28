@@ -20,18 +20,17 @@ import {
   type WorkflowDocument,
   type Citation,
   type AiCall,
-  type AiInput,
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
-import { FlowReport, inspectFlow, type CheckResult } from './flow-check'
+import { FlowReport, inspectFlow, auditFlow, type CheckResult } from './flow-check'
 import { explainInstruction, randomInstruction, ExplanationNodes } from './flow-shortcuts'
 import './copilot.css'
 import { CopilotAnswer } from './copilot-answer'
 import { useCopilotScroll } from './copilot-scroll'
 import { useCopilotWidth } from './copilot-width'
 import { messages, type Session } from './ai-stream'
-type Question = Pick<AiInput, 'instruction' | 'review'> & { shortcut?: 'explain' | 'random' }
+type Question = { instruction: string; shortcut?: 'explain' | 'random' }
 export type Turn = Question & {
   check?: CheckResult
   explained?: WorkflowDocument
@@ -135,7 +134,6 @@ type PreviewProps = {
 export function Copilot({
   store,
   open,
-  reviewTarget,
   checkTarget,
   editNode,
   simulate,
@@ -145,7 +143,6 @@ export function Copilot({
 }: PreviewProps & {
   store: EditorStore
   open: boolean
-  reviewTarget?: { runId: string; brief?: string }
   checkTarget?: { doc: WorkflowDocument }
   editNode: (id: string) => void
   simulate: () => void
@@ -155,22 +152,13 @@ export function Copilot({
   const panel = useCopilotWidth(open)
   const [error, setError] = useState('')
   const flow = useReactFlow()
-  const [draft, setDraft] = useState('')
-  const [reviewText, setReviewText] = useState('')
-  const [review, setReview] = useState<AiInput['review']>()
-  const input = review ? reviewText : draft
-  const setInput = review ? setReviewText : setDraft
-  function startReview(target: AiInput['review'], brief?: string) {
-    setReview(target)
-    setReviewText(brief ?? store.getState().saved.brief)
-  }
-  useEffect(() => {
-    if (reviewTarget) startReview({ runId: reviewTarget.runId }, reviewTarget.brief)
-  }, [reviewTarget])
+  const [input, setInput] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const active = useRef<AbortController | null>(null)
   const sending = turns.some((t) => t.state === 'active')
-  const busy = sending || turns.some((t) => t.check?.status === 'pending')
+  const currentCheck = turns.at(-1)?.check
+  const busy =
+    sending || currentCheck?.status === 'pending' || currentCheck?.audit?.status === 'pending'
   const { doc, saved } = store.getState()
   const nodes = doc.definition.nodes
   function locate(id: string) {
@@ -179,7 +167,34 @@ export function Copilot({
     store.getState().select(id)
     void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
   }
+  const connecting = useRef<Promise<Session | undefined> | undefined>(undefined)
+  function openSession() {
+    if (!connecting.current) {
+      setError('')
+      connecting.current = api('/ai/sessions', { workflowId: store.getState().saved.id }).then(
+        (value: Session) => {
+          setSession(value)
+          return value
+        },
+        () => {
+          connecting.current = undefined
+          setError('模型会话连接失败，请关闭助手后重试。')
+          return undefined
+        },
+      )
+    }
+    return connecting.current
+  }
+  useEffect(() => {
+    if (open) void openSession()
+  }, [open])
+
+  const checking = useRef<AbortController | null>(null)
   async function check(source: WorkflowDocument) {
+    if (checking.current || store.getState().doc !== source) return
+    const controller = new AbortController()
+    checking.current = controller
+    const { id, revision } = store.getState().saved
     const pending: CheckResult = {
       source,
       status: 'pending',
@@ -195,32 +210,42 @@ export function Copilot({
       check: pending,
     }
     setTurns((list) => [...(list.at(-1)?.check ? list.slice(0, -1) : list), turn])
-    const result = await inspectFlow(saved.id, source)
-    setTurns((list) => list.map((t) => (t === turn ? { ...t, check: result } : t)))
+    function show(result: CheckResult) {
+      // Checks are serialized. A new check always replaces the last report.
+      setTurns((list) => [...list.slice(0, -1), { ...turn, check: result }])
+    }
+    const unsubscribe = store.subscribe((state) => {
+      if (state.doc === source && state.saved.revision === revision) return
+      controller.abort()
+      checking.current = null
+      show({ ...pending, status: 'stale' })
+      unsubscribe()
+    })
+    try {
+      const result = await inspectFlow(id, source, controller.signal)
+      if (controller.signal.aborted) return
+      if (result.status !== 'complete' || result.issues.length) return show(result)
+      show({ ...result, audit: { status: 'pending' } })
+      const target = await openSession()
+      if (controller.signal.aborted) return
+      const audit = await auditFlow(target, source, revision, controller.signal)
+      if (!controller.signal.aborted) show({ ...result, audit })
+    } finally {
+      unsubscribe()
+      if (checking.current === controller) checking.current = null
+    }
   }
   useEffect(() => {
     if (checkTarget) void check(checkTarget.doc)
   }, [checkTarget])
   const { logProps, jump } = useCopilotScroll(open, turns)
-  useEffect(() => {
-    if (!open || session) return
-    let live = true
-    api('/ai/sessions', { workflowId: store.getState().saved.id }).then(
-      (value) => {
-        if (live) {
-          setSession(value)
-          setError('')
-        }
-      },
-      () => {
-        if (live) setError('模型会话连接失败，请关闭助手后重试。')
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [open, session, store])
-  useEffect(() => () => active.current?.abort(), [])
+  useEffect(
+    () => () => {
+      active.current?.abort()
+      checking.current?.abort()
+    },
+    [],
+  )
   function update(fn: (turn: Turn) => Turn) {
     setTurns((list) => list.map((t) => (t.state === 'active' ? fn(t) : t)))
   }
@@ -230,21 +255,17 @@ export function Copilot({
     update((t) => ({ ...t, state: 'stopped', answer: '已停止，未修改画布。' }))
   }
   async function send(retry?: Question) {
-    const question = retry
-      ? { instruction: retry.instruction, review: retry.review }
-      : { instruction: input.trim(), review }
+    const question = { instruction: retry?.instruction ?? input.trim() }
     const shortcut = retry?.shortcut
     const { doc, saved } = store.getState()
-    if (!session?.available || !question.instruction || active.current) return
+    if (!session?.available || !question.instruction || active.current || checking.current)
+      return
     if (shortcut === 'random' && doc.definition.nodes.length) return
     if (shortcut === 'explain' && !doc.definition.nodes.length) return
     showPreview(undefined)
     const controller = new AbortController()
     active.current = controller
-    if (!retry) {
-      setReview(undefined)
-      setInput('')
-    }
+    if (!retry) setInput('')
     setTurns((list) => [
       ...list,
       {
@@ -332,7 +353,7 @@ export function Copilot({
           error:
             e instanceof ApiError
               ? e.status === 409
-                ? '草稿或报告已变化，请重新打开并核对。'
+                ? '草稿已变化，请重新打开并核对。'
                 : e.status === 400
                   ? '请检查指令与画布配置。'
                   : e.message
@@ -356,16 +377,13 @@ export function Copilot({
       <div className="panelTitle">
         <Sparkles size={17} />
         <h2 id="copilot-title">AI 编排助手</h2>
-        <button disabled={busy || !!preview} onClick={() => startReview({})}>
-          规则预审
-        </button>
         {panel.toggle}
         <button aria-label="关闭助手" onClick={close}>
           <X size={16} />
         </button>
       </div>
       <div className="aiLog" {...logProps} role="log">
-        <h3>描述营销需求，帮你搭建流程、核对规则、发现风险。</h3>
+        <h3>描述营销需求，帮你搭建流程、解释分支、发现风险。</h3>
         <p>
           {error ||
             (!session
@@ -373,7 +391,7 @@ export function Copilot({
               : session.available
                 ? '发送后，' +
                   session.modelLabel +
-                  ' 将读取你的指令和当前流程，按需检索你有权查看的文档。'
+                  ' 将读取你的指令和当前流程，按需检索你有权查看的文档。检查流程时，模型只读取当前流程。'
                 : '')}{' '}
           助手无权审批、发布或发放权益。
           {session?.available &&
@@ -388,15 +406,16 @@ export function Copilot({
                 check={t.check}
                 store={store}
                 busy={busy}
-                canReview={!!session?.available}
                 preview={preview}
                 showPreview={showPreview}
                 locate={locate}
                 editNode={editNode}
                 retry={() => void check(doc)}
-                review={() => startReview({})}
                 simulate={simulate}
               />
+              {t.check.audit?.call && t.check.source === doc && (
+                <CallDetails call={t.check.audit.call} />
+              )}
             </article>
           ) : (
             <article key={i}>
@@ -422,18 +441,14 @@ export function Copilot({
                     <RotateCw size={14} aria-hidden />
                     重新生成
                   </button>
-                  <small>
-                    {t.review ? '按原预审目标' : '按当前画布'} · {session?.modelLabel}
-                  </small>
+                  <small>按当前画布 · {session?.modelLabel}</small>
                 </div>
               )}
               {t.answer && (
                 <CopilotAnswer
                   text={t.answer}
                   state={t.state}
-                  literal={
-                    !!t.review || t.citations !== undefined || t.steps.includes('检索可见知识')
-                  }
+                  literal={t.citations !== undefined || t.steps.includes('检索可见知识')}
                 />
               )}
               {t.explained &&
@@ -474,66 +489,46 @@ export function Copilot({
             {nodes.length ? '模型不可用，仍可检查流程。' : '模型不可用，请检查服务配置。'}
           </small>
         )}
-        {review && (
-          <div>
-            <small>
-              {review.runId ? '结合报告 ' + review.runId.slice(0, 6) : '核对当前画布'} ·
-              {review.runId && reviewTarget?.brief === ''
-                ? '历史报告未保存原文，请重新填写'
-                : '请确认原文'}
-            </small>
-            <button
-              type="button"
-              onClick={() => {
-                setReview(undefined)
-                setInput('')
-              }}
-            >
-              取消预审
-            </button>
-          </div>
-        )}
         <textarea
           aria-label="给助手的指令"
           rows={3}
-          placeholder={review ? '请粘贴独立的活动规则原文…' : '描述活动规则、调整条件或提问…'}
+          placeholder="描述活动规则、调整条件或提问…"
           maxLength={2000}
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
         <div className="assistantActions">
-          {!review &&
-            (nodes.length ? (
-              <>
-                <button
-                  type="button"
-                  disabled={busy || !!preview}
-                  onClick={() => void check(doc)}
-                >
-                  <ListChecks size={15} />
-                  检查流程
-                </button>
-                <button
-                  type="button"
-                  disabled={!session?.available || busy || !!preview}
-                  onClick={() =>
-                    void send({ instruction: explainInstruction, shortcut: 'explain' })
-                  }
-                >
-                  <BookOpen size={15} />
-                  解释流程
-                </button>
-              </>
-            ) : (
+          {nodes.length ? (
+            <>
+              <button
+                type="button"
+                disabled={busy || !!preview}
+                onClick={() => void check(doc)}
+              >
+                <ListChecks size={15} />
+                检查流程
+              </button>
               <button
                 type="button"
                 disabled={!session?.available || busy || !!preview}
-                onClick={() => random()}
+                onClick={() =>
+                  void send({ instruction: explainInstruction, shortcut: 'explain' })
+                }
               >
-                <Shuffle size={15} />
-                随机生成流程
+                <BookOpen size={15} />
+                解释流程
               </button>
-            ))}
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={!session?.available || busy || !!preview}
+              onClick={() => random()}
+            >
+              <Shuffle size={15} />
+              随机生成流程
+            </button>
+          )}
           {sending ? (
             <button key="stop" type="button" onClick={stop}>
               <Square size={13} />
@@ -546,7 +541,7 @@ export function Copilot({
               disabled={busy || !session?.available || !input.trim()}
             >
               <ArrowUp size={14} />
-              {review ? '开始预审' : '发送'}
+              发送
             </button>
           )}
         </div>

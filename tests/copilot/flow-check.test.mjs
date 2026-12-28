@@ -173,34 +173,135 @@ test('保存字段不合法直接打开检查报告，调整后可复查', async
   await report(p).getByText('基础检查通过').waitFor()
 })
 
-test('由报告主动核对活动原文并预览两项业务修复，保留原输入', async (t) => {
+const finding = {
+  nodeId: 'coupon',
+  relatedId: 'condition',
+  level: 'risk',
+  title: '高频用户可能消耗过多库存',
+  impact: '连续达标会占用后续用户的名额。',
+  advice: '核对活动预算与库存，复测连续多日达标。',
+}
+const reply = (findings) => JSON.stringify({ findings })
+
+test('一次检查汇总当前未保存画布与 AI 发现，保留输入，定位节点且没有预审或提案', async (t) => {
   const { draft, browser, gateway, api } = await lab(t)
-  await modelReplies(
-    gateway,
-    JSON.stringify({
-      findings: [
-        { nodeId: 'condition', field: 'operator' },
-        { nodeId: 'coupon', field: 'limit' },
+  const requests = []
+  await gateway((body, frame) => {
+    requests.push(body)
+    frame({
+      choices: [
+        {
+          delta: {
+            content: reply([
+              finding,
+              finding,
+              { ...finding, relatedId: 'paid' },
+              {
+                nodeId: 'condition',
+                level: 'suggestion',
+                title: '补测非会员路径',
+                impact: '仅测试会员无法确认未达标路径。',
+                advice: '增加非会员大额支付用例。',
+              },
+            ]),
+          },
+          finish_reason: 'stop',
+        },
       ],
-    }),
-  )
-  const saved = await draft(campaign(), c.rewardBrief)
+    })
+  })
+  const saved = await draft(c.template('reward'), '不应发送的规则原文')
   const p = await browser(saved.id)
+  await button(p, '关闭助手').click()
+  await card(p, 'coupon').click()
+  await p.getByLabel('限领规则').selectOption('day')
+  await button(p, '编排助手').click()
   const input = p.getByLabel('给助手的指令')
   await input.fill('待发送的问题')
   await check(p)
   const result = report(p)
-  await button(result, '对照原文预审').click()
-  assert.deepEqual(await api('ai/calls'), [])
-  assert.equal(await input.inputValue(), c.rewardBrief)
-  await button(p, '开始预审').click()
-  await button(p, '确认应用').waitFor()
-  assert.equal(await p.getByRole('rowheader').count(), 2)
+  await result.getByText('基础检查通过').waitFor()
+  assert.equal(await p.getByRole('button', { name: /预审/ }).count(), 0)
+  await result.getByText(/AI 审核完成/).waitFor()
+  const text = await result.innerText()
+  assert.match(text, /跨日限领/)
+  assert.match(text, /3 项风险/)
+  assert.match(text, /补测非会员路径/)
+  const items = result.locator('.finding').filter({ hasText: finding.title })
+  assert.equal(await items.count(), 2)
+  const item = items.first()
+  assert.match(await item.innerText(), /AI/)
+  assert.ok((await item.innerText()).includes(finding.advice))
+  await button(item, '定位节点').click()
+  await p.locator('.react-flow__node.selected[data-id="coupon"]').waitFor()
+  await button(item, '关联节点').click()
+  await p.locator('.react-flow__node.selected[data-id="condition"]').waitFor()
+  await button(items.last(), '关联节点').click()
+  await p.locator('.react-flow__node.selected[data-id="paid"]').waitFor()
   assert.equal(await input.inputValue(), '待发送的问题')
-  await button(p, '确认应用').click()
-  await result.getByText(/检查结果已失效/).waitFor()
-  await check(p)
-  await report(p).getByText('基础检查通过').waitFor()
-  assert.doesNotMatch(await report(p).innerText(), /跨日限领/)
+  assert.equal(await button(p, '确认应用').count(), 0)
+  assert.equal(requests.length, 1)
+  assert.doesNotMatch(JSON.stringify(requests), /不应发送的规则原文|待发送的问题/)
+  const { definition } = JSON.parse(requests[0].messages.at(-1).content)
+  assert.equal(definition.nodes.find((n) => n.id === 'coupon').config.limit, 'day')
   assert.deepEqual(await api('workflows/' + saved.id), saved)
+  await button(result, '去仿真预检').click()
+  await p.locator('.labTop').waitFor()
+})
+
+test('审核格式无效仍可仿真和复查，未发现风险也不声称仿真通过', async (t) => {
+  const { draft, browser, gateway, api } = await lab(t)
+  await modelReplies(gateway, reply([{ ...finding, nodeId: 'missing' }]), reply([]))
+  const p = await browser((await draft(campaign())).id)
+  await check(p)
+  const result = report(p)
+  await result.getByText(/AI 审核未完成/).waitFor()
+  assert.match(await result.innerText(), /跨日限领/)
+  assert.doesNotMatch(await result.innerText(), /高频用户|AI 审核完成/)
+  assert.ok(await button(result, '去仿真预检').isEnabled())
+  await button(result, '重新检查').click()
+  await result.getByText(/AI 审核完成.*未发现新增/).waitFor()
+  assert.doesNotMatch(await result.innerText(), /仿真通过/)
+  assert.equal((await api('ai/calls')).length, 2)
+})
+
+test('会话延迟时先展示本地结果，审核期间防重，编辑后丢弃过时发现且无效画布不外发', async (t) => {
+  const { draft, browser, gateway } = await lab(t)
+  let calls = 0
+  const started = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  await gateway(async (_, frame) => {
+    calls++
+    started.resolve()
+    await release.promise
+    frame({ choices: [{ delta: { content: reply([finding]) }, finish_reason: 'stop' }] })
+  })
+  const p = await browser(null, 'operator', 'workflows/' + (await draft(campaign())).id)
+  const session = Promise.withResolvers()
+  await p.route(
+    '**/ai/sessions',
+    (route) => {
+      session.resolve(route)
+    },
+    { times: 1 },
+  )
+  await button(p, '编排助手').click()
+  try {
+    await check(p)
+    const result = report(p)
+    await result.getByText(/跨日限领/).waitFor()
+    await (await session.promise).continue()
+    await result.getByText(/正在进行 AI 审核/).waitFor()
+    await started.promise
+    assert.ok(await button(p, '检查流程').isDisabled())
+    await button(p, '流程结束').click()
+    await result.getByText(/检查结果已失效/).waitFor()
+    release.resolve()
+    await button(result, '重新检查').click()
+    await result.getByText(/无法到达/).waitFor()
+    assert.doesNotMatch(await result.innerText(), /高频用户|基础检查通过/)
+    assert.equal(calls, 1)
+  } finally {
+    release.resolve()
+  }
 })

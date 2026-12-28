@@ -71,7 +71,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   useEffect(() => {
     if (target && !preview) showPreview(undefined)
   }, [target, preview])
-  const [reviewTarget, setReviewTarget] = useState<{ runId: string; brief?: string }>()
   const [lab, setLab] = useState(false)
   const [trail, setTrail] = useState<SimulationStep[]>([])
   const { issues, invalid } = useMemo(() => problems(doc), [doc])
@@ -336,7 +335,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           open={assistant}
           preview={preview?.patch}
           showPreview={showPreview}
-          reviewTarget={reviewTarget}
           checkTarget={checkTarget}
           editNode={focus}
           simulate={() => {
@@ -370,11 +368,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           check={preview || !doc.definition.nodes.length ? undefined : requestCheck}
           focus={focus}
           highlight={setTrail}
-          review={(runId, brief) => {
-            setReviewTarget({ runId, brief })
-            setAssistant(true)
-            setSide('inspector')
-          }}
           close={() => {
             setLab(false)
             requestAnimationFrame(() => void flow.fitView(fitOptions))

@@ -53,6 +53,17 @@
 .flowReport .pass {
   color: #087360;
 }
+.flowReport .auditStatus {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.flowReport .auditStatus.disabled {
+  color: var(--muted);
+}
+.flowReport .auditStatus.failed {
+  color: #985007;
+}
 .flowReport .finding {
   padding: 9px 0;
   border-top: 1px solid var(--stroke);

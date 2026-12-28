@@ -14,6 +14,8 @@ import {
 import type { Response } from 'express'
 import {
   aiInput,
+  validateGraph,
+  type FlowFinding,
   registry,
   proposalToolFor,
   searchKnowledgeTool,
@@ -35,7 +37,7 @@ import {
   type Gateway,
 } from '@flowpilot/database'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
-import { evidence, review } from './review'
+import { auditFlow } from './flow-audit'
 import { decide, propose } from './proposals'
 import { Services } from './services'
 import { graphPrompt } from './copilot-graph'
@@ -159,18 +161,17 @@ export class CopilotController {
     const parsed = aiInput.safeParse(body)
     if (!parsed.success) throw new BadRequestException('请检查指令与画布')
     const input = parsed.data
-    if (input.review && input.source !== 'model')
-      throw new BadRequestException('规则预审需要使用模型。')
-    const source = input.review ? 'review' : input.source
+    const { source } = input
     const owner = user.profile.id
     const db = await this.services.connect()
     const [session] = await db.query(
-      `SELECT w.id,w.revision,w.brief FROM ai_sessions s JOIN workflows w ON w.id=s.workflow_id WHERE s.id=$1 AND s.owner_id=$2 AND w.owner_id=$2`,
+      `SELECT w.id,w.revision FROM ai_sessions s JOIN workflows w ON w.id=s.workflow_id WHERE s.id=$1 AND s.owner_id=$2 AND w.owner_id=$2`,
       [id, owner],
     )
     if (!session) throw new NotFoundException()
     if (input.revision !== session.revision) throw new ConflictException('请重新核对修订')
-    const failures = await evidence(db, session.id, input)
+    if (source === 'audit' && validateGraph(input.document.definition).length)
+      throw new BadRequestException('请先修复画布结构。')
     const [{ id: messageId }] = await db.query(
       'INSERT INTO ai_messages(session_id,revision,instruction,source) VALUES($1,$2,$3,$4) RETURNING id',
       [id, input.revision, input.instruction, source],
@@ -188,6 +189,7 @@ export class CopilotController {
       signal.throwIfAborted()
       res.write('data: ' + JSON.stringify(event) + '\n\n')
     }
+    let findings: FlowFinding[] | undefined
     let sample: SimulationExample | undefined
     let purposes: Record<string, string> | undefined
     let citations: Citation[] | undefined
@@ -210,6 +212,18 @@ export class CopilotController {
       call = record
       await recordCall(db.manager, owner, { messageId }, record)
     }
+    const requireCurrentRevision = async () => {
+      const [current] = await db.query(
+        'SELECT 1 FROM workflows WHERE id=$1 AND owner_id=$2 AND revision=$3',
+        [session.id, owner, input.revision],
+      )
+      if (!current)
+        throw new BadRequestException(
+          source === 'audit'
+            ? '草稿修订已变化，请重新打开并检查流程。'
+            : '草稿修订已变化，请重新打开并核对规则后再生成。',
+        )
+    }
     const requireModel = () => {
       if (!this.services.gateway) throw new BadRequestException('模型未启用，请检查服务配置。')
       return this.services.gateway
@@ -223,36 +237,21 @@ export class CopilotController {
       )
       // A rule can refer to the period before or after a campaign goes live.
       const instruction =
-        input.source === 'preflight' || input.review
+        source === 'preflight'
           ? input.instruction.replace(/(?:审批通过|发布|上线)(?:之?[前后]|时)/g, '')
           : input.instruction
       if (/审批|发布|上线|部署|git\b/i.test(instruction) || directGrant) {
         await tool('已拒绝越权操作', 'denied')
         text('助手只提供编排建议。发布需经人工审批，不能代替你审批、发布或实际发券。')
-      } else if (input.review) {
-        await tool(input.review.runId ? '核对规则与逐单报告' : '核对规则与画布')
-        const result = await review(input, failures, {
-          db,
-          owner,
-          messageId,
-          signal,
-          gateway: requireModel(),
-          stage: tool,
-          onCall: (record) => {
-            call = record
-          },
-        })
-        patch = result.patch
-        call = result.call
-        text(result.text)
-      } else if (input.source === 'preflight') {
+      } else if (source === 'audit') {
+        const gateway = requireModel()
+        await tool('审核流程风险')
+        findings = await auditFlow(gateway, input.document.definition, signal, log)
+        await requireCurrentRevision()
+        answer = 'AI 流程审核完成，共 ' + findings.length + ' 项风险或建议。'
+      } else if (source === 'preflight') {
         const result = await generatePreflight(input, this.services.gateway, signal, log, tool)
-        const [current] = await db.query(
-          'SELECT 1 FROM workflows WHERE id=$1 AND owner_id=$2 AND revision=$3',
-          [session.id, owner, input.revision],
-        )
-        if (!current)
-          throw new BadRequestException('草稿修订已变化，请重新打开并核对规则后再生成。')
+        await requireCurrentRevision()
         if ('questions' in result) {
           text('请补充活动规则后重试。\n' + result.questions.join('\n'))
         } else {
@@ -350,7 +349,7 @@ export class CopilotController {
         "UPDATE ai_messages SET status='completed',answer=$2,proposal=$3,source=$4 WHERE id=$1",
         [messageId, answer, patch ?? null, citations ? 'knowledge' : source],
       )
-      emit({ type: 'done', messageId, call, patch, citations, sample, purposes })
+      emit({ type: 'done', messageId, call, patch, citations, findings, sample, purposes })
     } catch (error) {
       await db.query('UPDATE ai_messages SET status=$2,answer=NULL,proposal=NULL WHERE id=$1', [
         messageId,

@@ -13,7 +13,7 @@ test('直接使用模型回答边界用例问题，助手不提供来源选择�
   const panel = page.getByRole('complementary', { name: 'AI 编排助手', exact: true })
   await panel.getByRole('heading', { name: 'AI 编排助手', exact: true }).waitFor()
   await panel
-    .getByText('描述营销需求，帮你搭建流程、核对规则、发现风险。', { exact: true })
+    .getByText('描述营销需求，帮你搭建流程、解释分支、发现风险。', { exact: true })
     .waitFor()
   await panel
     .getByRole('log')
@@ -21,7 +21,7 @@ test('直接使用模型回答边界用例问题，助手不提供来源选择�
     .waitFor()
   assert.equal(await panel.getByLabel('回复来源').count(), 0)
   assert.equal(
-    await panel.getByRole('button', { name: /知识库|会员满额礼|切换到模型/ }).count(),
+    await panel.getByRole('button', { name: /知识库|会员满额礼|切换到模型|预审/ }).count(),
     0,
   )
   const instruction = '请为会员满额礼生成边界用例'
@@ -35,7 +35,7 @@ test('直接使用模型回答边界用例问题，助手不提供来源选择�
   assert.deepEqual(await db.query('SELECT id FROM simulation_runs'), [])
 })
 
-test('缺少模型时无法发送知识问题或开始预审，取消预审后仍不可发送', async (t) => {
+test('缺少模型时无法发送知识问题或编排指令，仍可检查流程且不覆盖输入', async (t) => {
   const { draft, browser, db } = await lab(t)
   const saved = await draft(c.template('reward'), c.rewardBrief)
   const page = await browser(saved.id)
@@ -47,10 +47,12 @@ test('缺少模型时无法发送知识问题或开始预审，取消预审后�
   assert.equal(await page.getByLabel('回复来源').count(), 0)
   await input.fill('生日奖励是什么')
   assert.ok(await button('发送').isDisabled())
-  await button('规则预审').click()
-  assert.equal(await input.inputValue(), c.rewardBrief)
-  assert.ok(await button('开始预审').isDisabled())
-  await button('取消预审').click()
+  await button('检查流程').click()
+  const report = page.getByRole('region', { name: '流程检查报告' })
+  await report.getByText('基础检查通过').waitFor()
+  assert.equal(await page.getByRole('button', { name: /预审/ }).count(), 0)
+  assert.equal(await input.inputValue(), '生日奖励是什么')
+  assert.ok(await button('去仿真预检').isEnabled())
   await input.fill('请调整金额门槛')
   assert.ok(await button('发送').isDisabled())
   assert.deepEqual(await db.query('SELECT source FROM ai_messages'), [])

@@ -72,38 +72,32 @@ test('拒绝模型提案后清除待确认提示，保持画布不变', async (t
   assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
-test('PC 上长篇预审完成后从结果开头阅读，可展开查看核对阶段', async (t) => {
+test('PC 统一检查报告较长时，从报告开头阅读 AI 审核结果，操作可见且无需横向滚动', async (t) => {
   const { draft, browser, gateway } = await lab(t)
-  const saved = await draft(contracts.template('welcome'), '用户注册后 72 小时核对支付情况。')
-  const waiting = Promise.withResolvers()
-  await gateway(async (_, frame) => {
-    await waiting.promise
-    const content = JSON.stringify({
-      summary: '规则存在待确认的细节。',
-      differences: [],
-      questions: Array.from({ length: 8 }, (_, i) =>
-        '请确认活动适用范围及积分标准。'.repeat(i + 2),
-      ),
-      updates: [],
-    })
-    frame({ choices: [{ delta: { content }, finish_reason: 'stop' }] })
-  })
+  const saved = await draft()
+  const findings = Array.from({ length: 6 }, (_, i) => ({
+    level: 'risk',
+    nodeId: 'coupon',
+    title: '发券风险 ' + (i + 1),
+    impact: '活动库存不足时，满足门槛的会员可能无法领取优惠券。',
+    advice: '核实参与人数和已用库存，仿真检查库存耗尽时的发券结果。',
+  }))
+  await modelReplies(gateway, JSON.stringify({ findings }))
   const page = await browser(saved.id)
   await page.setViewportSize({ width: 1280, height: 720 })
-  const button = (name) => page.getByRole('button', { name, exact: true })
-  await button('规则预审').click()
-  await button('开始预审').click()
+  await page.getByRole('button', { name: '检查流程', exact: true }).click()
   const log = page.getByRole('log')
-  try {
-    await log.locator('[aria-current="step"]').filter({ hasText: '等待模型预审' }).waitFor()
-  } finally {
-    waiting.resolve()
-  }
-  const summary = log.locator('.aiTrace summary')
-  await summary.waitFor()
-  assert.equal(await log.locator('[aria-current="step"]').count(), 0)
-  assert.ok(await log.evaluate((el) => el.scrollWidth <= el.clientWidth))
-  assert.ok((await summary.boundingBox()).y >= (await log.boundingBox()).y)
-  await summary.click()
-  await log.getByText('校验预审结果', { exact: true }).waitFor()
+  const report = log.getByRole('region', { name: '流程检查报告' })
+  await report.getByText('发券风险 1', { exact: true }).waitFor()
+  assert.match(await report.innerText(), /AI 审核完成/)
+  assert.ok(
+    await log.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight,
+    ),
+  )
+  const header = await report.getByText('基础检查通过').boundingBox()
+  const view = await log.boundingBox()
+  assert.ok(header.y >= view.y && header.y + header.height <= view.y + view.height)
+  await report.getByRole('button', { name: /查看更多/ }).click()
+  await report.getByText('发券风险 6', { exact: true }).waitFor()
 })

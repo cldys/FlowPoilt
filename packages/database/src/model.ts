@@ -243,16 +243,14 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
   }
   const preflight = request.promptVersion === 'preflight-v1'
   const composing = request.promptVersion === 'copilot-v4' || preflight
-  const reviewing = request.promptVersion === 'review-v2'
+  const auditing = request.promptVersion === 'flow-audit-v1'
   const knowledge =
     request.promptVersion === 'knowledge-answer-v1' ||
     request.promptVersion === 'knowledge-rewrite-v1' ||
     request.promptVersion === 'knowledge-verify-v1'
-  const timeout = AbortSignal.timeout(
-    composing || reviewing ? 45000 : knowledge ? 30000 : 15000,
-  )
+  const timeout = AbortSignal.timeout(composing || auditing ? 45000 : knowledge ? 30000 : 15000)
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout
-  const streamLimit = composing ? 4 * 1024 * 1024 : reviewing ? 1024 * 1024 : 262144
+  const streamLimit = composing ? 4 * 1024 * 1024 : auditing ? 1024 * 1024 : 262144
   try {
     signal.throwIfAborted()
     const cloud = gateway.provider === 'deepseek'
@@ -284,7 +282,7 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
                 ? 1000
                 : composing
                   ? 8192
-                  : request.tools?.length || reviewing
+                  : request.tools?.length || auditing
                     ? 2048
                     : 512,
             }

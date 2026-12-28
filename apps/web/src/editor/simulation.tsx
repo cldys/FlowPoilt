@@ -86,7 +86,6 @@ type Props = {
   invalid: boolean
   check?: () => void
   focus: (id: string) => void
-  review: (runId: string, brief?: string) => void
   highlight: (steps: SimulationStep[]) => void
   close: () => void
 }
@@ -102,7 +101,6 @@ export function SimulationLab({
   check,
   focus,
   highlight,
-  review,
   close,
 }: Props) {
   const { definition } = document
@@ -145,7 +143,7 @@ export function SimulationLab({
         ? undefined
         : examples.data?.[choice]
   const plan = choice === -1 ? custom?.plan : undefined
-  const reviewBrief = choice === 'history' ? '' : choice === -1 ? custom?.brief : undefined
+  const candidateBrief = choice === -1 ? custom?.brief : undefined
   const events = sample?.events ?? []
   const steps = run?.state.steps.filter((s) => s.eventId === eventId) ?? []
   const current = steps[position]
@@ -296,21 +294,12 @@ export function SimulationLab({
             disabled={locked}
             onClick={() => {
               if (sample) {
-                setCustom({ sample, plan, brief: reviewBrief })
+                setCustom({ sample, plan, brief: candidateBrief })
                 reset(-1)
               }
             }}
           >
             新一轮
-          </button>
-        )}
-        {run?.done && run.assertions && (
-          <button
-            disabled={locked || !!different}
-            title={different ? '画布已变化，请先重跑' : '结合本轮报告与活动原文分析'}
-            onClick={() => review(run.id, reviewBrief)}
-          >
-            AI 预审本轮
           </button>
         )}
         {!run?.done ? (
@@ -608,7 +597,7 @@ export function SimulationLab({
           workflowId={workflowId}
           revision={revision}
           document={document}
-          brief={reviewBrief || brief}
+          brief={candidateBrief || brief}
           initial={plan}
           close={() => setGenerating(false)}
           useSample={(p) => {
@@ -654,7 +643,7 @@ export function SimulationLab({
                   setCustom({
                     sample: parsed.data,
                     plan: unchanged ? plan : undefined,
-                    brief: reviewBrief,
+                    brief: candidateBrief,
                   })
                   reset(-1)
                   setEditing(undefined)

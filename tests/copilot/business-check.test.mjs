@@ -57,7 +57,7 @@ test('本地预检覆盖独立门槛、重复和库存，修改一笔预期后�
   assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
-test('模型预检需主动选择，澄清与失败可重试。确认前不执行，复核沿用本次原文', async (t) => {
+test('模型生成用例可澄清和重试，确认前不执行，复测与回放独立于原文预审', async (t) => {
   const at = '2026-12-16T10:00:00+08:00'
   const sample = {
     name: '测试门槛',
@@ -119,16 +119,17 @@ test('模型预检需主动选择，澄清与失败可重试。确认前不执�
   await click('使用此用例')
   await click('确认并运行')
   await page.getByText('1 笔风险', { exact: true }).waitFor()
-  await click('AI 预审本轮')
-  await page.getByRole('button', { name: '开始预审' }).waitFor()
-  assert.equal(await page.getByLabel('给助手的指令').inputValue(), changed)
-  await click('取消预审')
+  const preReview = page.getByRole('button', { name: /预审/ })
+  assert.equal(await preReview.count(), 0)
+  await click('按当前画布重跑')
+  await page.getByText(/上轮 1 \/ 2 笔符合预期/).waitFor()
+  const runs = await db.query('SELECT expected FROM simulation_runs')
+  assert.equal(runs.length, 2)
+  for (const { expected } of runs) assert.deepEqual(expected[1].couponsFen, [3000])
   await page.getByLabel('历史报告', { exact: true }).selectOption({ index: 1 })
   await page.getByText('只读回放', { exact: true }).waitFor()
-  await click('AI 预审本轮')
-  await page.getByRole('button', { name: '开始预审' }).waitFor()
-  assert.equal(await page.getByLabel('给助手的指令').inputValue(), '')
-  assert.match(await page.locator('.copilot').innerText(), /历史报告未保存原文/)
+  await page.getByText('1 笔风险', { exact: true }).waitFor()
+  assert.equal(await preReview.count(), 0)
   assert.equal(n, 3)
 })
 

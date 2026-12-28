@@ -2,18 +2,19 @@ import { z } from 'zod'
 import { expectation, simulationExample, type SimulationExample } from './simulation'
 import { nodeTypes, workflowDocument } from './workflow/schema'
 export const aiSession = z.strictObject({ workflowId: z.uuid() })
-export const aiInput = z.strictObject({
-  instruction: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2000)
-    .regex(/^[^\0]+$/),
-  revision: z.int().positive(),
-  review: z.strictObject({ runId: z.uuid().optional() }).optional(),
-  document: workflowDocument,
-  source: z.enum(['model', 'preflight']),
-})
+export const aiInput = z
+  .strictObject({
+    instruction: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .regex(/^[^\0]+$/),
+    revision: z.int().positive(),
+    document: workflowDocument,
+    source: z.enum(['model', 'preflight', 'audit']),
+  })
+  .refine((input) => input.source !== 'audit' || input.instruction === '检查流程')
 export type AiInput = z.infer<typeof aiInput>
 export type AiErrorCode =
   | 'stream_limit'
@@ -63,6 +64,7 @@ export type AiEvent =
       call?: AiCall
       patch?: Proposal
       citations?: Citation[]
+      findings?: FlowFinding[]
       sample?: SimulationExample
       purposes?: Record<string, string>
     }
@@ -169,16 +171,21 @@ export type KnowledgeDoc = {
 }
 export const classificationOutput = z.strictObject({ category: z.string().min(1).max(30) })
 export const copyOutput = z.strictObject({ text: z.string().trim().min(1).max(1000) })
-export const reviewResult = z.strictObject({
+export const flowAuditResult = z.strictObject({
   findings: z
     .array(
       z.strictObject({
-        nodeId: z.string().min(1).max(64),
-        field: z.enum(['operator', 'limit', 'thresholdFen', 'amountFen']),
+        level: z.enum(['risk', 'suggestion']),
+        nodeId: plain(64),
+        relatedId: plain(64).optional(),
+        title: plain(80),
+        impact: plain(500),
+        advice: plain(500),
       }),
     )
-    .max(4),
+    .max(10),
 })
+export type FlowFinding = z.infer<typeof flowAuditResult>['findings'][number]
 const money = z.int().positive().max(999999999)
 export const configUpdate = z.strictObject({
   nodeId: plain(64),
