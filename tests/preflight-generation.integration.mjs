@@ -563,3 +563,24 @@ test('连续触发按各自登录窗口区分，跨日仅改变间隔天数时�
   assert.equal(next(1), next(2))
   assert.notEqual(next(0), next(1))
 })
+
+test('检查报告带入限领风险，只有一个场景也优先复现，多选时兼顾门槛', async () => {
+  const { planFor } = await import('../apps/api/dist/preflight-plan.js')
+  const d = c.template('reward').definition
+  const coupon = d.nodes.find((n) => n.type === 'coupon')
+  function goals(count) {
+    const plan = planFor(
+      d,
+      rehearsalRequest(count, { priorityNodeIds: ['coupon', 'condition'] }),
+    )
+    return plan.nextFocus(count, plan.data.angles).goals
+  }
+  coupon.config.limit = 'day'
+  assert.match(goals(1)[0], /同人.*跨.*零点/)
+  assert.match(goals(5).join(' '), /10000/)
+  assert.match(goals(5).join(' '), /同人.*跨.*零点/)
+  coupon.config.limit = 'order'
+  assert.match(goals(1)[0], /同人.*不同订单/)
+  coupon.config.limit = 'campaign'
+  assert.doesNotMatch(goals(1)[0], /跨.*零点|不同订单/)
+})

@@ -25,6 +25,7 @@ function focusPlan(
   boundaries: Boundary[],
   ids: Map<string, string>,
   priority: string[],
+  riskNodes: string[],
 ) {
   const waiting = new Set(
     nodes.filter((n) => n.type === 'delay' || n.type === 'until').map((n) => n.id),
@@ -35,6 +36,20 @@ function focusPlan(
   const beforeWait = new Set([...waiting].map((id) => ids.get(id)))
   const pending = new Map<string, string[]>()
   const suggest = (hint: string, ...tags: string[]) => pending.set(hint, tags)
+  // Take one relevant goal per flagged limit before expanding threshold variants.
+  // Use only the current configuration, never the original finding's prose.
+  for (const node of nodes) {
+    if (node.type !== 'coupon' || !riskNodes.includes(node.id)) continue
+    if (node.config.limit === 'day')
+      suggest('同人跨北京时间零点两次触发，均满足条件', '重复领取')
+    if (node.config.limit === 'order')
+      suggest(
+        nodes.some((n) => n.type === 'paid')
+          ? '同人两笔不同订单，均满足条件'
+          : '同人两次不同事件触发，均满足条件',
+        '重复领取',
+      )
+  }
   const initial = boundaries.filter(
     (b) =>
       !b.field.endsWith('.inactiveDays') ||
@@ -209,7 +224,18 @@ export function planFor(definition: WorkflowDefinition, request: WorkflowSceneRe
       goal: '复查或到期前一秒、同刻、后一秒、始终未改变',
     })),
   }
-  return { data, targets, nextFocus: focusPlan(definition, angles, boundaries, ids, priority) }
+  return {
+    data,
+    targets,
+    nextFocus: focusPlan(
+      definition,
+      angles,
+      boundaries,
+      ids,
+      priority,
+      request.mode === 'new' ? (request.priorityNodeIds ?? []) : [],
+    ),
+  }
 }
 
 // Compare inputs by their effect on this workflow. A different day matters at
