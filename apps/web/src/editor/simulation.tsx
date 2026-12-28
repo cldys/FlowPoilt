@@ -84,6 +84,7 @@ type Props = {
   revision: number
   brief: string
   invalid: boolean
+  check?: () => void
   focus: (id: string) => void
   review: (runId: string, brief?: string) => void
   highlight: (steps: SimulationStep[]) => void
@@ -98,6 +99,7 @@ export function SimulationLab({
   revision,
   brief,
   invalid,
+  check,
   focus,
   highlight,
   review,
@@ -352,7 +354,11 @@ export function SimulationLab({
               : '仿真数据读取失败，请检查连接与权限。'}
         </p>
       )}
-      {invalid && <p className="labError">请先校验并修复画布，再开始新仿真。</p>}
+      {invalid && (
+        <p className="labError">
+          请先修复画布，再开始新仿真。{check && <button onClick={check}>打开流程检查</button>}
+        </p>
+      )}
       {sample && (
         <div className="labStatus" aria-live="polite">
           <b

@@ -141,21 +141,18 @@ export function remove(id: string): Edit {
     delete layout[id]
   }
 }
-export function append(store: EditorStore, type: NodeType, at?: Point) {
-  const { doc, selected, select, edit } = store.getState()
-  const { nodes, edges } = doc.definition
-  if (nodes.length >= 100) return
+export function newNode(
+  doc: WorkflowDocument,
+  type: NodeType,
+  parentId?: string,
+  port?: Port,
+  at?: Point,
+) {
+  const { nodes } = doc.definition
   let id: string = type
   for (let i = 2; nodes.some((n) => n.id === id); i++) id = type + i
   const node = createNode(type, id)
-  const parent = nodes.find((n) => n.id === selected)
-  const port =
-    parent && registry[type].group !== '触发'
-      ? registry[parent.type].ports.find(
-          (p) => !edges.some((e) => e.source === parent.id && e.sourcePort === p),
-        )
-      : undefined
-  const pos = parent && doc.layout[parent.id]
+  const pos = parentId && doc.layout[parentId]
   const point =
     at ??
     (pos && port
@@ -168,6 +165,21 @@ export function append(store: EditorStore, type: NodeType, at?: Point) {
       )
     )
       point.x += 242
+  return { node, point }
+}
+export function append(store: EditorStore, type: NodeType, at?: Point) {
+  const { doc, selected, select, edit } = store.getState()
+  const { nodes, edges } = doc.definition
+  if (nodes.length >= 100) return
+  const parent = nodes.find((n) => n.id === selected)
+  const port =
+    parent && registry[type].group !== '触发'
+      ? registry[parent.type].ports.find(
+          (p) => !edges.some((e) => e.source === parent.id && e.sourcePort === p),
+        )
+      : undefined
+  const { node, point } = newNode(doc, type, parent?.id, port, at)
+  const { id } = node
   edit((d) => {
     d.definition.nodes.push(node)
     d.layout[id] = point

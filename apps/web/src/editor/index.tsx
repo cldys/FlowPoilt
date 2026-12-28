@@ -4,7 +4,6 @@ import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
-  ListChecks,
   Save,
   PanelLeft,
   PanelRight,
@@ -21,7 +20,6 @@ import {
   detailSchema,
   type DraftDetail,
   type NodeType,
-  type Problem,
   type SimulationStep,
   type WorkflowDocument,
 } from '@flowpilot/contracts'
@@ -62,7 +60,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const { doc, saved, selected, select, edit, undo, redo, past, future } = useStore(store)
   const flow = useReactFlow()
   const [side, setSide] = useState<'palette' | 'inspector' | 'none'>('none')
-  const [report, setReport] = useState<{ source: WorkflowDocument; issues: Problem[] }>()
+  const [checkTarget, setCheckTarget] = useState<{ doc: WorkflowDocument }>()
   const [notice, setNotice] = useState('')
   const [assistant, setAssistant] = useState(false)
   const [target, showPreview] = useState<PreviewTarget>()
@@ -98,7 +96,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const openNode = (id?: string) => {
     setAssistant(false)
     select(id)
-    setReport(undefined)
     setSide(id ? 'inspector' : 'none')
   }
   const removeSelected = () => {
@@ -109,7 +106,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   }
   const add = (type: NodeType, at?: Point) => {
     append(store, type, at)
-    setReport(undefined)
     setSide('none')
     if (!at) requestAnimationFrame(() => void flow.fitView(fitOptions))
   }
@@ -118,18 +114,12 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
     const p = doc.layout[id]
     if (p) void flow.setCenter(p.x + 105, p.y + 35, { zoom: 1, duration: 200 })
   }
-  const validate = useMutation({
-    mutationFn: async (source: WorkflowDocument) => {
-      const result = (await api(path + '/validate', source)) as { issues: Problem[] }
-      return { source, issues: result.issues }
-    },
-    onSuccess: (result) => {
-      setAssistant(false)
-      setReport(result)
-      setSide('inspector')
-    },
-    onError: () => setNotice('暂时无法连接校验服务，请稍后重试'),
-  })
+  function requestCheck() {
+    if (preview) return
+    setAssistant(true)
+    setCheckTarget({ doc })
+    setSide('inspector')
+  }
   const save = useMutation({
     mutationFn: async (source: WorkflowDocument) => {
       const document = { ...source, viewport: flow.getViewport() }
@@ -171,8 +161,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   }
   function submit() {
     if (invalid.length) {
-      setReport({ source: doc, issues })
-      setSide('inspector')
+      requestCheck()
       return
     }
     if (!save.isPending) save.mutate(doc)
@@ -270,20 +259,14 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             />
           )}
           <button
-            disabled={!!preview || validate.isPending}
-            onClick={() => {
-              if (invalid.length) {
-                setReport({ source: doc, issues })
-                setSide('inspector')
-              } else validate.mutate(doc)
-            }}
-          >
-            <ListChecks size={17} />
-            校验{issues.length > 0 && <i>{issues.length}</i>}
-          </button>
-          <button
             aria-label="编排助手"
             title="编排助手"
+            aria-description={
+              doc.definition.nodes.length && issues.length
+                ? `${issues.length} 个流程错误`
+                : undefined
+            }
+            className="assistantToggle"
             aria-pressed={assistant}
             onClick={() => {
               setAssistant(!assistant)
@@ -292,6 +275,9 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           >
             <Sparkles size={16} />
             <span>编排助手</span>
+            {!!doc.definition.nodes.length && issues.length > 0 && (
+              <i aria-hidden="true">{issues.length}</i>
+            )}
           </button>
           <button
             aria-label="仿真预检"
@@ -351,6 +337,12 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           preview={preview?.patch}
           showPreview={showPreview}
           reviewTarget={reviewTarget}
+          checkTarget={checkTarget}
+          editNode={focus}
+          simulate={() => {
+            setLab(true)
+            setSide('none')
+          }}
           close={() => {
             setAssistant(false)
             setSide('none')
@@ -361,9 +353,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             store={store}
             doc={doc}
             node={node}
-            issues={report?.source === doc ? report.issues : issues}
-            showIssues={report?.source === doc}
-            focus={focus}
+            issues={issues}
             onDelete={removeSelected}
             close={() => setSide('none')}
             brief={saved.brief}
@@ -377,6 +367,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
           brief={saved.brief}
           revision={saved.revision}
           invalid={issues.length > 0}
+          check={preview || !doc.definition.nodes.length ? undefined : requestCheck}
           focus={focus}
           highlight={setTrail}
           review={(runId, brief) => {

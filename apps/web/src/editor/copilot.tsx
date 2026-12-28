@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { Sparkles, X, ArrowUp, Square, Check, LoaderCircle, RotateCw } from 'lucide-react'
+import {
+  Sparkles,
+  X,
+  ArrowUp,
+  Square,
+  Check,
+  LoaderCircle,
+  RotateCw,
+  ListChecks,
+  BookOpen,
+  Shuffle,
+} from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
 import { Reference } from './knowledge'
 import { fitOptions, type DraftProposal, type PreviewTarget } from './canvas'
@@ -13,12 +24,17 @@ import {
 } from '@flowpilot/contracts'
 import { api, ApiError } from '../api'
 import type { EditorStore } from './model'
+import { FlowReport, inspectFlow, type CheckResult } from './flow-check'
+import { explainInstruction, randomInstruction, ExplanationNodes } from './flow-shortcuts'
 import './copilot.css'
 import { CopilotAnswer } from './copilot-answer'
 import { useCopilotScroll } from './copilot-scroll'
 import { useCopilotWidth } from './copilot-width'
 import { messages, type Session } from './ai-stream'
-export type Turn = Pick<AiInput, 'instruction' | 'review'> & {
+type Question = Pick<AiInput, 'instruction' | 'review'> & { shortcut?: 'explain' | 'random' }
+export type Turn = Question & {
+  check?: CheckResult
+  explained?: WorkflowDocument
   answer: string
   error?: string
   steps: string[]
@@ -120,6 +136,9 @@ export function Copilot({
   store,
   open,
   reviewTarget,
+  checkTarget,
+  editNode,
+  simulate,
   preview,
   showPreview,
   close,
@@ -127,23 +146,61 @@ export function Copilot({
   store: EditorStore
   open: boolean
   reviewTarget?: { runId: string; brief?: string }
+  checkTarget?: { doc: WorkflowDocument }
+  editNode: (id: string) => void
+  simulate: () => void
   close: () => void
 }) {
   const [session, setSession] = useState<Session>()
   const panel = useCopilotWidth(open)
   const [error, setError] = useState('')
-  const [input, setInput] = useState('')
+  const flow = useReactFlow()
+  const [draft, setDraft] = useState('')
+  const [reviewText, setReviewText] = useState('')
   const [review, setReview] = useState<AiInput['review']>()
+  const input = review ? reviewText : draft
+  const setInput = review ? setReviewText : setDraft
   function startReview(target: AiInput['review'], brief?: string) {
     setReview(target)
-    setInput(brief ?? store.getState().saved.brief)
+    setReviewText(brief ?? store.getState().saved.brief)
   }
   useEffect(() => {
     if (reviewTarget) startReview({ runId: reviewTarget.runId }, reviewTarget.brief)
   }, [reviewTarget])
   const [turns, setTurns] = useState<Turn[]>([])
   const active = useRef<AbortController | null>(null)
-  const busy = turns.at(-1)?.state === 'active'
+  const sending = turns.some((t) => t.state === 'active')
+  const busy = sending || turns.some((t) => t.check?.status === 'pending')
+  const { doc, saved } = store.getState()
+  const nodes = doc.definition.nodes
+  function locate(id: string) {
+    const pos = doc.layout[id]
+    if (!pos || preview) return
+    store.getState().select(id)
+    void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
+  }
+  async function check(source: WorkflowDocument) {
+    const pending: CheckResult = {
+      source,
+      status: 'pending',
+      issues: [],
+      findings: [],
+      invalid: false,
+    }
+    const turn: Turn = {
+      instruction: '检查流程',
+      state: 'done',
+      steps: [],
+      answer: '',
+      check: pending,
+    }
+    setTurns((list) => [...(list.at(-1)?.check ? list.slice(0, -1) : list), turn])
+    const result = await inspectFlow(saved.id, source)
+    setTurns((list) => list.map((t) => (t === turn ? { ...t, check: result } : t)))
+  }
+  useEffect(() => {
+    if (checkTarget) void check(checkTarget.doc)
+  }, [checkTarget])
   const { logProps, jump } = useCopilotScroll(open, turns)
   useEffect(() => {
     if (!open || session) return
@@ -156,7 +213,7 @@ export function Copilot({
         }
       },
       () => {
-        if (live) setError('暂时无法打开助手，请关闭后重试')
+        if (live) setError('模型会话连接失败，请关闭助手后重试。')
       },
     )
     return () => {
@@ -165,27 +222,40 @@ export function Copilot({
   }, [open, session, store])
   useEffect(() => () => active.current?.abort(), [])
   function update(fn: (turn: Turn) => Turn) {
-    setTurns((list) => [...list.slice(0, -1), fn(list.at(-1)!)])
+    setTurns((list) => list.map((t) => (t.state === 'active' ? fn(t) : t)))
   }
   function stop() {
     active.current?.abort()
     active.current = null
     update((t) => ({ ...t, state: 'stopped', answer: '已停止，未修改画布。' }))
   }
-  async function send(retry?: Turn) {
+  async function send(retry?: Question) {
     const question = retry
       ? { instruction: retry.instruction, review: retry.review }
       : { instruction: input.trim(), review }
+    const shortcut = retry?.shortcut
+    const { doc, saved } = store.getState()
     if (!session?.available || !question.instruction || active.current) return
+    if (shortcut === 'random' && doc.definition.nodes.length) return
+    if (shortcut === 'explain' && !doc.definition.nodes.length) return
     showPreview(undefined)
     const controller = new AbortController()
     active.current = controller
-    const { doc, saved } = store.getState()
     if (!retry) {
       setReview(undefined)
       setInput('')
     }
-    setTurns((list) => [...list, { ...question, answer: '', steps: [], state: 'active' }])
+    setTurns((list) => [
+      ...list,
+      {
+        ...question,
+        shortcut,
+        explained: shortcut === 'explain' ? doc : undefined,
+        answer: '',
+        steps: [],
+        state: 'active',
+      },
+    ])
     // Parse at most once per paint during bursts. Flush before any change of state.
     let pending = ''
     let frame: number | undefined
@@ -227,8 +297,19 @@ export function Copilot({
                 call: event.call,
               }))
             case 'done': {
+              if (shortcut === 'random' && !event.patch) {
+                update((t) => ({
+                  ...t,
+                  state: 'error',
+                  error: '未生成可用的流程示例，请重新生成。',
+                  call: event.call,
+                }))
+                return
+              }
               const patch =
-                event.patch && event.messageId ? { ...event.patch, sourceDoc: doc } : undefined
+                shortcut !== 'explain' && event.patch && event.messageId
+                  ? { ...event.patch, sourceDoc: doc }
+                  : undefined
               if (patch) showPreview({ patch })
               return update((t) => ({
                 ...t,
@@ -261,7 +342,8 @@ export function Copilot({
       if (active.current === controller) active.current = null
     }
   }
-  const nodes = store.getState().doc.definition.nodes
+  const random = (previous?: string) =>
+    void send({ shortcut: 'random', instruction: randomInstruction(previous) })
   return (
     <aside
       style={open ? { width: panel.width } : { display: 'none' }}
@@ -274,7 +356,7 @@ export function Copilot({
       <div className="panelTitle">
         <Sparkles size={17} />
         <h2 id="copilot-title">AI 编排助手</h2>
-        <button disabled={busy} onClick={() => startReview({})}>
+        <button disabled={busy || !!preview} onClick={() => startReview({})}>
           规则预审
         </button>
         {panel.toggle}
@@ -298,74 +380,87 @@ export function Copilot({
             session.cloudSearch &&
             ' 云端问答会将问题与获准原句交给已启用的模型。'}
         </p>
-        {!turns.length && !review && session?.available && (
-          <>
-            <button className="aiHint" onClick={() => setInput('检查当前画布的流程结构')}>
-              检查当前画布的流程结构
-            </button>
-            {!nodes.length ? (
-              <button
-                className="aiHint"
-                onClick={() =>
-                  setInput(
-                    '用户注册后赠送 100 积分，等待 24 小时后发送一条欢迎短信，然后结束。',
-                  )
-                }
-              >
-                生成注册奖励流程
-              </button>
-            ) : (
-              <button
-                className="aiHint"
-                onClick={() => setInput('请逐条解释当前流程的触发条件、分支和最终结果。')}
-              >
-                解释当前流程
-              </button>
-            )}
-          </>
-        )}
-        {turns.map((t, i) => (
-          <article key={i}>
-            <p className="aiQuestion">{t.instruction}</p>
-            <Progress turn={t} />
-            {t.state === 'error' && (
-              <div className="aiFailure">
-                <p className="aiWarning" role="alert">
-                  {t.error}
-                </p>
-                <button type="button" disabled={busy} onClick={() => void send(t)}>
-                  <RotateCw size={14} aria-hidden />
-                  重新生成
-                </button>
-                <small>
-                  {t.review ? '按原预审目标' : '按当前画布'} · {session?.modelLabel}
-                </small>
-              </div>
-            )}
-            {t.answer && (
-              <CopilotAnswer
-                text={t.answer}
-                state={t.state}
-                literal={
-                  !!t.review || t.citations !== undefined || t.steps.includes('检索可见知识')
-                }
-              />
-            )}
-            {t.citations?.map((item) => (
-              <Reference item={item} key={item.id + '-' + item.ordinal} />
-            ))}
-            {t.patch && t.messageId && (
-              <Preview
-                patch={t.patch}
-                id={t.messageId}
+        {turns.map((t, i) =>
+          t.check ? (
+            <article key={i}>
+              <p className="aiQuestion">检查流程</p>
+              <FlowReport
+                check={t.check}
                 store={store}
+                busy={busy}
+                canReview={!!session?.available}
                 preview={preview}
                 showPreview={showPreview}
+                locate={locate}
+                editNode={editNode}
+                retry={() => void check(doc)}
+                review={() => startReview({})}
+                simulate={simulate}
               />
-            )}
-            {t.call && <CallDetails call={t.call} />}
-          </article>
-        ))}
+            </article>
+          ) : (
+            <article key={i}>
+              <p className="aiQuestion">
+                {t.shortcut === 'explain' ? '解释流程' : t.instruction}
+              </p>
+              <Progress turn={t} />
+              {t.state === 'error' && (
+                <div className="aiFailure">
+                  <p className="aiWarning" role="alert">
+                    {t.error}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      !!preview ||
+                      (t.shortcut === 'random' && !!nodes.length) ||
+                      (t.shortcut === 'explain' && !nodes.length)
+                    }
+                    onClick={() => void send(t)}
+                  >
+                    <RotateCw size={14} aria-hidden />
+                    重新生成
+                  </button>
+                  <small>
+                    {t.review ? '按原预审目标' : '按当前画布'} · {session?.modelLabel}
+                  </small>
+                </div>
+              )}
+              {t.answer && (
+                <CopilotAnswer
+                  text={t.answer}
+                  state={t.state}
+                  literal={
+                    !!t.review || t.citations !== undefined || t.steps.includes('检索可见知识')
+                  }
+                />
+              )}
+              {t.explained &&
+                t.state === 'done' &&
+                (t.explained !== doc ? (
+                  <small>画布已变化，请重新解释。</small>
+                ) : (
+                  !preview && <ExplanationNodes document={doc} locate={locate} />
+                ))}
+              {t.citations?.map((item) => (
+                <Reference item={item} key={item.id + '-' + item.ordinal} />
+              ))}
+              {t.patch && t.messageId && (
+                <Preview
+                  patch={t.patch}
+                  another={t.shortcut === 'random' ? () => random(t.instruction) : undefined}
+                  locked={busy}
+                  id={t.messageId}
+                  store={store}
+                  preview={preview}
+                  showPreview={showPreview}
+                />
+              )}
+              {t.call && <CallDetails call={t.call} />}
+            </article>
+          ),
+        )}
       </div>
       {jump}
       <form
@@ -376,7 +471,7 @@ export function Copilot({
       >
         {session?.available === false && (
           <small className="aiWarning" role="status">
-            模型不可用，请检查服务配置。
+            {nodes.length ? '模型不可用，仍可检查流程。' : '模型不可用，请检查服务配置。'}
           </small>
         )}
         {review && (
@@ -406,8 +501,40 @@ export function Copilot({
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <div>
-          {busy ? (
+        <div className="assistantActions">
+          {!review &&
+            (nodes.length ? (
+              <>
+                <button
+                  type="button"
+                  disabled={busy || !!preview}
+                  onClick={() => void check(doc)}
+                >
+                  <ListChecks size={15} />
+                  检查流程
+                </button>
+                <button
+                  type="button"
+                  disabled={!session?.available || busy || !!preview}
+                  onClick={() =>
+                    void send({ instruction: explainInstruction, shortcut: 'explain' })
+                  }
+                >
+                  <BookOpen size={15} />
+                  解释流程
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={!session?.available || busy || !!preview}
+                onClick={() => random()}
+              >
+                <Shuffle size={15} />
+                随机生成流程
+              </button>
+            ))}
+          {sending ? (
             <button key="stop" type="button" onClick={stop}>
               <Square size={13} />
               停止
@@ -416,7 +543,7 @@ export function Copilot({
             <button
               key="send"
               className="primary"
-              disabled={!session?.available || !input.trim()}
+              disabled={busy || !session?.available || !input.trim()}
             >
               <ArrowUp size={14} />
               {review ? '开始预审' : '发送'}
@@ -429,12 +556,16 @@ export function Copilot({
 }
 function Preview({
   patch,
+  another,
+  locked,
   id,
   store,
   preview,
   showPreview,
 }: PreviewProps & {
   patch: DraftProposal
+  another?: () => void
+  locked: boolean
   id: string
   store: EditorStore
 }) {
@@ -455,7 +586,7 @@ function Preview({
       void flow.setCenter(pos.x + 105, pos.y + 35, { zoom: 1, duration: 200 })
     }
   }
-  async function decide(decision: 'reject' | 'apply') {
+  async function decide(decision: 'reject' | 'apply', replace = false) {
     setBusy(true)
     try {
       const reply = await api(
@@ -465,7 +596,8 @@ function Preview({
           : { decision },
       )
       if (decision === 'reject') {
-        setResult('已拒绝，未修改画布。')
+        setResult(another ? '已放弃示例，未修改画布。' : '已拒绝，未修改画布。')
+        if (replace && store.getState().doc === doc) another?.()
         return
       }
       const current = store.getState()
@@ -519,11 +651,19 @@ function Preview({
               在画布预览
             </button>
           )}
-          <button disabled={busy} onClick={() => void decide('reject')}>
-            拒绝
+          <button disabled={busy || locked} onClick={() => void decide('reject')}>
+            {another ? '放弃' : '拒绝'}
           </button>
+          {another && (
+            <button
+              disabled={busy || locked || !!(preview && preview !== patch)}
+              onClick={() => void decide('reject', true)}
+            >
+              换一个
+            </button>
+          )}
           <button
-            disabled={busy || (!!preview && preview !== patch)}
+            disabled={busy || locked || (!!preview && preview !== patch)}
             className="primary"
             onClick={() => void decide('apply')}
           >

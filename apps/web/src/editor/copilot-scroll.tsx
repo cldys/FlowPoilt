@@ -47,7 +47,12 @@ export function useCopilotScroll(open: boolean, turns: Turn[]) {
     const log = ref.current
     const current = turns.at(-1)
     if (!open || !log || !current) return
-    if (following.current) {
+    if (current.check) {
+      const report = log.querySelector('article:last-child .flowReport')
+      if (report)
+        log.scrollTop +=
+          report.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
+    } else if (following.current) {
       // Keep review findings, proposal actions and recovery controls in view.
       const showStart =
         current.state !== 'active' && (current.review || current.patch || current.error)
@@ -83,7 +88,7 @@ export function useCopilotScroll(open: boolean, turns: Turn[]) {
         track()
       },
     },
-    jump: away && (
+    jump: away && !turns.at(-1)?.check && (
       <div className="aiScrollActions">
         <button type="button" title="回到底部" aria-label="回到底部" onClick={resume}>
           <ArrowDown size={18} aria-hidden />

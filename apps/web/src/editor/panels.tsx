@@ -17,7 +17,6 @@ import {
   Tags,
   CircleStop,
   Plus,
-  CircleAlert,
   X,
 } from 'lucide-react'
 import {
@@ -291,8 +290,6 @@ export function Inspector({
   doc,
   node,
   issues,
-  showIssues,
-  focus,
   onDelete,
   close,
   brief,
@@ -301,8 +298,6 @@ export function Inspector({
   doc: WorkflowDocument
   node?: WorkflowNode
   issues: Problem[]
-  showIssues: boolean
-  focus: (id: string) => void
   onDelete: () => void
   close: () => void
   brief: string
@@ -327,8 +322,8 @@ export function Inspector({
       }}
     >
       <div className="panelTitle">
-        <h2>{showIssues ? '校验报告' : node ? '节点属性' : '流程概览'}</h2>
-        {node && !showIssues && (
+        <h2>{node ? '节点属性' : '流程概览'}</h2>
+        {node && (
           <button className="delete" aria-label="删除节点" title="删除节点" onClick={onDelete}>
             <Trash2 size={16} />
           </button>
@@ -337,22 +332,7 @@ export function Inspector({
           <X size={16} />
         </button>
       </div>
-      {showIssues ? (
-        <div className="report">
-          <strong>{issues.length ? '发现 ' + issues.length + ' 个问题' : '校验通过'}</strong>
-          {issues.length === 0 && <p>流程结构完整，变量和配置有效。</p>}
-          {issues.map((i, index) => (
-            <button key={index} onClick={() => i.nodeId && focus(i.nodeId)}>
-              <CircleAlert size={15} />
-              <span>
-                {i.nodeId} · {fieldLabel[i.field] ?? i.field}
-                <br />
-                {i.message}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : node && meta ? (
+      {node && meta ? (
         <div key={node.id}>
           <div className="identity">
             <Glyph type={node.type} />

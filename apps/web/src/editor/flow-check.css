@@ -1,0 +1,128 @@
+.copilot form .assistantActions button:not(:last-child) {
+  color: #494f6b;
+  padding: 8px;
+  margin: 0;
+  white-space: nowrap;
+  border-radius: 7px;
+}
+.copilot form .assistantActions button:not(:last-child):enabled:hover,
+.flowReport button:not(.primary):enabled:hover {
+  color: var(--accent);
+  background: #f2f1ff;
+}
+.copilot .aiProposal footer {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.copilot section.flowReport {
+  padding: 13px;
+  margin: 0 0 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.flowReport :is(header, footer, .checkLocation, .findingTitle, strong, button),
+.flowReport .findingTitle span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.flowReport :is(header, footer, .checkLocation) {
+  flex-wrap: wrap;
+}
+.flowReport header {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 10px;
+}
+.flowReport header strong {
+  margin-right: auto;
+  font-size: 14px;
+  color: var(--ink);
+}
+.flowReport .error {
+  color: #bc3049;
+}
+.flowReport .risk {
+  color: #985007;
+}
+.flowReport .suggestion {
+  color: #3f5bb8;
+}
+.flowReport .pass {
+  color: #087360;
+}
+.flowReport .finding {
+  padding: 9px 0;
+  border-top: 1px solid var(--stroke);
+}
+.flowReport .finding p {
+  margin: 3px 0;
+  line-height: 1.6;
+}
+.flowReport .findingTitle {
+  gap: 9px;
+  align-items: baseline;
+}
+.flowReport .findingTitle span {
+  flex: none;
+  font-size: 12px;
+  font-weight: 550;
+}
+.flowReport .findingTitle strong {
+  display: block;
+}
+.flowReport .checkLocation {
+  margin: 3px 0;
+  gap: 2px;
+}
+.flowReport .checkLocation small {
+  margin-right: auto;
+  flex: 1;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.flowReport .checkLocation button {
+  gap: 3px;
+  padding: 4px 3px;
+}
+.flowReport button {
+  display: inline-flex;
+  font-size: 12px;
+  color: var(--accent);
+  padding: 5px;
+  border-radius: 6px;
+}
+.flowReport :is(footer, .checkRepair) button {
+  background: #f2f1ff;
+  padding: 7px 10px;
+}
+.flowReport .checkRepair button.primary {
+  background: var(--accent);
+  color: white;
+  margin-left: 8px;
+}
+.flowReport .checkScope,
+.flowReport .checkAdvice {
+  color: #56607a;
+  font-size: 12px;
+}
+.flowReport .checkAdvice {
+  margin: 5px 0 0;
+  border-left: 2px solid #dcd9fa;
+  padding-left: 8px;
+}
+.flowReport .checkAdvice b {
+  font-weight: 550;
+  color: #444c68;
+  margin-right: 3px;
+}
+.flowReport footer {
+  justify-content: flex-end;
+}
+.flowReport .checkRepair {
+  border-top: 1px solid var(--stroke);
+  padding-top: 8px;
+}

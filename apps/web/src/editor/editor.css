@@ -86,13 +86,21 @@
   border-radius: 8px;
   font-size: 13px;
 }
-.studioTools i {
-  font-style: normal;
-  color: #c55e23;
-  background: #ffefe4;
-  border-radius: 12px;
-  padding: 2px 6px;
+.studioTools .assistantToggle {
+  position: relative;
+}
+.studioTools .assistantToggle i {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  color: white;
+  background: #c53347;
   font-size: 11px;
+  font-style: normal;
+  line-height: 17px;
+  min-width: 17px;
+  border-radius: 10px;
+  padding-inline: 4px;
 }
 .studioBody {
   display: grid;
@@ -452,28 +460,6 @@
   color: var(--accent);
   font-weight: 550;
   font-size: 12px;
-}
-.report > strong {
-  font-size: 14px;
-  display: block;
-  margin: 18px 0 14px;
-}
-.report button {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  line-height: 1.8;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--stroke);
-  overflow-wrap: anywhere;
-}
-.report button:hover {
-  color: var(--accent);
-}
-.report svg {
-  color: #df791c;
-  margin-top: 4px;
 }
 @media (max-width: 960px) {
   .studioBody {
