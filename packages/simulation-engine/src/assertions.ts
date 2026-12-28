@@ -6,6 +6,17 @@ import type {
   SimulationEvent,
 } from '@flowpilot/contracts'
 
+function timeDifference(ms: number) {
+  const seconds = Math.abs(ms) / 1000
+  const value =
+    seconds % 3600 === 0
+      ? seconds / 3600 + ' 小时'
+      : seconds % 60 === 0
+        ? seconds / 60 + ' 分钟'
+        : seconds + ' 秒'
+  return (ms < 0 ? '提前 ' : '延迟 ') + value
+}
+
 // This evaluator consumes receipts and traces. It never executes a definition.
 export function assess(
   state: SimulationState,
@@ -98,6 +109,27 @@ export function assess(
       issue('points', '积分或入账次数不符', steps.find((s) => s.type === 'points') ?? branch)
     if (actual.sms !== wanted.sms)
       issue('sms', '短信条数不符', steps.find((s) => s.type === 'sms') ?? branch)
+    if (wanted.actions) {
+      const delivered = actions.filter((a) => a.kind !== 'coupon' || a.outcome === '已发放')
+      actual.actions = delivered.map((a) => ({
+        kind: a.kind,
+        at: new Date(a.at).toISOString(),
+      }))
+      for (let i = 0; i < Math.max(wanted.actions.length, delivered.length); i++) {
+        const receipt = delivered[i]
+        const target = wanted.actions[i]
+        const step = steps.find((s) => s.nodeId === receipt?.nodeId)
+        if (!receipt || !target || receipt.kind !== target.kind) {
+          issue('actions', '奖励或通知的动作顺序与预期不符', step)
+          break
+        }
+        if (target.at) {
+          const delta = receipt.at - Date.parse(target.at)
+          const label = { coupon: '发券', points: '积分入账', sms: '短信发送' }[target.kind]
+          if (delta) issue('at', label + timeDifference(delta), step)
+        }
+      }
+    }
     if (wanted.path) {
       const index = steps.findIndex((s, i) => s.type !== wanted.path![i])
       if (index >= 0 || steps.length !== wanted.path.length)

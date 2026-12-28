@@ -19,6 +19,7 @@ const { CopilotController } = require('./dist/copilot')
 const { ApprovalController } = require('./dist/approvals')
 const { WorkflowController, ActivityController } = require('./dist/workflows')
 const { SimulationsController } = require('./dist/simulations')
+const { RehearsalsController } = require('./dist/rehearsals')
 export { contracts, database }
 export async function lab(t, { clock, modelGateway, retrieval } = {}) {
   // Use only a disposable loopback PostgreSQL instance, no application environment file.
@@ -114,6 +115,7 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
       RuntimeController,
       RecordsController,
       SimulationsController,
+      RehearsalsController,
       CopilotController,
       KnowledgeController,
     ],

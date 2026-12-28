@@ -1,0 +1,112 @@
+import { z } from 'zod'
+import { rehearsalScene, type RehearsalScene } from './rehearsal'
+import { simulationCommand, type AssertionResult, type SimulationState } from './simulation'
+import { workflowDefinition, type WorkflowDefinition } from './workflow/schema'
+
+const sceneId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
+const request = { workflowId: z.uuid(), requestId: z.uuid() }
+export const rehearsalSave = z
+  .strictObject({
+    ...request,
+    baseId: z.uuid().optional(),
+    copyOf: z.uuid().optional(),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/^[^\0]+$/),
+    brief: z
+      .string()
+      .max(2000)
+      .regex(/^[^\0]*$/),
+    scenes: z
+      .array(rehearsalScene)
+      .min(1)
+      .max(50)
+      .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, '场景编号重复'),
+  })
+  .refine((r) => !r.baseId || !r.copyOf, '复制和保存新版本请分别操作')
+
+export const rehearsalStart = z
+  .strictObject({
+    ...request,
+    setVersionId: z.uuid(),
+    definitionSnapshot: workflowDefinition,
+    sceneIds: z
+      .array(sceneId)
+      .min(1)
+      .max(50)
+      .refine((ids) => new Set(ids).size === ids.length, '请勿重复选择场景'),
+    command: simulationCommand.optional(),
+  })
+  .refine((r) => !r.command || r.sceneIds.length === 1, '调试时请选择一个完整场景')
+
+export const rehearsalAdvance = z.strictObject({
+  version: z.int().nonnegative(),
+  command: simulationCommand.optional(),
+})
+
+const page = {
+  workflowId: z.uuid(),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+}
+export const rehearsalSetsQuery = z.strictObject(page)
+export const rehearsalRunsQuery = z.strictObject({
+  ...page,
+  scope: z.enum(['full', 'partial', 'debug']).optional(),
+  done: z.enum(['true', 'false']).optional(),
+})
+
+export type RehearsalSave = z.infer<typeof rehearsalSave>
+export type RehearsalStart = z.infer<typeof rehearsalStart>
+export type RehearsalAdvance = z.infer<typeof rehearsalAdvance>
+export type RehearsalPage<T> = { items: T[]; total: number }
+export type RehearsalSetSnapshot = {
+  id: string
+  workflowId: string
+  setId: string
+  version: number
+  name: string
+  brief: string
+  createdAt: string
+  scenes: RehearsalScene[]
+}
+export type RehearsalSet = RehearsalSetSnapshot & {
+  confirmed: string[]
+  lastRun: RehearsalRunSummary | null
+}
+export type RehearsalSetSummary = Omit<RehearsalSet, 'scenes'> & {
+  count: number
+  origins: string[]
+  angles: string[]
+}
+export type RehearsalRunSummary = {
+  id: string
+  workflowId: string
+  setVersionId: string
+  name: string
+  version: number
+  createdAt: string
+  scope: 'full' | 'partial' | 'debug'
+  done: boolean
+  completed: number
+  total: number
+  failed: number
+  different: number
+  observed: number
+}
+export type RehearsalResult = {
+  sceneId: string
+  state: SimulationState
+  assertions: AssertionResult[] | null
+  status: 'pending' | 'passed' | 'different' | 'failed' | 'observed'
+  error?: string
+}
+export type RehearsalRun = RehearsalRunSummary & {
+  set: RehearsalSetSnapshot
+  definitionSnapshot: WorkflowDefinition
+  sceneIds: string[]
+  results: RehearsalResult[]
+}

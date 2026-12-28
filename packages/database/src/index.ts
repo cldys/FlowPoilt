@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { Rehearsals1797292820000 } from './migrations/1797292820000-rehearsals'
 import { CampaignDeletion1797292819000 } from './migrations/1797292819000-campaign-deletion'
 import { KnowledgeAnswers1797292818000 } from './migrations/1797292818000-knowledge-answers'
 import { KnowledgeImport1797292817000 } from './migrations/1797292817000-knowledge-import'
@@ -57,6 +58,7 @@ export function createDatabase(config: Config) {
       KnowledgeImport1797292817000,
       KnowledgeAnswers1797292818000,
       CampaignDeletion1797292819000,
+      Rehearsals1797292820000,
     ],
     connectTimeoutMS: 1500,
     extra: { max: 8, connectionTimeoutMillis: 1500 },

@@ -81,6 +81,15 @@ export const expectation = z.strictObject({
   points: z.int().nonnegative(),
   sms: z.int().min(0).max(100),
   pointEntries: z.int().min(0).max(100).optional(),
+  actions: z
+    .array(
+      z.strictObject({
+        kind: z.enum(['coupon', 'points', 'sms']),
+        at: time.optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
   path: z.array(z.enum(nodeTypes)).min(1).max(100).optional(),
   reason: text.optional(),
 })

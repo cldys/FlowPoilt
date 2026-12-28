@@ -9,6 +9,7 @@ import { RecordsController } from './records'
 import { KnowledgeController } from './knowledge'
 import { CopilotController } from './copilot'
 import { SimulationsController } from './simulations'
+import { RehearsalsController } from './rehearsals'
 
 @Controller()
 class HealthController {
@@ -32,6 +33,7 @@ class HealthController {
     RuntimeController,
     RecordsController,
     SimulationsController,
+    RehearsalsController,
     CopilotController,
     KnowledgeController,
   ],
