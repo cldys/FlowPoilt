@@ -90,7 +90,7 @@ test('A03 · 浏览器保存手改面额后禁用旧提案，保留新修订', a
   await page.getByLabel('券面额（元）').fill('42')
   await button(page, '保存').click()
   await page.getByText('修订 2 · 已保存').waitFor()
-  await button(page, 'Copilot').click()
+  await button(page, '编排助手').click()
   await page.getByText(/请重新核对后生成新提案/).waitFor()
   assert.equal(await button(page, '确认应用').count(), 0)
   assert.equal(await button(page, '在画布预览').count(), 0)

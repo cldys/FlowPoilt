@@ -268,12 +268,12 @@ export function Copilot({
       data-open={open}
       data-expanded={panel.expanded}
       className="inspector copilot"
-      aria-label="编排助手"
+      aria-labelledby="copilot-title"
     >
       {panel.separator}
       <div className="panelTitle">
         <Sparkles size={17} />
-        <h2>Copilot</h2>
+        <h2 id="copilot-title">AI 编排助手</h2>
         <button disabled={busy} onClick={() => startReview({})}>
           规则预审
         </button>
@@ -283,7 +283,7 @@ export function Copilot({
         </button>
       </div>
       <div className="aiLog" {...logProps} role="log">
-        <h3>一起检查营销流程</h3>
+        <h3>描述营销需求，帮你搭建流程、核对规则、发现风险。</h3>
         <p>
           {error ||
             (!session

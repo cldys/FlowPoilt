@@ -5,7 +5,7 @@ import { lab } from './fixture.mjs'
 test('PC 助手可调宽、记忆和复位，属性与仿真保留独立空间', async (t) => {
   const { draft, browser } = await lab(t)
   const page = await browser((await draft()).id)
-  const panel = page.getByRole('complementary', { name: '编排助手' })
+  const panel = page.getByRole('complementary', { name: 'AI 编排助手', exact: true })
   const separator = panel.getByRole('separator', { name: '调整助手宽度' })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const width = async () => (await panel.boundingBox()).width
@@ -34,7 +34,7 @@ test('PC 助手可调宽、记忆和复位，属性与仿真保留独立空间',
   await button('关闭助手').click()
   assert.ok((await page.locator('.inspector:not(.copilot)').boundingBox()).width < 365)
   await page.reload()
-  await button('Copilot').click()
+  await button('编排助手').click()
   assert.equal(await width(), 520)
   await separator.press('ArrowLeft')
   assert.ok((await width()) > 520)
@@ -67,6 +67,6 @@ test('PC 助手可调宽、记忆和复位，属性与仿真保留独立空间',
   await separator.dblclick()
   assert.equal(await width(), 400)
   await page.reload()
-  await button('Copilot').click()
+  await button('编排助手').click()
   assert.equal(await width(), 400)
 })

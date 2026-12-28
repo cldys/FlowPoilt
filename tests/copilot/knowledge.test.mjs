@@ -119,7 +119,7 @@ test('A05 · 浏览器展开引用，追问生日奖励不产生伪引用', asyn
   await seedKnowledge({ ...k1, body: k1.body.replace('100 元', '**100 元**') })
   await database.indexNextDocument(db)
   const page = await browser(saved.id, 'admin', 'workflows/' + saved.id)
-  await page.getByRole('button', { name: 'Copilot', exact: true }).click()
+  await page.getByRole('button', { name: '编排助手', exact: true }).click()
   await send(page, '赠券金额是多少')
   await page.getByText(/出处 · K1/).click()
   assert.match(await page.getByRole('log').locator('.aiAnswer').innerText(), /\*\*100 元\*\*/)

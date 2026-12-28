@@ -170,7 +170,8 @@ export async function lab(t, { clock, modelGateway, retrieval } = {}) {
         : route.abort(),
     )
     await page.goto(url + '/#/' + (route ?? 'workflows/' + id))
-    if (route === undefined) await page.getByRole('button', { name: 'Copilot' }).click()
+    if (route === undefined)
+      await page.getByRole('button', { name: '编排助手', exact: true }).click()
     return page
   }
   async function gateway(reply) {

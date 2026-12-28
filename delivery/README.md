@@ -60,7 +60,7 @@ Vite 将 `/api` 转发到本机 4187 端口。若[健康检查](http://127.0.0.1
 
 见[知识问答 PC 评测](../tests/copilot/knowledge-evaluation.md)中的提问、预期和核对方法。
 
-流程编辑器中的 Copilot 仍按需检索知识库。启用对话模型后，可在编排流程时直接提问并展开出处。
+流程编辑器中的「编排助手」仍按需检索知识库。启用对话模型后，可在编排流程时直接提问并展开出处。
 
 ## 升级与恢复
 
@@ -89,7 +89,7 @@ Vite 将 `/api` 转发到本机 4187 端口。若[健康检查](http://127.0.0.1
 
 ## 验证与录制
 
-开发依赖启动后运行 `pnpm typecheck`、`pnpm test`、`pnpm test:integration` 和 `pnpm test:browser`。首次浏览器测试前运行 `pnpm exec playwright install chromium`，或用 `CHROMIUM_PATH` 指定本机 Chromium。集成与浏览器测试使用临时数据库。审批和 Copilot 的专项测试另按 [CI 工作流](../.github/workflows/quality.yml)中的隔离环境及分组运行。
+开发依赖启动后运行 `pnpm typecheck`、`pnpm test`、`pnpm test:integration` 和 `pnpm test:browser`。首次浏览器测试前运行 `pnpm exec playwright install chromium`，或用 `CHROMIUM_PATH` 指定本机 Chromium。集成与浏览器测试使用临时数据库。审批和编排助手的专项测试另按 [CI 工作流](../.github/workflows/quality.yml)中的隔离环境及分组运行。
 
 - 运行 `pnpm build` 后执行 `node delivery/verify.mjs`，使用独立 Compose 项目和本机 58180 端口验证空库部署、重启和逻辑恢复。脚本结束时清理本次项目和卷。该检查无法验证已有备份或跨版本回退。
 - 重新录制演示时，先构建并启动开发版数据库和 Redis，安装 Playwright 的 Chromium 和 FFmpeg 组件，确保终端可调用 `ffmpeg`。运行 `node --env-file=.env scripts/record-demo.mjs`，从终端输出获取临时视频路径。

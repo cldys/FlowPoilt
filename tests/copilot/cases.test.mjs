@@ -7,7 +7,14 @@ test('直接使用模型回答边界用例问题，助手不提供来源选择�
   const saved = await draft(c.emptyDocument(), c.rewardBrief)
   await modelReplies(gateway, '建议覆盖跨日复购。')
   const page = await browser(saved.id)
-  const panel = page.getByRole('complementary', { name: '编排助手' })
+  const menu = page.getByRole('button', { name: '编排助手', exact: true })
+  assert.equal(await menu.innerText(), '编排助手')
+  assert.equal(await menu.getAttribute('title'), '编排助手')
+  const panel = page.getByRole('complementary', { name: 'AI 编排助手', exact: true })
+  await panel.getByRole('heading', { name: 'AI 编排助手', exact: true }).waitFor()
+  await panel
+    .getByText('描述营销需求，帮你搭建流程、核对规则、发现风险。', { exact: true })
+    .waitFor()
   await panel
     .getByRole('log')
     .getByText(/本地模型.*指令和当前流程/)

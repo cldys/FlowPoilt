@@ -282,8 +282,8 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             校验{issues.length > 0 && <i>{issues.length}</i>}
           </button>
           <button
-            aria-label="Copilot"
-            title="Copilot"
+            aria-label="编排助手"
+            title="编排助手"
             aria-pressed={assistant}
             onClick={() => {
               setAssistant(!assistant)
@@ -291,7 +291,7 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             }}
           >
             <Sparkles size={16} />
-            <span>Copilot</span>
+            <span>编排助手</span>
           </button>
           <button
             aria-label="仿真预检"

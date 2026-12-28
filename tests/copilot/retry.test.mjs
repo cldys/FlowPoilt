@@ -31,7 +31,7 @@ test('重新生成只重发一次原问题，读取最新画布并保留输入�
   await page.getByLabel('券面额（元）').fill('42')
   await button(page, '保存').click()
   await page.getByText('修订 2 · 已保存').waitFor()
-  await button(page, 'Copilot').click()
+  await button(page, '编排助手').click()
   const input = page.getByLabel('给助手的指令')
   await input.fill('先留在输入框')
   assert.equal(sent.length, 1)

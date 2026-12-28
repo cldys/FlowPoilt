@@ -181,7 +181,7 @@ test('新文档固定使用百炼，旧本机文档不外发，引用重排原�
   await seedKnowledge({ title: '仅本机', body: '本机保留的内部内容。' })
   await database.indexNextDocument(db, cloud.retrieval)
   await p.goto(new URL('#/workflows/' + flow.id, p.url()).href)
-  await p.getByRole('button', { name: 'Copilot', exact: true }).click()
+  await p.getByRole('button', { name: '编排助手', exact: true }).click()
   await p
     .getByRole('log')
     .getByText(/云端问答会将问题与获准原句/)
