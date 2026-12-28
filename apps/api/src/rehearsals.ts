@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common'
 import type { EntityManager } from 'typeorm'
 import {
+  rehearsalReview,
   rehearsalAdvance,
   rehearsalRunsQuery,
   rehearsalSave,
@@ -25,6 +26,7 @@ import {
 } from '@flowpilot/contracts'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 import { Services } from './services'
+import { criteria, describe, recordReview, compareWith } from './rehearsal-reviews'
 import { requireRehearsalStorage } from './rehearsal-storage'
 import { advanceBatch, prepare } from './rehearsals-engine'
 
@@ -49,25 +51,30 @@ async function one<T>(db: EntityManager, sql: string, args: unknown[]): Promise<
   return row
 }
 
-function readSet(db: EntityManager, owner: string, id: string) {
-  return one<RehearsalSet>(
+async function readSet(db: EntityManager, owner: string, id: string) {
+  const set = await one<RehearsalSet>(
     db,
     `SELECT ${setColumns},s.scenes,${setInfo} ${ownedSets} AND s.id=$2`,
     [owner, id],
   )
+  if (set.sourceDefinition) set.carried = describe(set, await criteria(db, set))
+  return set
 }
 
-function readRun(db: EntityManager, owner: string, id: string, lock = false) {
+async function readRun(db: EntityManager, owner: string, id: string, lock = false) {
+  // Read decision history only after a competing writer has committed.
+  if (lock) await one(db, `SELECT r.id ${ownedRuns} AND r.id=$2 FOR UPDATE OF w,r`, [owner, id])
   return one<RehearsalRun>(
     db,
     `
     SELECT ${runColumns},r.definition_snapshot AS "definitionSnapshot",r.scene_ids AS "sceneIds",r.results,
-      (SELECT p.id FROM rehearsal_runs p JOIN rehearsal_sets prev ON prev.id=p.set_version_id
+      COALESCE((SELECT jsonb_agg(v.entry ORDER BY v.id) FROM rehearsal_reviews v WHERE v.run_id=r.id),'[]') AS reviews,
+      CASE WHEN r.summary IS NOT NULL THEN (r.results->0->'baseline'->>'id')::uuid ELSE (SELECT p.id FROM rehearsal_runs p JOIN rehearsal_sets prev ON prev.id=p.set_version_id
         WHERE p.workflow_id=r.workflow_id AND prev.set_id=s.set_id
           AND p.scope='full' AND p.done AND (p.created_at,p.id)<(r.created_at,r.id)
-        ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS "priorFullId",
+        ORDER BY p.created_at DESC,p.id DESC LIMIT 1) END AS "priorFullId",
       (SELECT row_to_json(snapshot) FROM (SELECT ${setColumns},s.scenes) snapshot) AS "set"
-    ${ownedRuns} AND r.id=$2 ${lock ? 'FOR UPDATE OF r,w' : ''}`,
+    ${ownedRuns} AND r.id=$2`,
     [owner, id],
   )
 }
@@ -236,12 +243,25 @@ export class RehearsalsController {
         [setVersionId, workflowId],
       )
       const results = prepare(set, input)
+      if (set.sourceDefinition) {
+        const rows = await criteria(tx, set)
+        for (const item of results)
+          item.criteria = rows.filter((r) => r.sceneId === item.sceneId)
+      }
       const scope = command
         ? 'debug'
         : sceneIds.length === set.scenes.length
           ? 'full'
           : 'partial'
       const counts = await advanceBatch(set, definitionSnapshot, results, command)
+      if (set.sourceDefinition) {
+        const [prev] = await tx.query(
+          `SELECT r.id FROM rehearsal_runs r JOIN rehearsal_sets s ON r.set_version_id=s.id
+        WHERE r.workflow_id=$1 AND s.set_id=$2 AND r.scope='full' AND r.done ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
+          [workflowId, set.setId],
+        )
+        if (prev) compareWith(set, results, await readRun(tx, owner, prev.id))
+      }
       const [{ id }] = await tx.query(
         `
         INSERT INTO rehearsal_runs(workflow_id,set_version_id,request_id,request_hash,definition_snapshot,
@@ -265,6 +285,24 @@ export class RehearsalsController {
           counts.summary,
         ],
       )
+      return readRun(tx, owner, id)
+    })
+  }
+
+  @Post('runs/:id/reviews')
+  async review(
+    @Actor() user: Session,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = rehearsalReview.safeParse(body)
+    if (!parsed.success) throw new BadRequestException('请核对确认内容与业务预期')
+    const owner = user.profile.id
+    const db = await this.services.connect()
+    await requireRehearsalStorage(db.manager)
+    return db.transaction(async (tx) => {
+      const run = await readRun(tx, owner, id, true)
+      await recordReview(tx, run, owner, parsed.data)
       return readRun(tx, owner, id)
     })
   }
@@ -293,6 +331,7 @@ export class RehearsalsController {
         run.results,
         command,
       )
+      if (run.priorFullId && run.summary) compareWith(run.set, run.results)
       await tx.query(
         `UPDATE rehearsal_runs SET results=$2,completed=$3,failed=$4,different=$5,
         observed=$6,done=$7,summary=$8,version=version+1 WHERE id=$1`,

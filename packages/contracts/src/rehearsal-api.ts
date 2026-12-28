@@ -108,7 +108,49 @@ export type RehearsalSummary = {
 export type Verdict = 'pending' | 'failed' | 'passed' | 'risk' | 'unverified'
 export type ReviewField = 'couponsFen' | 'points' | 'sms' | 'reason'
 export type CheckValue = number[] | number | string
+export const rehearsalReview = z
+  .strictObject({
+    requestId: z.uuid(),
+    version: z.int().nonnegative(),
+    sceneId,
+    eventId: sceneId,
+    field: z.enum(['couponsFen', 'points', 'sms', 'reason']),
+    decision: z.enum(['accept', 'reject', 'defer']),
+    expected: z
+      .union([
+        z.array(z.int().positive().max(2147483647)).max(100),
+        z.int().nonnegative(),
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .regex(/^[^\0]*$/),
+      ])
+      .optional(),
+  })
+  .refine(
+    ({ expected, field, decision }) =>
+      expected === undefined ||
+      (decision === 'reject' &&
+        (field === 'couponsFen'
+          ? Array.isArray(expected)
+          : field === 'reason'
+            ? typeof expected === 'string'
+            : typeof expected === 'number' && (field !== 'sms' || expected <= 100))),
+  )
+export type ReviewInput = z.infer<typeof rehearsalReview>
+export type ReviewRecord = ReviewInput & { author: string; at: string; actual: CheckValue }
+export function checkText(field: ReviewField, value: CheckValue) {
+  if (Array.isArray(value))
+    return value.length ? value.map((n) => n / 100 + ' 元券').join('、') : '不发券'
+  if (field === 'points') return value + ' 积分'
+  if (field === 'sms') return value + ' 条短信'
+  return String(value)
+}
 export type RehearsalCheck = {
+  decision?: ReviewInput['decision']
+  carried?: boolean
   eventId: string
   nodeId: string
   kind: 'objective' | 'expectation' | 'question'
@@ -135,6 +177,14 @@ export type RehearsalRunSummary = {
   observed: number
 }
 export type RehearsalResult = {
+  baseline?: {
+    id: string
+    input: 'added' | 'edited' | 'same'
+    failed?: boolean
+    basis?: string[]
+  }
+  criteria?: ReviewRecord[]
+  comparison?: 'fixed' | 'newFailure' | 'stillFailed' | 'edited' | 'added' | 'changed' | 'same'
   checks?: RehearsalCheck[]
   verdict?: Verdict
   sceneId: string
@@ -144,6 +194,7 @@ export type RehearsalResult = {
   error?: string
 }
 export type RehearsalRun = RehearsalRunSummary & {
+  reviews?: ReviewRecord[]
   priorFullId: string | null
   set: RehearsalSetSnapshot
   definitionSnapshot: WorkflowDefinition

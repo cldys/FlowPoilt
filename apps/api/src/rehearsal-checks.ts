@@ -194,13 +194,38 @@ export function checkScene(
             : field === 'points'
               ? deliveries.reduce((n, a) => n + (a.kind === 'points' ? a.points : 0), 0)
               : (job.reason ?? '')
-      checks.push({ eventId, nodeId, kind: 'question', field, actual, message, status: 'risk' })
+      const prior = result.criteria?.find((c) => c.eventId === eventId && c.field === field)
+      if (prior?.expected !== undefined) {
+        const ok = JSON.stringify(actual) === JSON.stringify(prior.expected)
+        checks.push({
+          eventId,
+          nodeId,
+          kind: 'expectation',
+          field,
+          actual,
+          wanted: prior.expected,
+          carried: true,
+          message: ok ? '与运营确认的预期一致' : '与运营确认的预期不符',
+          status: ok ? 'passed' : 'failed',
+        })
+      } else
+        checks.push({
+          eventId,
+          nodeId,
+          kind: 'question',
+          field,
+          actual,
+          message,
+          status: 'risk',
+        })
     }
     const boundary = steps.find((s) => {
       const node = definition.nodes.find((n) => n.id === s.nodeId)
       return node?.type === 'condition' && strictBoundary(node.config.when, s.variables)
     })
     if (!assertion) {
+      for (const criterion of result.criteria ?? [])
+        if (criterion.eventId === eventId) ask(criterion.field, '复测已确认的预期')
       if (boundary && has('coupon'))
         ask('couponsFen', '恰好处在条件边界，本次发券结果符合预期吗？', boundary.nodeId)
       if (boundary && !has('coupon') && has('sms'))
