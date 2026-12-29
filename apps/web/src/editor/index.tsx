@@ -9,11 +9,9 @@ import {
   PanelRight,
   Undo2,
   Redo2,
-  Network,
   FlaskConical,
   Sparkles,
 } from 'lucide-react'
-import { arrange } from './layout'
 import { Transfer, Dialog } from './transfer'
 import { RemoteComparison } from './comparison'
 import {
@@ -81,21 +79,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
   const node = doc.definition.nodes.find((n) => n.id === selected)
   const dirty = doc !== saved.document
   const path = '/workflows/' + saved.id
-  const layout = useMutation({
-    mutationFn: (source: WorkflowDocument) => arrange(source.definition),
-    onSuccess: (positions, source) => {
-      if (store.getState().doc !== source) {
-        setNotice('画布已修改，请重新布局')
-        return
-      }
-      edit((d) => {
-        d.layout = positions
-      })
-      requestAnimationFrame(() => void flow.fitView(fitOptions))
-      setNotice('已自动布局')
-    },
-    onError: () => setNotice('布局失败，原位置已保留'),
-  })
   const openNode = (id?: string) => {
     setAssistant(false)
     select(id)
@@ -247,15 +230,6 @@ function Studio({ original, user }: { original: DraftDetail; user: string }) {
             disabled={!!preview || !future.length}
           >
             <Redo2 size={17} />
-          </button>
-          <button
-            aria-label="自动布局"
-            title="自动布局"
-            onClick={() => layout.mutate(doc)}
-            disabled={!!preview || !doc.definition.nodes.length || layout.isPending}
-          >
-            <Network size={16} />
-            <span>{layout.isPending ? '布局中' : '自动布局'}</span>
           </button>
           {!preview && (
             <Transfer

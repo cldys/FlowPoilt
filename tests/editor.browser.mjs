@@ -235,7 +235,17 @@ test('E01 从空白连接新人转化两条分支，单步调试与整组预演�
   })
 })
 
-test('E05 移动、连续改面额、删除可逐步还原，自动布局只记一步', async (t) => {
+async function moveNode(page, node) {
+  const box = await node.boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 110, y + 10, { steps: 12 })
+  await page.mouse.up()
+}
+
+test('E05 画布无自动布局，手动移动、连续改面额、删除可逐步还原', async (t) => {
   await editorTest(t, async ({ p, click, card, detail }) => {
     await click('新建草稿')
     await p.locator('#title').fill('撤销与重做')
@@ -257,11 +267,8 @@ test('E05 移动、连续改面额、删除可逐步还原，自动布局只记�
       return { definition, layout }
     }
     const original = await saved()
-    const box = await card('condition').boundingBox()
-    await p.mouse.move(box.x + 50, box.y + 20)
-    await p.mouse.down()
-    await p.mouse.move(box.x + 160, box.y + 30, { steps: 12 })
-    await p.mouse.up()
+    assert.equal(await p.getByRole('button', { name: '自动布局' }).count(), 0)
+    await moveNode(p, card('condition'))
     const moved = await saved()
     assert.notDeepEqual(moved.layout.condition, original.layout.condition)
     await card('coupon').click()
@@ -281,16 +288,10 @@ test('E05 移动、连续改面额、删除可逐步还原，自动布局只记�
       await click('重做')
       assert.deepEqual(await saved(), expected)
     }
-    await click('撤销')
-    await click('自动布局')
-    await p.getByText('已自动布局').waitFor()
-    const arranged = await saved()
-    assert.deepEqual(arranged.definition, changed.definition)
-    assert.notDeepEqual(arranged.layout, changed.layout)
     await p.keyboard.press('Control+z')
     assert.deepEqual(await saved(), changed)
     await p.keyboard.press('Control+Shift+z')
-    assert.deepEqual(await saved(), arranged)
+    assert.deepEqual(await saved(), removed)
   })
 })
 
@@ -321,11 +322,13 @@ test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销',
     await back()
     await start('会员满额礼')
     assert.equal(await (await amount()).inputValue(), '20')
-    await click('自动布局')
-    await p.getByText('已自动布局').waitFor()
+    const original = (await detail()).document
+    await moveNode(p, card('condition'))
     await click('保存')
     await p.getByText('修订 2 · 已保存').waitFor()
     const { document: saved } = await detail()
+    assert.notDeepEqual(saved.layout.condition, original.layout.condition)
+    assert.deepEqual(saved.definition, original.definition)
     await back()
     await reopen('独立副本')
     assert.equal(await (await amount()).inputValue(), '35')
