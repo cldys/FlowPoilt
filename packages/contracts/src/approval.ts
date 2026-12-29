@@ -64,6 +64,27 @@ export const approvalDetail = approvalSummary.extend({
     .nullable(),
 })
 export type Approval = z.infer<typeof approvalSummary>
+
+// Approval records contain only the evidence published with that submission.
+const sceneVerdict = z.enum(['passed', 'failed', 'risk', 'unverified'])
+const approvalScene = z.object({
+  name: z.string(),
+  verdict: sceneVerdict,
+  technical: z.boolean(),
+  ai: z.boolean(),
+  error: z.string().optional(),
+  events: z.array(
+    z.object({
+      title: z.string(),
+      expected: z.array(z.string()),
+      actual: z.array(z.string()),
+      checks: z.array(z.object({ status: sceneVerdict, message: z.string() })),
+    }),
+  ),
+})
+export type ApprovalScene = z.infer<typeof approvalScene>
+export const approvalScenes = z.object({ scenes: z.array(approvalScene).nullable() })
+
 export const approverSchema = z.object({ id: z.uuid(), name: z.string() })
 
 // Keep PostgreSQL bigint identities lossless on both sides of the JSON boundary.

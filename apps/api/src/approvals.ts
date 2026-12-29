@@ -12,7 +12,10 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import {
+  approvalScenes,
   decisionInput,
+  type RehearsalResult,
+  type RehearsalScene,
   type RehearsalSummary,
   submissionInput,
   validateGraph,
@@ -20,6 +23,7 @@ import {
 } from '@flowpilot/contracts'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 import { Services } from './services'
+import { freezeScenes } from './approval-evidence'
 
 const summary = `a.id,a.workflow_id AS "workflowId",a.revision,v.title,a.status,
   a.submitter_id AS "submitterId",s.display_name AS submitter,a.submitted_at AS "submittedAt",
@@ -27,6 +31,7 @@ const summary = `a.id,a.workflow_id AS "workflowId",a.revision,v.title,a.status,
 const sources = `FROM approvals a
   JOIN workflow_versions v ON v.workflow_id=a.workflow_id AND v.revision=a.revision
   JOIN users s ON s.id=a.submitter_id LEFT JOIN users r ON r.id=a.reviewer_id`
+const visible = `(a.submitter_id=$1 OR $2::boolean)`
 const document = (alias: string) =>
   `jsonb_strip_nulls(jsonb_build_object('definition',${alias}.definition,'layout',${alias}.layout,'viewport',${alias}.viewport))`
 function access({ profile }: Session) {
@@ -64,11 +69,18 @@ export class ApprovalController {
       const doc = workflowDocument.safeParse(row.document)
       if (!doc.success || validateGraph(doc.data.definition).length)
         throw new BadRequestException('请在画布修复流程后再送审')
-      // Submission and decisions hold the same workflow lock. Freeze the counts now.
+      // Submission and decisions hold the same workflow lock. Freeze both from the same row.
       const [match] = await tx.query<
-        { name: string; total: number; createdAt: Date; summary: RehearsalSummary }[]
+        {
+          name: string
+          total: number
+          createdAt: Date
+          summary: RehearsalSummary
+          scenes: RehearsalScene[]
+          results: RehearsalResult[]
+        }[]
       >(
-        `SELECT s.name,r.total,r.created_at AS "createdAt",r.summary
+        `SELECT s.name,r.total,r.created_at AS "createdAt",r.summary,s.scenes,r.results
          FROM rehearsal_runs r JOIN rehearsal_sets s ON s.id=r.set_version_id
          WHERE r.workflow_id=$1 AND s.workflow_id=$1 AND r.definition_snapshot=$2
            AND r.scope='full' AND r.done AND r.completed=r.total AND r.summary IS NOT NULL
@@ -90,6 +102,7 @@ export class ApprovalController {
             technical: match.summary.technical,
             errors: match.summary.errors,
             pending: match.summary.pending,
+            scenes: freezeScenes(match.scenes, match.results, doc.data.definition),
           }
         : null
       const [created] = await tx.query(
@@ -111,7 +124,7 @@ export class ApprovalController {
   async list(@Actor() user: Session) {
     const db = await this.services.connect()
     return db.query(
-      `SELECT ${summary} ${sources} WHERE a.submitter_id=$1 OR $2::boolean
+      `SELECT ${summary} ${sources} WHERE ${visible}
       ORDER BY (a.status='PENDING') DESC,a.submitted_at DESC,a.id DESC`,
       access(user),
     )
@@ -121,16 +134,28 @@ export class ApprovalController {
   async snapshot(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
     const db = await this.services.connect()
     const [row] = await db.query(
-      `SELECT ${summary},v.brief,${document('v')} AS document,a.report,
+      `SELECT ${summary},v.brief,${document('v')} AS document,a.report - 'scenes' AS report,
       w.deleted_at IS NOT NULL AS "workflowDeleted",
       (SELECT jsonb_build_object('title',p.title,'brief',p.brief,'revision',p.revision,'document',${document('p')})
         FROM approvals b JOIN workflow_versions p ON b.workflow_id=p.workflow_id AND b.revision=p.revision
         WHERE b.workflow_id=a.workflow_id AND b.revision<a.revision ORDER BY b.revision DESC LIMIT 1) AS previous
-      ${sources} JOIN workflows w ON w.id=a.workflow_id WHERE (a.submitter_id=$1 OR $2::boolean) AND a.id=$3`,
+      ${sources} JOIN workflows w ON w.id=a.workflow_id WHERE ${visible} AND a.id=$3`,
       [...access(user), id],
     )
     if (!row) throw new NotFoundException()
     return row
+  }
+
+  @Get('approvals/:id/scenes')
+  async scenes(@Actor() user: Session, @Param('id', ParseUUIDPipe) id: string) {
+    const db = await this.services.connect()
+    const [row] = await db.query(
+      `SELECT a.report->'scenes' AS scenes FROM approvals a
+       WHERE ${visible} AND a.id=$3`,
+      [...access(user), id],
+    )
+    if (!row) throw new NotFoundException()
+    return approvalScenes.parse(row)
   }
 
   @Post('approvals/:id/decision')
