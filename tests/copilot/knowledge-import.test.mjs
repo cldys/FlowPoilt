@@ -169,7 +169,7 @@ test('ZIP 递归导入路径互异的同名文件，过滤附件，整批再传�
   const files = [['规则.zip', await writer.close()]]
   await submit(api, files)
   const result = await api(preview, form(files), admin)
-  assert.deepEqual(result.skipped.sort(), ['README.md', '目录/README.md'])
+  assert.deepEqual(result.skipped, ['README.md', 'README.md'])
   assert.equal((await api(imports, form(files, result.token), admin)).batchId, null)
   assert.deepEqual(
     await db.query('SELECT title, body FROM knowledge_docs ORDER BY body COLLATE "C"'),
@@ -187,6 +187,28 @@ test('ZIP 递归导入路径互异的同名文件，过滤附件，整批再传�
     assert.equal((await http(preview, form(data), admin)).status, 400)
   }
   assert.equal((await api('knowledge')).documents.length, 2)
+  await database.indexNextDocument(db, retrieval)
+  await database.indexNextDocument(db, retrieval)
+  const update = new ZipWriter(new Uint8ArrayWriter())
+  await update.add('目录/README.md', new TextReader('目录规则更新'))
+  await update.add('README.md', new TextReader('根目录规则'))
+  const changed = [['规则.zip', await update.close()]]
+  const plan = await api(preview, form(changed), admin)
+  assert.deepEqual(plan.replaced, ['README.md'])
+  assert.deepEqual(plan.skipped, ['README.md'])
+  await api(imports, form(changed, plan.token), admin)
+  await database.indexNextDocument(db, retrieval)
+  const { documents } = await api('knowledge')
+  assert.deepEqual(
+    documents.map((doc) => doc.title),
+    ['README.md', 'README.md'],
+  )
+  const details = await Promise.all(documents.map((doc) => api('knowledge/' + doc.id)))
+  assert.ok(details.every((doc) => doc.title === 'README.md'))
+  assert.deepEqual(
+    new Set(details.map((doc) => doc.body)),
+    new Set(['根目录规则', '目录规则更新']),
+  )
 })
 
 test('外部上传字段不能改写配置，管理员无法删除他人的私有文档', async (t) => {

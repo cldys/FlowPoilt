@@ -54,6 +54,17 @@ test('独立提问可连续追问、切换范围和回看原句，未命中不�
   assert.equal((await api(sessions))[0].title, question)
 })
 
+test('历史 ZIP 文档的检索、问答和会话回看只展示末级文件名', async (t) => {
+  const app = await lab(t)
+  const id = await upload(app, { ...spring, title: '导入文档/02-编排/春季活动.md' })
+  const [source] = await app.api('knowledge/search', { question })
+  assert.equal(source.title, '春季活动.md')
+  const session = await app.api(ask, input(question, undefined, id))
+  const saved = await app.api(sessions + '/' + session.id)
+  assert.equal(session.turns[0].citations[0].title, '春季活动.md')
+  assert.deepEqual(saved, session)
+})
+
 test('拆块和空行不改变引用的原文段号', async (t) => {
   const app = await lab(t)
   const id = await upload(app, { ...spring, body: '说明。'.repeat(301) + '\n\n' + spring.body })

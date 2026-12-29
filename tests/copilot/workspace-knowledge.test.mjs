@@ -10,6 +10,18 @@ const retrieval = {
   embed: async (parts) => parts.map(() => JSON.stringify(Array(512).fill(1))),
 }
 
+async function archive(files) {
+  const require = createRequire(new URL('../../apps/api/package.json', import.meta.url))
+  const { ZipWriter, Uint8ArrayWriter, Uint8ArrayReader } = require('@zip.js/zip.js')
+  const zip = new ZipWriter(new Uint8ArrayWriter())
+  for (const file of files) await zip.add(file.name, new Uint8ArrayReader(file.buffer))
+  return {
+    name: '规则.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(await zip.close()),
+  }
+}
+
 test('管理员预览多份 Markdown，取消不入队，确认后刷新仍可看到进度', async (t) => {
   const { browser, db, api } = await lab(t, { retrieval })
   const page = await browser(null, 'admin', '')
@@ -121,19 +133,46 @@ test('未启用百炼时禁用导入并解释原因', async (t) => {
   assert.ok(await page.getByLabel('选择文档').isDisabled())
 })
 
-test('从百篇文档末尾预览 ZIP，确认后回到新批次，长路径不会挤出操作按钮', async (t) => {
+test('ZIP 预览和文档列表只显示文件名，不同目录的同名文档各占一行', async (t) => {
+  const { browser } = await lab(t, { retrieval })
+  const title = '12-画布连线与快捷键.md'
+  const file = await archive([
+    md('导入文档/02-编排/' + title, '快捷键说明'),
+    md('其他目录/' + title, '快捷键说明'),
+    md('其他目录/空白.md', '  '),
+  ])
+  const page = await browser(null, 'admin', 'knowledge')
+  await page.getByRole('tab', { name: '文档管理' }).click()
+  const picker = page.getByLabel('选择文档')
+  await picker.setInputFiles(file)
+  const upload = page.getByRole('complementary', { name: '导入文档' })
+  await upload.getByText('新增 2').click()
+  const items = upload.getByRole('listitem')
+  assert.match(await items.first().textContent(), /^未导入空白\.md.*空/)
+  assert.deepEqual((await items.allTextContents()).slice(1), ['新增' + title, '新增' + title])
+  await upload.getByText(/有 2 篇.*正文相同/).click()
+  assert.deepEqual((await items.allTextContents()).slice(3), [title, title])
+  await upload.getByRole('button', { name: '确认导入' }).click()
+  await page.getByText('排队 2').waitFor()
+  const rows = page.getByRole('article')
+  assert.equal(await rows.getByText(title, { exact: true }).count(), 2)
+  await picker.setInputFiles(file)
+  await upload.getByText('跳过 2').click()
+  assert.deepEqual((await items.allTextContents()).slice(1), ['跳过' + title, '跳过' + title])
+})
+
+test('从百篇文档末尾预览 ZIP，确认后回到新批次，长文件名不会挤出操作按钮', async (t) => {
   const { browser, db, actors } = await lab(t, { retrieval })
   await db.query(
     `INSERT INTO knowledge_docs(owner_id,title,body,visibility,status)
      SELECT $1,'规则 '||i,'规则内容','public','ready' FROM generate_series(1,100) i`,
     [actors.admin.id],
   )
-  const require = createRequire(new URL('../../apps/api/package.json', import.meta.url))
-  const { ZipWriter, Uint8ArrayWriter, Uint8ArrayReader } = require('@zip.js/zip.js')
-  const title = '资料/' + '会员积分政策'.repeat(26) + '/说明.md'
-  const zip = new ZipWriter(new Uint8ArrayWriter())
-  await zip.add(title, new Uint8ArrayReader(member.buffer))
-  await zip.add('附件.txt', new Uint8ArrayReader(points.buffer))
+  const title = '会员积分政策'.repeat(26) + '说明.md'
+  const file = await archive([
+    { ...member, name: '资料/' + title },
+    { ...points, name: '附件.txt' },
+  ])
   const page = await browser(null, 'admin', 'knowledge')
   await page.setViewportSize({ width: 1080, height: 740 })
   await page.getByRole('tab', { name: '文档管理' }).click()
@@ -151,16 +190,12 @@ test('从百篇文档末尾预览 ZIP，确认后回到新批次，长路径不�
     buffer: Buffer.from('broken'),
   })
   await page.getByRole('alert').filter({ hasText: /ZIP/ }).waitFor()
-  await picker.setInputFiles({
-    name: '规则.zip',
-    mimeType: 'application/zip',
-    buffer: Buffer.from(await zip.close()),
-  })
+  await picker.setInputFiles(file)
   await page.getByText('新增 1').click()
   await page.getByText(title).waitFor()
   await page.getByRole('button', { name: '确认导入' }).click()
   await page.getByText('排队 1').waitFor()
-  await rows.first().getByText(title).waitFor()
+  await rows.first().getByText(title, { exact: true }).waitFor()
   assert.equal(await rows.count(), 101)
   const bounds = await rows.first().getByRole('button', { name: /删除/ }).boundingBox()
   assert.ok(bounds.y > 0 && bounds.y + bounds.height <= 740)
@@ -168,17 +203,23 @@ test('从百篇文档末尾预览 ZIP，确认后回到新批次，长路径不�
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
 
-test('删除原版后会话保留，隐藏旧出处，范围不会扩大', async (t) => {
+test('旧 ZIP 文档的范围和引用只显示文件名，删除后隐藏出处且范围不会扩大', async (t) => {
   const { browser, db, seedKnowledge } = await lab(t)
-  const doc = await seedKnowledge({ title: '会员权益', body: '优惠券有效期为 7 天。' })
+  const doc = await seedKnowledge({
+    title: '历史资料/会员权益.md',
+    body: '优惠券有效期为 7 天。',
+  })
   await database.indexNextDocument(db)
   const page = await browser(null, 'admin', 'knowledge')
   const scope = page.getByLabel('检索范围')
   await scope.selectOption(doc.id)
+  assert.equal(await scope.locator('option:checked').textContent(), '会员权益.md')
   await page.getByLabel('输入问题').fill('优惠券有效期是多久？')
   await page.getByRole('button', { name: '发送问题' }).click()
   const log = page.getByRole('log')
   await log.getByRole('paragraph').filter({ hasText: '7 天' }).waitFor()
+  assert.match(await log.innerText(), /会员权益\.md · 第 1 段/)
+  assert.doesNotMatch(await log.innerText(), /历史资料/)
   await page.getByRole('tab', { name: '文档管理' }).click()
   await page.getByRole('button', { name: /删除.*会员权益/ }).click()
   await page.getByRole('button', { name: '确认删除' }).click()

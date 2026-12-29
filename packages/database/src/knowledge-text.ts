@@ -1,3 +1,8 @@
+// ZIP imports keep their relative path as the version key, including older documents.
+export function knowledgeTitle(path: string) {
+  return /\.md$/i.test(path) ? path.slice(path.lastIndexOf('/') + 1) : path
+}
+
 // Share the index's literal Chinese bigrams and alphanumeric terms across both query paths.
 export function searchTerms(text: string) {
   const normalized = text.normalize('NFKC').toLowerCase()

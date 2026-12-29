@@ -36,7 +36,7 @@ test('保留中文名称、完整正文与空格，普通 Markdown 不受单篇�
   ])
 })
 
-test('ZIP 只读取各层级 Markdown，保留相对路径，忽略图片和嵌套压缩包', async () => {
+test('ZIP 只取 Markdown 文件名，忽略图片和嵌套压缩包，错误提示也不带目录', async () => {
   const archive = await zip([
     ['README.md', '总览'],
     ['规则/会员/README.MD', '会员政策'],
@@ -45,8 +45,10 @@ test('ZIP 只读取各层级 Markdown，保留相对路径，忽略图片和嵌�
   ])
   assert.deepEqual(await read([archive]), [
     { title: 'README.md', body: '总览' },
-    { title: '规则/会员/README.MD', body: '会员政策' },
+    { title: 'README.MD', body: '会员政策' },
   ])
+  await rejected([await zip([['目录/空.md', '  ']])], /^空\.md .*空/)
+  await rejected([await zip([['目录/无效.md', [0xff]]])], /^无效\.md .*UTF-8/)
 })
 
 test('从服务端临时文件读取正文及以 ./ 开头的 ZIP 目录，不使用磁盘名称作标题', async (t) => {
@@ -60,7 +62,7 @@ test('从服务端临时文件读取正文及以 ./ 开头的 ZIP 目录，不�
   const archive = await zip([['./目录/说明.md', '简介']])
   await writeFile(path, archive.buffer)
   assert.deepEqual(await read([{ originalname: '包.zip', path }]), [
-    { title: '目录/说明.md', body: '简介' },
+    { title: '说明.md', body: '简介' },
   ])
 })
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { BadRequestException } from '@nestjs/common'
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js'
+import { knowledgeTitle } from '@flowpilot/database'
 import { readFile } from 'node:fs/promises'
 
 type Upload = { originalname: string } & ({ path: string } | { buffer: Uint8Array })
@@ -50,7 +51,12 @@ async function text(file: Upload) {
   }
 }
 
-export type Source = { title: string; digest: string; read: () => Promise<string> }
+export type Source = {
+  path: string
+  title: string
+  digest: string
+  read: () => Promise<string>
+}
 export async function readKnowledgeFiles(files: Upload[]) {
   if (!files?.length) throw new BadRequestException('请选择 Markdown 文件或一个 ZIP。')
   const zipped = files.length === 1 && /\.zip$/i.test(files[0]!.originalname)
@@ -59,15 +65,16 @@ export async function readKnowledgeFiles(files: Upload[]) {
   const rejected: string[] = []
   for await (const file of zipped ? unpack(files[0]!) : files) {
     if (names.size >= 200) throw new BadRequestException('每批最多导入 200 篇 Markdown。')
-    const title = file.originalname.normalize('NFC')
-    if (!markdown.test(title))
+    const path = file.originalname.normalize('NFC')
+    if (!markdown.test(path))
       throw new BadRequestException('请选择 Markdown 文件或单独上传一个 ZIP。')
-    if (/[\p{Cc}\uFFFD]/u.test(title) || (!zipped && /[\\/]|^[a-z]:/i.test(title))) {
+    if (/[\p{Cc}\uFFFD]/u.test(path) || (!zipped && /[\\/]|^[a-z]:/i.test(path))) {
       throw new BadRequestException('文件名无效，请重命名后重试。')
     }
-    if (names.has(title))
+    if (names.has(path))
       throw new BadRequestException('同一批次中存在同名文件，请重命名后重试。')
-    names.add(title)
+    names.add(path)
+    const title = knowledgeTitle(path)
     const body = await text(file)
     if (body === null || body.includes('\0')) {
       rejected.push(title + '  请使用有效的 UTF-8 文本。')
@@ -77,6 +84,7 @@ export async function readKnowledgeFiles(files: Upload[]) {
       // Only hold the digest between preview checks. Direct uploads can exceed the ZIP budget.
       const digest = createHash('sha256').update(body).digest('hex')
       sources.push({
+        path,
         title,
         digest,
         read: async () => {

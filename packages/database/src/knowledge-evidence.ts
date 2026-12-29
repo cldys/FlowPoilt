@@ -1,6 +1,6 @@
 import type { Citation } from '@flowpilot/contracts'
 import type { DataSource } from 'typeorm'
-import { searchTerms } from './knowledge-text'
+import { knowledgeTitle, searchTerms } from './knowledge-text'
 
 // Apply permissions before either retrieval branch. The same guard is used for direct links.
 export const visibleDocs = "(d.visibility='public' OR ($2::boolean AND d.owner_id=$1))"
@@ -104,7 +104,13 @@ export async function evidenceContext(
     if (seen.has(key(row)) || row.passage.length > remaining) continue
     seen.add(key(row))
     const { id, ordinal, title, passage } = row
-    const citation: Citation = { id, ordinal, title, passage, quote: passage }
+    const citation: Citation = {
+      id,
+      ordinal,
+      title: knowledgeTitle(title),
+      passage,
+      quote: passage,
+    }
     if (row.main && row.pos <= ranked.length)
       citation.rerankScore = ranked[row.pos - 1]!.rerankScore
     evidence.push(citation)

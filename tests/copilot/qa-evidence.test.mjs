@@ -77,8 +77,9 @@ test('语义前 40 与词项前 20 合并，按重排顺序保留主段和有限
     { length: 22 },
     (_, i) => '手册' + i + (i === 19 ? '重点' : '') + '乙'.repeat(455),
   )
-  await add('长文', rows.concat(matches).join('\n'))
+  await add('导入文档/长文.md', rows.concat(matches).join('\n'))
   const result = await ask('手册')
+  assert.equal(result.evidence[0].title, '长文.md')
   assert.equal(result.vector, 40)
   assert.equal(result.lexical, 20)
   assert.equal(result.unique, 60)

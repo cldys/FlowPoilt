@@ -1,10 +1,10 @@
 import type { DataSource } from 'typeorm'
 import { recordRetrieval, type Retrieval } from './dashscope'
 import type { Citation } from '@flowpilot/contracts'
-import { features, passages } from './knowledge-text'
+import { features, knowledgeTitle, passages } from './knowledge-text'
 import { cloudCandidates, evidenceContext, visibleDocs } from './knowledge-evidence'
 
-export { visibleDocs }
+export { knowledgeTitle, visibleDocs }
 
 export function paragraphNumbers(body: string) {
   return Array.from(passages(body), (part) => part.paragraph)
@@ -130,7 +130,9 @@ export async function currentCitations(
     [owner, admin, citations.map((c) => c.id)],
   )
   const available = new Set(docs.map((d) => d.id))
-  return citations.filter((c) => available.has(c.id))
+  return citations
+    .filter((c) => available.has(c.id))
+    .map((c) => ({ ...c, title: knowledgeTitle(c.title) }))
 }
 function selectQuotes(rows: Hit[], question: string, statementsOnly = false) {
   const results: Citation[] = []

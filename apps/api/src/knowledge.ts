@@ -19,10 +19,11 @@ import {
   knowledgeAsk,
   knowledgeDelete,
   knowledgeQuestion,
+  type KnowledgeDoc,
   type KnowledgeStage,
 } from '@flowpilot/contracts'
 import { askKnowledge, conversation, deleteConversation } from './knowledge-sessions'
-import { retrieve, visibleDocs, RetrievalError } from '@flowpilot/database'
+import { knowledgeTitle, retrieve, visibleDocs, RetrievalError } from '@flowpilot/database'
 import { Actor, Needs, SessionGuard, type Session } from './auth'
 import { ImportFiles, importDocuments, manageDocuments, type Upload } from './knowledge-import'
 import { Services } from './services'
@@ -42,14 +43,14 @@ export class KnowledgeController {
   @Get()
   async list(@Actor() user: Session) {
     const db = await this.services.connect()
-    const documents = await db.query(
+    const documents: KnowledgeDoc[] = await db.query(
       `SELECT id,title,visibility,status,cloud,created_at AS "createdAt",batch_id AS "batchId",
         replaces_id AS "replacesId",error FROM knowledge_docs d WHERE ${visibleDocs} ORDER BY created_at DESC,id`,
       [user.profile.id, admin(user)],
     )
     return {
       canUpload: admin(user),
-      documents,
+      documents: documents.map((doc) => ({ ...doc, title: knowledgeTitle(doc.title) })),
       cloudEnabled: !!this.services.retrieval,
       generationEnabled:
         !!this.services.retrieval && this.services.gateway?.provider === 'deepseek',
@@ -203,7 +204,7 @@ export class KnowledgeController {
       [user.profile.id, admin(user), id],
     )
     if (!doc) throw new NotFoundException()
-    return doc
+    return { ...doc, title: knowledgeTitle(doc.title) }
   }
   @Post('search')
   async search(@Actor() user: Session, @Body() body: unknown) {

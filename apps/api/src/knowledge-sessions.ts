@@ -12,7 +12,13 @@ import type {
   KnowledgeTurn,
   KnowledgeStage,
 } from '@flowpilot/contracts'
-import { answerKnowledge, type Gateway, visibleDocs, type Retrieval } from '@flowpilot/database'
+import {
+  answerKnowledge,
+  knowledgeTitle,
+  type Gateway,
+  visibleDocs,
+  type Retrieval,
+} from '@flowpilot/database'
 
 import {
   groundedAnswer,
@@ -82,7 +88,7 @@ function toTurn(row: Turn, useChunks = false): KnowledgeTurn {
     const hits = local ? (turn.local ??= []) : turn.citations
     hits.push({
       id,
-      title,
+      title: knowledgeTitle(title),
       passage,
       ordinal: useChunks ? chunk : ordinal,
       quote: passage.slice(start, end),

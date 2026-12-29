@@ -49,7 +49,10 @@ export const ImportFiles = () =>
     }),
   )
 
-type Version = Pick<KnowledgeDoc, 'id' | 'title' | 'status' | 'replacesId'> & { digest: string }
+type Version = Pick<KnowledgeDoc, 'id' | 'status' | 'replacesId'> & {
+  path: string
+  digest: string
+}
 
 // Compare only public documents. A private namesake must never leak through a preview.
 async function compare(
@@ -58,10 +61,10 @@ async function compare(
   { sources, rejected }: Awaited<ReturnType<typeof readKnowledgeFiles>>,
 ) {
   const existing: Version[] = await tx.query(
-    `SELECT id, title, status, replaces_id AS "replacesId",
+    `SELECT id, title AS path, status, replaces_id AS "replacesId",
       encode(sha256(convert_to(body,'UTF8')),'hex') AS digest
      FROM knowledge_docs WHERE visibility='public' AND title=ANY($1::text[])`,
-    [sources.map((d) => d.title)],
+    [sources.map((d) => d.path)],
   )
   const preview: KnowledgePreview = {
     token: '',
@@ -73,8 +76,8 @@ async function compare(
   const changes: { source: Source; previous?: string; failed?: string }[] = []
   const fingerprint = createHash('sha256').update(actor).update(JSON.stringify(rejected))
   for (const source of sources) {
-    const { title, digest } = source
-    const matches = existing.filter((d) => d.title === title)
+    const { path, title, digest } = source
+    const matches = existing.filter((d) => d.path === path)
     const current = matches.find((d) => d.status === 'ready')
     const task = matches.find((d) => d.status !== 'ready')
     if (
@@ -83,7 +86,7 @@ async function compare(
     ) {
       throw new ConflictException('存在多份同名文档，请先处理重名后重新选择文件。')
     }
-    fingerprint.update(JSON.stringify([title, digest, current?.id, task?.id, task?.status]))
+    fingerprint.update(JSON.stringify([path, digest, current?.id, task?.id, task?.status]))
     if (task && task.status !== 'failed' && task.digest !== digest) {
       throw new ConflictException('同名文档正在处理中，请完成或删除任务后重新选择文件。')
     }
@@ -122,8 +125,8 @@ export async function importDocuments(
     await checkManager(db.manager, actor)
     const { preview } = await compare(db.manager, actor, batch)
     // Advisory only. A different path never changes the version being replaced.
-    const existing: { title: string; digest: string }[] = await db.query(
-      `SELECT title,digest FROM (
+    const existing: { path: string; digest: string }[] = await db.query(
+      `SELECT title AS path,digest FROM (
         SELECT title,encode(sha256(convert_to(body,'UTF8')),'hex') AS digest
         FROM knowledge_docs WHERE visibility='public'
       ) d WHERE digest=ANY($1::text[])`,
@@ -131,7 +134,7 @@ export async function importDocuments(
     )
     const candidates = [...existing, ...batch.sources]
     const duplicates = batch.sources.filter((d) =>
-      candidates.some((c) => c.title !== d.title && c.digest === d.digest),
+      candidates.some((c) => c.path !== d.path && c.digest === d.digest),
     )
     if (duplicates.length) preview.duplicates = duplicates.map((d) => d.title)
     return preview
@@ -153,7 +156,7 @@ export async function importDocuments(
       await tx.query(
         `INSERT INTO knowledge_docs(id, owner_id, title, body, visibility, cloud, batch_id, replaces_id)
          VALUES($1,$2,$3,$4,'public',true,$5,$6)`,
-        [id, actor, source.title, await source.read(), batchId, previous ?? null],
+        [id, actor, source.path, await source.read(), batchId, previous ?? null],
       )
       ids.push(id)
     }

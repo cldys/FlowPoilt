@@ -21,8 +21,8 @@ function Changes({ preview }: { preview: KnowledgePreview }) {
       </summary>
       <ul>
         {groups.flatMap(({ label, names }) =>
-          names.map((name) => (
-            <li key={label + name} data-error={names === preview.rejected}>
+          names.map((name, index) => (
+            <li key={label + index} data-error={names === preview.rejected}>
               <b>{label}</b>
               {name}
             </li>
@@ -130,7 +130,7 @@ export function KnowledgeImport({ cloudEnabled, submitted, refresh }: Props) {
           <>
             <small>
               每批最多 200 篇。ZIP 解压后最多 20 MB，只导入各级目录中的 .md
-              文件，以相对路径命名。
+              文件。文档只显示文件名，不同目录的同名文件分别导入。
             </small>
             <div className="importScope">
               <b>工作区公开 · 百炼向量检索与重排</b>
@@ -155,8 +155,8 @@ export function KnowledgeImport({ cloudEnabled, submitted, refresh }: Props) {
                         </summary>
                         仍按各自路径导入，不会自动合并或删除。
                         <ul>
-                          {preview.duplicates.map((name) => (
-                            <li key={name}>{name}</li>
+                          {preview.duplicates.map((name, index) => (
+                            <li key={index}>{name}</li>
                           ))}
                         </ul>
                       </details>
