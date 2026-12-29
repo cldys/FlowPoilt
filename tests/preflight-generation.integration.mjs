@@ -7,6 +7,37 @@ import { withHttp } from './http-fixture.mjs'
 import { fixture } from './runtime-fixture.mjs'
 import { candidate, controlledOnline, rehearsalRequest } from './preflight-fixture.mjs'
 
+test('AI 用例按触发事件绑定预期和可选风险，旧记录兼容', () => {
+  const sample = candidate(c.template('reward').definition)
+  const old = { ...sample, id: 'trial', origin: 'AI', name: sample.sample.name }
+  delete old.risk
+  delete old.sample.expected
+  assert.ok(c.rehearsalScene.safeParse(old).success)
+  const ai = {
+    ...old,
+    expectationSource: 'ai',
+    risk: { eventId: 'E1', field: 'couponsFen' },
+    sample: {
+      ...old.sample,
+      expected: [
+        { eventId: 'E1', userId: 'A', orderId: 'O1', couponsFen: [2000], points: 0, sms: 0 },
+      ],
+    },
+  }
+  assert.ok(c.rehearsalScene.safeParse(ai).success)
+  for (const patch of [
+    { sample: old.sample },
+    { expectationSource: undefined },
+    { editedFields: [ai.risk] },
+    { editedFields: [{ ...ai.risk, eventId: 'missing' }] },
+    { risk: { ...ai.risk, eventId: 'missing' } },
+    { question: undefined },
+    { risk: undefined },
+  ])
+    assert.equal(c.rehearsalScene.safeParse({ ...ai, ...patch }).success, false)
+  assert.ok(c.rehearsalScene.safeParse({ ...ai, risk: undefined, question: undefined }).success)
+})
+
 async function usingModel(t, reply, run, source = 'reward') {
   const prompts = controlledOnline(t, reply)
   await withHttp(t, async (ctx) => {
@@ -37,6 +68,28 @@ async function usingModel(t, reply, run, source = 'reward') {
   })
 }
 
+test('支付用例允许模型用结束节点代号说明拒绝分支，核对金额边界且不泄露文案', async (t) => {
+  await usingModel(
+    t,
+    (context) => {
+      const scene = candidate(context, 9999)
+      const no = context.edges.find(
+        (e) => e.source === scene.targetNodeId && e.sourcePort === 'no',
+      )
+      scene.sample.expected[0].reason = no.target
+      return { scenes: [scene] }
+    },
+    async ({ send, prompts }) => {
+      const reply = (await send()).at(-1)
+      assert.equal(reply.type, 'done', reply.text)
+      assert.equal(reply.scenes[0].sample.expected[0].reason, '未达标')
+      assert.equal(reply.scenes[0].sample.expected[0].endNodeId, 'excluded')
+      assert.doesNotMatch(JSON.stringify(prompts), /未达标/)
+      assert.match(prompts[0].messages[0].content, /gt.*严格大于/)
+    },
+  )
+})
+
 test('无原文，自定义未保存配置、金额上下差一分、脱敏、目标和重试不重复调用', async (t) => {
   await usingModel(
     t,
@@ -60,7 +113,7 @@ test('无原文，自定义未保存配置、金额上下差一分、脱敏、�
       assert.equal(done.type, 'done', done.text)
       assert.equal(done.generation.requested, 3)
       assert.equal(done.generation.batches, 1)
-      assert.equal(done.call.promptVersion, 'preflight-v3')
+      assert.equal(done.call.promptVersion, 'preflight-v4')
       assert.equal(done.call.outputTokens, 222)
       assert.deepEqual(
         done.scenes.map((s) => s.sample.events[0].paidAmountFen),
@@ -68,8 +121,19 @@ test('无原文，自定义未保存配置、金额上下差一分、脱敏、�
       )
       assert.ok(
         done.scenes.every(
-          (s) => s.targetNodeId === 'condition' && s.check === 'business' && !s.sample.expected,
+          (s) =>
+            s.targetNodeId === 'condition' &&
+            s.check === 'business' &&
+            s.expectationSource === 'ai',
         ),
+      )
+      assert.deepEqual(
+        done.scenes.map((s) => s.sample.expected[0].couponsFen),
+        [[], [], [2000]],
+      )
+      assert.deepEqual(
+        done.scenes.map((s) => s.risk?.eventId),
+        [undefined, 'E1', undefined],
       )
       assert.ok(events.some((e) => e.type === 'tool' && e.scenes?.length === 3))
       const body = prompts[0],
@@ -160,6 +224,10 @@ test('跨批去重、无效项剔除、完整回复只补一次、20 个目标�
       duplicate.sample.events[0].occurredAt = duplicate.sample.initialState.startAt
       duplicate.sample.events[0].eventId = 'Changed'
       duplicate.sample.events[0].orderId = 'Changed'
+      duplicate.sample.expected[0].eventId = 'Changed'
+      duplicate.sample.expected[0].orderId = 'Changed'
+      duplicate.sample.expected[0].couponsFen = []
+      duplicate.risk.eventId = 'Changed'
       return {
         scenes: [
           base,
@@ -248,6 +316,8 @@ test('增补按指定重点和未安排的方向分配目标，不重复已生�
         name: '已有三档金额',
         scenes: [10000, 9999, 10001].map((amount) => ({
           ...candidate(input.document.definition, amount),
+          risk: undefined,
+          question: undefined,
           id: 's' + amount,
           name: '内部场景',
           origin: '手动',
@@ -290,6 +360,16 @@ test('累计消费查询接受辅助支付和历史订单，未读取订单数�
         occurredAt: initialState.startAt,
       })
       if (!context.angles.includes('金额边界')) events.pop()
+      s.sample.expected = [
+        {
+          eventId: 'join',
+          userId: 'A',
+          couponsFen: [2000],
+          points: 100,
+          sms: 0,
+          reason: context.nodes.find((n) => n.type === 'end').id,
+        },
+      ]
       s.angles = ['条件分支']
       return { scenes: [s] }
     },
@@ -310,17 +390,14 @@ test('累计消费查询接受辅助支付和历史订单，未读取订单数�
   )
 })
 
-test('拒绝错误触发、无效用户、虚构节点用途、伪造预期与错误时序，保留有效项', async (t) => {
+test('拒绝错误触发、无效用户、虚构节点用途、伪造来源与错误时序', async (t) => {
   const invalid = [
     (s) => (s.sample.events[0].type = 'manual'),
     (s) => (s.sample.events[0].userId = 'UNKNOWN'),
     (s) => (s.sample.events[0].paidAmountFen = 0.01),
     (s) => (s.sample.events[0].occurredAt = '2025-01-01T00:00:00Z'),
     (s) => s.sample.events.push({ ...s.sample.events[0] }),
-    (s) =>
-      (s.sample.expected = [
-        { eventId: 'E1', userId: 'A', orderId: 'O1', couponsFen: [2000], points: 0, sms: 0 },
-      ]),
+    (s) => (s.expectationSource = 'ai'),
     (s) => (s.check = 'stock'),
     (s) => (s.angles = ['无关方向']),
     (s) =>
@@ -346,6 +423,82 @@ test('拒绝错误触发、无效用户、虚构节点用途、伪造预期与�
       assert.equal(err.type, 'error')
       assert.match(err.text, /有效|可用|可执行/)
       assert.equal(prompts.length, 2)
+    },
+  )
+})
+
+test('预期必须完整对应触发事件，拒收缺失、重复、错配、编造的结束原因和无关风险', async (t) => {
+  const invalid = [
+    (s) => delete s.sample.expected,
+    (s) => s.sample.expected.push(s.sample.expected[0]),
+    (s) => (s.sample.expected[0].userId = 'B'),
+    (s) => (s.sample.expected[0].orderId = 'O2'),
+    (s) => (s.sample.expected[0].eventId = 'E2'),
+    (s) => delete s.sample.expected[0].reason,
+    (s) => (s.sample.expected[0].endNodeId = 'issued'),
+    (s) => (s.editedFields = [{ eventId: 'E1', field: 'reason' }]),
+    (s) => (s.sample.expected[0].reason = '发券完成'),
+    (s) => (s.sample.expected[0].reason = s.targetNodeId),
+    (s) => (s.risk.field = 'sms'),
+    (s) => delete s.question,
+    (s) => s.sample.events.push({ ...s.sample.events[0], eventId: 'E2', orderId: 'O2' }),
+  ]
+  await usingModel(
+    t,
+    (context) => ({
+      scenes: invalid.splice(0, 5).map((change) => {
+        const s = candidate(context)
+        change(s)
+        return s
+      }),
+    }),
+    async ({ send, prompts }) => {
+      const total = invalid.length
+      while (invalid.length) {
+        const err = (await send({ rehearsal: rehearsalRequest(5) })).at(-1)
+        assert.equal(err.type, 'error')
+        assert.match(err.text, /有效/)
+      }
+      assert.equal(prompts.length, Math.ceil(total / 10) * 2)
+    },
+  )
+})
+
+test('多笔预期按实际触发顺序展示，拒收零元券与模型附加的调试断言', async (t) => {
+  await usingModel(
+    t,
+    (context) => {
+      if (context.batch > 1) return { scenes: [] }
+      const multiple = candidate(context, 10001)
+      const second = candidate(context, 9999)
+      multiple.sample.events.push({
+        ...second.sample.events[0],
+        eventId: 'E2',
+        orderId: 'O2',
+        occurredAt: '2026-12-16T08:01:00+08:00',
+      })
+      multiple.sample.expected.unshift({
+        ...second.sample.expected[0],
+        eventId: 'E2',
+        orderId: 'O2',
+      })
+      second.sample.expected[0].couponsFen = [0]
+      const extra = [{ path: ['paid'] }, { actions: [] }, { pointEntries: 0 }].map((fields) => {
+        const scene = candidate(context, 9999)
+        Object.assign(scene.sample.expected[0], fields)
+        return scene
+      })
+      return { scenes: [multiple, second, ...extra] }
+    },
+    async ({ send }) => {
+      const done = (await send({ rehearsal: rehearsalRequest(5) })).at(-1)
+      assert.equal(done.type, 'done', done.text)
+      assert.deepEqual(
+        done.scenes[0].sample.expected.map((e) => e.eventId),
+        ['E1', 'E2'],
+      )
+      assert.equal(done.generation.invalid, 4)
+      assert.equal(done.scenes.length, 1)
     },
   )
 })
@@ -408,9 +561,20 @@ test('召回生成按当前条件和复查窗口规划，拒绝无关方向和�
           angles: ['未登录天数'],
           check: 'business',
           question: '此时是否应收到提醒？',
+          risk: { eventId: 'M', field: 'sms' },
           targetNodeId: context.nodes.find((n) => n.type === 'condition').id,
           sample: {
             name: '恰好 30 天',
+            expected: [
+              {
+                eventId: 'M',
+                userId: 'A',
+                couponsFen: [],
+                points: 0,
+                sms: 0,
+                reason: context.nodes.find((n) => n.type === 'end').id,
+              },
+            ],
             initialState: {
               startAt: '2026-12-31T10:00:00+08:00',
               openingStock: 0,
@@ -436,11 +600,15 @@ test('召回生成按当前条件和复查窗口规划，拒绝无关方向和�
       assert.match(summary, /回访/)
       assert.match(summary, /复查|到期/)
       assert.match(summary, /259200[01]/)
+      const { goals, entry } = JSON.parse(summary)
+      assert.match(goals.join(' '), /2026-11-01T08:00:00/)
+      assert.match(entry, /2026-10-31T08:00:00/)
       assert.doesNotMatch(
         summary,
         /最近 90 天的|高频|库存不足|积分|召回成功|未召回|classify.category/,
       )
       assert.equal(done.scenes[0].targetNodeId, 'dormant')
+      assert.equal(done.scenes[0].sample.expected[0].reason, '无需召回')
     },
     'recall',
   )

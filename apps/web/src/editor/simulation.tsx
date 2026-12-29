@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ChevronsUp, ChevronsDown, FlaskConical, X } from 'lucide-react'
 import {
+  simulationExample,
   type RehearsalSave,
   type RehearsalSetSnapshot,
   type RehearsalSet,
@@ -319,12 +320,26 @@ export function SimulationLab({
   }
   const manual = (s: RehearsalScene) => {
     if (config?.mode === 'new') return void save([s], title)
-    if (set)
-      void save(
-        form?.initial
-          ? set.scenes.map((old) => (s.id === old.id ? s : old))
-          : [...set.scenes, s],
-      )
+    if (!set) return
+    const initial = form?.initial
+    if (!initial) return void save([...set.scenes, s])
+    // The form shows effective values, including answers from earlier runs.
+    // Metadata-only edits must keep the original sample and its review identity.
+    const before = simulationExample.parse({ ...initial.sample, name: s.name })
+    const metadataOnly = JSON.stringify(before) === JSON.stringify(s.sample)
+    void save(
+      set.scenes.map((old) => {
+        if (s.id !== old.id) return old
+        if (!metadataOnly) return s
+        return {
+          ...old,
+          name: s.name,
+          purpose: s.purpose,
+          angles: s.angles,
+          sample: { ...old.sample, name: s.name },
+        }
+      }),
+    )
   }
   function display(r: RehearsalRun) {
     switchTab('本次预演')

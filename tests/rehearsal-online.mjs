@@ -49,7 +49,10 @@ function controlledBatch(context) {
     if (context.nodes.some((n) => n.type === 'paid')) return scene
     scene.angles = ['未登录天数']
     scene.purpose = '核对未登录门槛'
-    scene.question = '这次应发提醒吗？'
+    if (offset === 0) {
+      scene.question = '恰好 30 天未登录时也应发提醒吗？'
+      scene.risk = { eventId: 'E1', field: 'sms' }
+    }
     const { initialState } = scene.sample
     const elapsed = 30 * 86400 + offset
     scene.sample.name = '未登录 ' + elapsed + ' 秒'
@@ -58,6 +61,17 @@ function controlledBatch(context) {
     ).toISOString()
     scene.sample.events = [
       { type: 'manual', userId: 'A', eventId: 'E1', occurredAt: initialState.startAt },
+    ]
+    const ends = context.nodes.filter((n) => n.type === 'end')
+    scene.sample.expected = [
+      {
+        eventId: 'E1',
+        userId: 'A',
+        couponsFen: [],
+        points: 0,
+        sms: offset > 0 ? 1 : 0,
+        reason: offset > 0 ? ends.at(-1).id : ends[0].id,
+      },
     ]
     return scene
   })
@@ -122,10 +136,28 @@ async function generate(t, { api, token, request }, flow, document, count) {
         call.attempt === i + 1 &&
         call.messageId === last.messageId &&
         call.status === 'completed' &&
-        call.promptVersion === 'preflight-v3',
+        call.promptVersion === 'preflight-v4',
     ),
   )
-  assert.ok(scenes.every((s) => s.check && s.targetNodeId && !s.sample.expected))
+  for (const { check, targetNodeId, expectationSource, sample } of scenes) {
+    assert.ok(check && targetNodeId)
+    assert.equal(expectationSource, 'ai')
+    const trigger = document.definition.nodes.some((n) => n.type === 'paid')
+      ? 'order.paid'
+      : 'manual'
+    const ids = sample.events.filter((e) => e.type === trigger).map((e) => e.eventId)
+    assert.ok(ids.length > 0)
+    assert.deepEqual(sample.expected.map((e) => e.eventId).sort(), ids.sort())
+    assert.ok(
+      sample.expected.every((e) =>
+        document.definition.nodes.some((n) => n.type === 'end' && n.id === e.endNodeId),
+      ),
+    )
+    if (trigger === 'manual')
+      assert.ok(
+        sample.expected.every((e) => ['无需召回', '召回成功', '未召回'].includes(e.reason)),
+      )
+  }
   t.diagnostic(
     JSON.stringify({
       ...generation,
@@ -159,6 +191,10 @@ async function runAll(api, set, definitionSnapshot) {
   assert.equal(run.summary.pending, 0)
   assert.deepEqual(run.definitionSnapshot, definitionSnapshot)
   assert.deepEqual(run.sceneIds, sceneIds)
+  for (const result of run.results) {
+    const scene = set.scenes.find((s) => s.id === result.sceneId)
+    assert.equal(result.assertions.length, scene.sample.expected.length)
+  }
   return run
 }
 
@@ -208,11 +244,15 @@ for (const [name, count] of [
           ...generated,
         })
         assert.deepEqual(set.scenes, generated.scenes)
+        assert.deepEqual(await ctx.db.query('SELECT id FROM rehearsal_runs'), [])
         const first = await runAll(api, set, definition)
         t.diagnostic(
           JSON.stringify({
             saved: set.scenes.length,
             first: first.summary,
+            differences: first.results.flatMap((result) =>
+              result.assertions.flatMap((a) => a.differences.map((d) => d.field)),
+            ),
             branches: c.rehearsalBranches(first),
           }),
         )

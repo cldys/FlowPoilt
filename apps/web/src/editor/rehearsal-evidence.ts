@@ -1,5 +1,6 @@
 import {
   registry,
+  caseExpectations,
   checkText,
   workflowAngles,
   recommendScenes,
@@ -18,7 +19,8 @@ const rowsByScene = (run: RehearsalRun) =>
 
 // A proposed angle only identifies candidates. Check that the event and trace actually exercised it.
 function observed(angle: string, scene: RehearsalScene, result: RehearsalResult) {
-  const { initialState, events, expected = [] } = scene.sample
+  const { initialState, events } = scene.sample
+  const expected = caseExpectations(scene, result.criteria) ?? []
   const { steps, actions } = result.state
   const field = (key: string) =>
     steps.some(
@@ -191,7 +193,16 @@ export function coverage(run: RehearsalRun): Row[] {
         missing.push(scene.name + (result.status === 'failed' ? '执行失败' : '未设预期'))
       } else if (!observed(angle, scene, result))
         missing.push(scene.name + '缺少对应轨迹或预期')
-      else if (mismatchFor(angle, result)) {
+      else if (scene.expectationSource === 'ai' && result.verdict === 'risk') {
+        uncertain = true
+        missing.push(scene.name + ' · 已到达，待确认')
+      } else if (result.verdict === 'unverified')
+        missing.push(scene.name + ' · 缺少目标轨迹或核对依据')
+      else if (
+        scene.expectationSource === 'ai'
+          ? result.verdict === 'failed'
+          : mismatchFor(angle, result)
+      ) {
         mismatch = true
         proofs.push(scene.name + '（有偏差）')
       } else proofs.push(scene.name)
@@ -260,11 +271,11 @@ export function groupRisks(run: RehearsalRun) {
         : row.status !== 'different' && row.status !== 'failed'
     )
       continue
-    const cause = row.assertions?.flatMap((a) => a.differences)[0]
-    const check = row.checks?.find((c) => c.status === 'failed' || c.status === 'risk')
-    const key = cause
-      ? cause.nodeId + ' · ' + cause.message
-      : row.error || (check ? check.nodeId + ' · ' + check.message : row.sceneId)
+    const cause =
+      row.checks?.find((c) => c.status === 'failed') ??
+      row.checks?.find((c) => c.status === 'risk') ??
+      row.assertions?.flatMap((a) => a.differences)[0]
+    const key = row.error || (cause ? cause.nodeId + ' · ' + cause.message : row.sceneId)
     const group = groups.get(key) ?? []
     group.push(row)
     groups.set(key, group)
@@ -297,6 +308,13 @@ export function benefits(run: RehearsalRun) {
     for (const { actual, eventId } of result.assertions ?? []) {
       const want = scene.sample.expected?.find((e) => e.eventId === eventId)
       if (!want) continue
+      // Questions and carried answers have their own checks above. Never
+      // count a disputed or superseded prediction a second time.
+      const checked = (field: string) =>
+        result.checks?.some((c) => c.eventId === eventId && c.field === field)
+      if (!checked('points')) sum('积分', actual.points - want.points)
+      if (!checked('sms')) sum('短信', actual.sms - want.sms)
+      if (checked('couponsFen')) continue
       const expected = [...want.couponsFen]
       for (const action of result.state.actions) {
         if (
@@ -310,8 +328,6 @@ export function benefits(run: RehearsalRun) {
         else expected.splice(index, 1)
       }
       for (const n of expected) sum(n / 100 + ' 元券', -1)
-      sum('积分', actual.points - want.points)
-      sum('短信', actual.sms - want.sms)
     }
   }
   return [...amounts].map(([label, n]) => label + ' × ' + n)

@@ -15,6 +15,8 @@ function seconds(n: WorkflowNode) {
   ]
 }
 
+export const sampleStart = '2026-12-01T08:00:00+08:00'
+
 type Boundary = { field: string; values: number[]; unit: string }
 
 // Goals describe independent input dimensions, never a scene or its answer. Each
@@ -32,6 +34,14 @@ function focusPlan(
   )
   for (const target of waiting) {
     for (const edge of edges) if (edge.target === target) waiting.add(edge.source)
+  }
+  // Keep the example clock consistent across month boundaries. An absolute
+  // wait has its own clock and must not be constrained by this example.
+  const absolute = nodes.some((n) => n.type === 'until')
+  function loginHint(elapsed: number) {
+    if (absolute || !Number.isFinite(elapsed) || elapsed > 36500 * 86400) return ''
+    const wall = new Date(Date.parse(sampleStart) + (28800 - elapsed) * 1000)
+    return '（按示例起点，lastLogin=' + wall.toISOString().slice(0, 19) + '+08:00）'
   }
   const beforeWait = new Set([...waiting].map((id) => ids.get(id)))
   const pending = new Map<string, string[]>()
@@ -65,7 +75,16 @@ function focusPlan(
           ? '未登录天数'
           : '条件分支'
     for (const value of b.values)
-      suggest(b.field + ' 取 ' + value + ' ' + b.unit + '，其他条件满足', angle)
+      suggest(
+        b.field +
+          ' 取 ' +
+          value +
+          ' ' +
+          b.unit +
+          (b.unit === '秒' ? loginHint(value) : '') +
+          '，其他条件满足',
+        angle,
+      )
   }
   let entry: string | undefined
   const variants: { hint: string; tags: string[] }[] = []
@@ -87,7 +106,9 @@ function focusPlan(
             ids.get(n.id) +
             ' 的 yes 分支，lastLogin 建议早于起点 ' +
             (r.value + 1) +
-            ' 天。'
+            ' 天' +
+            loginHint((r.value + 1) * 86400) +
+            '。'
         }
       }
     }

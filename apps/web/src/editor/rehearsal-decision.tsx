@@ -116,7 +116,9 @@ export function Decision({
         <dl>
           <dt>本次输入</dt>
           <dd>
-            {scene.name} · {event.userId} · {behavior(event)} · {time(event.occurredAt)}
+            {scene.name} · {event.userId} ·{' '}
+            {event.type === 'order.paid' ? event.orderId : event.eventId} · {behavior(event)} ·{' '}
+            {time(event.occurredAt)}
           </dd>
           <dt>实际路径</dt>
           <dd>

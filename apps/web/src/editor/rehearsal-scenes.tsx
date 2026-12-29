@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import {
   registry,
+  caseExpectations,
   workflowDefinition,
   type Expectation,
   type RehearsalScene,
@@ -12,6 +13,11 @@ import {
 import { eventNames, triggerEvent } from './scene-form-data'
 import { time } from './rehearsal-history'
 import { Dialog } from './transfer'
+
+export function revealCase(button: HTMLButtonElement) {
+  const row = button.closest('tr')
+  requestAnimationFrame(() => row?.scrollIntoView({ block: 'start' }))
+}
 
 export const behavior = (e: SimulationEvent) =>
   e.type === 'order.paid' ? '支付 ' + e.paidAmountFen / 100 + ' 元' : eventNames[e.type]
@@ -73,6 +79,48 @@ function userSummary(scene: RehearsalScene, definition?: WorkflowDefinition) {
     labels.push('库存 ' + openingStock + ' 张')
   return labels.join(' · ')
 }
+export function CaseInput({
+  scene,
+  definition,
+}: {
+  scene: RehearsalScene
+  definition: WorkflowDefinition
+}) {
+  const { events } = scene.sample
+  const multiple = scene.sample.initialState.users.length > 1
+  return (
+    <>
+      {userSummary(scene, definition)}
+      {events.slice(0, 2).map((event) => (
+        <small key={event.eventId}>
+          {actionTime.format(Date.parse(event.occurredAt))} · {multiple && event.userId + ' · '}
+          {behavior(event)}
+        </small>
+      ))}
+      {events.length > 2 && <small>共 {events.length} 笔事件，详见详情</small>}
+    </>
+  )
+}
+
+export function CaseValues({ values }: { values: Expectation[] }) {
+  return (
+    <>
+      {values.slice(0, 2).map((e) => (
+        <div key={e.eventId}>
+          {values.length > 1 && (
+            <span>
+              {e.userId} · {e.orderId ?? e.eventId} ·{' '}
+            </span>
+          )}
+          {!e.sms && !e.points && !e.couponsFen.length && e.reason && '不发放 · '}
+          {reward(e)}
+        </div>
+      ))}
+      {values.length > 2 && <small>共 {values.length} 笔，详见详情</small>}
+    </>
+  )
+}
+
 export function SceneDetail({
   scene,
   definition,
@@ -89,11 +137,17 @@ export function SceneDetail({
       </div>
       <small>
         检查依据 ·{' '}
-        {expected ? '场景预期' : scene.check ? checkLabels[scene.check] : '执行记录与业务确认'}
+        {scene.expectationSource === 'ai'
+          ? 'AI 建议预期'
+          : expected
+            ? '场景预期'
+            : scene.check
+              ? checkLabels[scene.check]
+              : '执行记录与业务确认'}
         {node && ' · ' + registry[node.type].label + '（' + node.id + '）'}
         {scene.angles.length > 0 && ' · ' + scene.angles.join('、')}
       </small>
-      {!expected && scene.question && <div>待核实 · {scene.question}</div>}
+      {scene.question && <div>待核实 · {scene.question}</div>}
       <div>
         起点 {time(initialState.startAt)} · {userSummary(scene, definition)} · 北京时间
       </div>
@@ -116,11 +170,26 @@ export function SceneDetail({
       {events.map((e) => {
         const want = expected?.find((a) => a.eventId === e.eventId)
         const aux = definition && e.type !== triggerEvent(definition)
+        const end = want?.endNodeId && definition?.nodes.find((n) => n.id === want.endNodeId)
         return (
           <div key={e.eventId}>
             {time(e.occurredAt)}　{e.userId} · {behavior(e)}
             {e.type === 'order.paid' && '（' + e.orderId + '）'}
             {want ? ' → 预期 ' + reward(want) : aux ? ' · 辅助事件' : ''}
+            {want?.endNodeId && (
+              <small>
+                预期结束节点 · {end && end.type === 'end' ? end.config.reason : '原节点'}（
+                {want.endNodeId}）
+              </small>
+            )}
+            {want?.path && (
+              <small>
+                预期路径 · {want.path.map((type) => registry[type].label).join(' → ')}
+              </small>
+            )}
+            {want?.pointEntries !== undefined && (
+              <small>预期积分入账 {want.pointEntries} 次</small>
+            )}
             {want?.actions?.map((a, i) => (
               <small key={i}>
                 　{a.at ? time(a.at) : ''}{' '}
@@ -224,16 +293,10 @@ export function SceneTable({
         )}
         {!unsaved && (
           <>
-            <button disabled={busy} onClick={() => show(true)}>
-              改名
-            </button>
-            <button
-              disabled={busy}
-              onClick={() => save(scenes, set.name.slice(0, 115) + ' 副本', true)}
-            >
-              复制整组
-            </button>
             <span className="rhFill" />
+            {scenes.some((s) => s.expectationSource === 'ai') && (
+              <small>AI 提供建议预期，可在执行前编辑</small>
+            )}
             {undo && (
               <button disabled={busy} onClick={undo}>
                 撤销删除
@@ -280,10 +343,9 @@ export function SceneTable({
                   onChange={(e) => select(e.target.checked ? scenes.map((s) => s.id) : [])}
                 />
               </th>
-              <th>场景名称</th>
-              <th>模拟条件与操作（北京时间）</th>
-              <th>检查目的</th>
-              <th>判断依据</th>
+              <th>用例</th>
+              <th>输入</th>
+              <th>预期结果</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -291,6 +353,28 @@ export function SceneTable({
             {scenes.map((s) => {
               const more = opened === s.id
               const carried = set.carried?.filter((c) => c.sceneId === s.id) ?? []
+              const expected = caseExpectations(s, carried)
+              const resolved = carried.some(
+                (c) => c.eventId === s.risk?.eventId && c.field === s.risk?.field,
+              )
+              const effective =
+                carried.length && expected
+                  ? {
+                      ...s,
+                      sample: { ...s.sample, expected },
+                      ...(s.expectationSource === 'ai' && {
+                        editedFields: [
+                          ...(s.editedFields ?? []),
+                          ...carried.map(({ eventId, field }) => ({ eventId, field })),
+                        ],
+                      }),
+                      ...(resolved && { question: undefined, risk: undefined }),
+                    }
+                  : s
+              const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
+                if (!more) revealCase(event.currentTarget)
+                open(more ? undefined : s.id)
+              }
               return (
                 <Fragment key={s.id}>
                   <tr>
@@ -314,86 +398,93 @@ export function SceneTable({
                         className="rhExpand"
                         title={more ? '收起详情' : '查看详情'}
                         aria-expanded={more}
-                        onClick={() => open(more ? undefined : s.id)}
+                        onClick={toggle}
                       >
                         {more ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                         <span>{s.name}</span>
                       </button>
-                      <small>{s.origin}</small>
+                      {effective.risk && <small className="rhRisk">潜在风险</small>}
                       {unsuitable(s, definition) && (
                         <div className="rhWarning">{unsuitable(s, definition)}</div>
                       )}
                     </td>
                     <td>
-                      {userSummary(s, definition)}
-                      <small>
-                        {actionTime.format(Date.parse(s.sample.events[0]!.occurredAt))} ·{' '}
-                        {s.sample.events.slice(0, 2).map(behavior).join(' → ')}
-                        {s.sample.events.length > 2 && ' 等 ' + s.sample.events.length + ' 笔'}
-                      </small>
+                      <CaseInput scene={s} definition={definition} />
                     </td>
                     <td>
-                      {s.purpose}
-                      <small>{s.angles.join('、')}</small>
-                    </td>
-                    <td>
-                      {s.sample.expected?.slice(0, 2).map(reward).join(' → ') ??
-                        (carried.length
-                          ? '沿用已确认预期'
-                          : s.check && s.check !== 'business'
-                            ? checkLabels[s.check]
-                            : '业务意图待核实')}
-                      {s.sample.expected && s.sample.expected.length > 2 && (
-                        <small>共 {s.sample.expected.length} 笔预期，展开查看全部</small>
+                      {expected ? (
+                        <CaseValues values={expected} />
+                      ) : (
+                        !carried.length &&
+                        (s.check && s.check !== 'business'
+                          ? checkLabels[s.check]
+                          : '业务意图待核实')
                       )}
                       {carried.map((x, i) => (
-                        <small key={i}>{x.label}</small>
+                        <small key={i}>沿用已确认预期 · {x.label}</small>
                       ))}
                     </td>
                     <td>
                       <div className="rhActions">
-                        {(
-                          [
-                            ['编辑', Pencil, () => edit(s), false],
-                            [
-                              '复制',
-                              Copy,
-                              () =>
-                                save([
-                                  ...scenes,
-                                  {
-                                    ...s,
-                                    id: crypto.randomUUID(),
-                                    name: s.name.slice(0, 114) + ' 副本',
-                                    origin: '手工复制',
-                                  },
-                                ]),
-                              full,
-                            ],
-                            ['重新生成', RefreshCw, () => generate(s), disabled],
-                            ['删除', Trash2, () => remove(s.id), scenes.length === 1],
-                          ] as const
-                        ).map(([label, Icon, action, off]) => (
+                        <button aria-expanded={more} onClick={toggle}>
+                          {more ? '收起' : '详情'}
+                        </button>
+                        {!unsaved && (
                           <button
-                            key={label}
-                            title={label + ' ' + s.name}
-                            aria-label={label + ' ' + s.name}
-                            onClick={action}
-                            disabled={busy || unsaved || off}
+                            aria-label={'编辑 ' + s.name}
+                            disabled={busy}
+                            onClick={() => edit(effective)}
                           >
-                            <Icon size={15} />
+                            <Pencil size={14} />
+                            编辑
                           </button>
-                        ))}
+                        )}
                       </div>
                     </td>
                   </tr>
                   {more && (
                     <tr>
-                      <td colSpan={6}>
+                      <td colSpan={5}>
                         <SceneDetail
-                          scene={s}
+                          scene={effective}
                           definition={set.sourceDefinition ?? definition}
                         />
+                        {!unsaved && (
+                          <div className="rhActions">
+                            {(
+                              [
+                                [
+                                  '复制',
+                                  Copy,
+                                  () =>
+                                    save([
+                                      ...scenes,
+                                      {
+                                        ...effective,
+                                        id: crypto.randomUUID(),
+                                        name: s.name.slice(0, 114) + ' 副本',
+                                        origin: '手工复制',
+                                      },
+                                    ]),
+                                  full,
+                                ],
+                                ['重新生成', RefreshCw, () => generate(s), disabled],
+                                ['删除', Trash2, () => remove(s.id), scenes.length === 1],
+                              ] as const
+                            ).map(([label, Icon, action, off]) => (
+                              <button
+                                key={label}
+                                title={label + ' ' + s.name}
+                                aria-label={label + ' ' + s.name}
+                                onClick={action}
+                                disabled={busy || unsaved || off}
+                              >
+                                <Icon size={15} />
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -408,7 +499,7 @@ export function SceneTable({
           选中 {rows.length} 个场景，共 {rows.reduce((n, s) => n + s.sample.events.length, 0)}{' '}
           笔事件
         </b>
-        <small>按当前流程运行 · 各场景互不影响</small>
+        <small>北京时间 · 各用例独立执行</small>
         <span className="rhFill" />
         {!unsaved && (
           <button aria-expanded={moreActions} onClick={() => toggleActions(!moreActions)}>
@@ -417,16 +508,27 @@ export function SceneTable({
           </button>
         )}
         {moreActions && !unsaved && (
-          <button
-            disabled={blocked || rows.length !== 1}
-            title="仅选择一个场景即可调试"
-            onClick={() => start(true)}
-          >
-            高级调试
-          </button>
+          <>
+            <button disabled={busy} onClick={() => show(true)}>
+              改名
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => save(scenes, set.name.slice(0, 115) + ' 副本', true)}
+            >
+              复制整组
+            </button>
+            <button
+              disabled={blocked || rows.length !== 1}
+              title="仅选择一个场景即可调试"
+              onClick={() => start(true)}
+            >
+              高级调试
+            </button>
+          </>
         )}
         <button className="primary" disabled={blocked} onClick={() => start()}>
-          开始预演（{rows.length}）
+          执行用例（{rows.length}）
         </button>
       </footer>
       {renaming && (

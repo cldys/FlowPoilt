@@ -32,7 +32,7 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await show(limit, '设置偏差', '再把限领改成每天一次。会员明天再来，还能领券吗？')
   await button('活动预演').click()
   await page.getByText(/在线生成不可用/).waitFor()
-  assert.ok(await button('生成场景').isDisabled())
+  assert.ok(await button('生成用例').isDisabled())
   await show(button('手动添加'), '手动添加', '离线也能预演。准备两种容易出错的消费场景。')
   const form = page.getByRole('dialog', { name: '手动添加场景' })
   async function purchase(name, purpose, repeat) {
@@ -70,15 +70,26 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await show(
     selected,
     '核对预期',
-    '2 个场景共 3 笔事件。先核对谁该领券、谁不该领，再开始预演。',
+    '2 个场景共 3 笔事件。先核对谁该领券、谁不该领，再执行用例。',
   )
-  await button('开始预演（2）').click()
+  await button('执行用例（2）').click()
   await problems.waitFor()
   await button('全部重新预演').waitFor()
   await page.locator('.rhResult').filter({ hasText: '漏发' }).waitFor()
   await page.locator('.rhResult').filter({ hasText: '多发' }).waitFor()
   await show(problems, '发现偏差', '刚满 100 元的会员漏领一张，次日再次达标的会员多领一张。')
 
+  const threshold = page.locator('.rhResult').filter({ hasText: '恰好满额' })
+  await threshold.getByRole('button', { name: '详情' }).click()
+  const step = threshold.locator('.rhTrail .rhFault').filter({ hasText: '条件判断' })
+  await step.waitFor()
+  assert.match(await step.innerText(), /不满足.*100 元/s)
+  await show(
+    step,
+    '查看详情',
+    '实付 100 元没通过「大于 100 元」的判断。点亮的节点就是排查入口。',
+  )
+  await threshold.getByRole('button', { name: '收起' }).click()
   await button('定位金额判断').click()
   assert.equal(await comparison.inputValue(), 'gt')
   await comparison.selectOption('gte')

@@ -71,3 +71,105 @@
 .rhResult .rhLine > span {
   min-width: 0;
 }
+
+.lab .rhResults {
+  table-layout: fixed;
+}
+.lab :is(.rhScenes, .rhResults) tr {
+  scroll-margin-top: 38px;
+}
+.lab .rhTimeline small {
+  display: inline;
+}
+.rhResults thead th {
+  z-index: 1;
+}
+.rhResults :is(td, th):nth-child(2) {
+  width: 23%;
+  min-width: 0;
+}
+.rhResults :is(td, th):nth-child(5) {
+  width: 17%;
+}
+.rhResults :is(td, th):last-child:not([colspan]) {
+  width: 120px;
+}
+.rhResults td[colspan] {
+  max-width: none;
+  padding: 12px;
+  background: #fafbff;
+}
+.rhResults td:not([colspan]) small {
+  display: block;
+}
+.rhResults .rhResult:hover td:not([colspan]) {
+  background: #f8f9ff;
+}
+.lab .rhMetrics .rhAnalysis {
+  margin-left: auto;
+}
+.lab .rhResults .rhLocate {
+  padding: 3px 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+.lab .rhStatus {
+  display: inline-block;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 3px 8px;
+  color: #455078;
+  background: #f2f4f9;
+}
+.lab .rhStatus.passed {
+  color: #126445;
+  background: #e2f6ed;
+}
+.lab .rhRisk,
+.lab .rhStatus.risk {
+  color: #8a4904;
+  background: #fff5dd;
+}
+.lab .rhStatus.failed,
+.lab .rhStatus.different {
+  color: #982e20;
+  background: #ffece8;
+}
+.lab small.rhRed {
+  color: #a03822;
+}
+.rhCaseDetails {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rhTrail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lab .rhTrail button {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.lab .rhTrail button.rhFault {
+  border-color: #dc9b75;
+  background: #fff7ed;
+}
+
+.rhTrail button small {
+  display: block;
+}
+.rhResults .rhSceneDetail {
+  margin-top: 10px;
+}
+.rhResults .rhFault span {
+  color: #833210;
+}
+.rhCaseDetails .rhOutcomes:empty {
+  display: none;
+}

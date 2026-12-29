@@ -79,7 +79,7 @@ async function repaired(f) {
   await click(page, '从历史场景选择')
   await click(page, '使用这组场景')
   await visible(page, '选中 6 个场景，共 8 笔事件')
-  await click(page, '开始预演（6）')
+  await click(page, '执行用例（6）')
   await visible(page, '失败 2')
   await click(page, '定位金额判断')
   await page.getByLabel('比较方式').last().selectOption('gte')

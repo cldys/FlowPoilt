@@ -1,6 +1,11 @@
 import { z } from 'zod'
-import { rehearsalScene, type RehearsalScene } from './rehearsal'
-import { simulationCommand, type AssertionResult, type SimulationState } from './simulation'
+import { rehearsalScene, reviewField, type RehearsalScene } from './rehearsal'
+import {
+  simulationCommand,
+  type AssertionResult,
+  type Expectation,
+  type SimulationState,
+} from './simulation'
 import { workflowDefinition, type WorkflowDefinition } from './workflow/schema'
 
 const sceneId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
@@ -83,7 +88,7 @@ export type RehearsalSetSnapshot = {
   createdAt: string
   sourceDefinition?: WorkflowDefinition | null
   generation?: z.infer<typeof generation> | null
-  carried?: Array<{ sceneId: string; eventId: string; label: string }>
+  carried?: Array<CaseCriterion & { label: string }>
   scenes: RehearsalScene[]
 }
 export type RehearsalSet = RehearsalSetSnapshot & {
@@ -106,7 +111,7 @@ export type RehearsalSummary = {
   questions: number
 }
 export type Verdict = 'pending' | 'failed' | 'passed' | 'risk' | 'unverified'
-export type ReviewField = 'couponsFen' | 'points' | 'sms' | 'reason'
+export type ReviewField = z.infer<typeof reviewField>
 export type CheckValue = number[] | number | string
 export const rehearsalReview = z
   .strictObject({
@@ -114,7 +119,7 @@ export const rehearsalReview = z
     version: z.int().nonnegative(),
     sceneId,
     eventId: sceneId,
-    field: z.enum(['couponsFen', 'points', 'sms', 'reason']),
+    field: reviewField,
     decision: z.enum(['accept', 'reject', 'defer']),
     expected: z
       .union([
@@ -141,6 +146,40 @@ export const rehearsalReview = z
   )
 export type ReviewInput = z.infer<typeof rehearsalReview>
 export type ReviewRecord = ReviewInput & { author: string; at: string; actual: CheckValue }
+type CaseCriterion = Pick<ReviewRecord, 'sceneId' | 'eventId' | 'field' | 'expected'>
+
+type Delivery = Pick<Expectation, 'couponsFen' | 'points' | 'sms'>
+export function sameDelivery(a: Delivery, b: Delivery) {
+  return (
+    !!a.couponsFen.length === !!b.couponsFen.length &&
+    !!a.points === !!b.points &&
+    !!a.sms === !!b.sms
+  )
+}
+
+// The preview and the simulator apply the same confirmed fields without changing the saved case.
+export function caseExpectations(scene: RehearsalScene, criteria: CaseCriterion[] = []) {
+  const { expected } = scene.sample
+  if (scene.expectationSource !== 'ai' || !criteria.length) return expected
+  return expected?.map((item) => {
+    const value = { ...item }
+    for (const row of criteria) {
+      if (
+        row.sceneId === scene.id &&
+        row.eventId === item.eventId &&
+        row.expected !== undefined
+      )
+        Object.assign(value, { [row.field]: row.expected })
+    }
+    // An operator changing whether a benefit is due can also change the exit.
+    if (item.endNodeId && (item.reason !== value.reason || !sameDelivery(item, value))) {
+      delete value.endNodeId
+      if (item.reason === value.reason) delete value.reason
+    }
+    return value
+  })
+}
+
 export function checkText(field: ReviewField, value: CheckValue) {
   if (Array.isArray(value))
     return value.length ? value.map((n) => n / 100 + ' 元券').join('、') : '不发券'
@@ -160,6 +199,20 @@ export type RehearsalCheck = {
   actual?: CheckValue
   wanted?: CheckValue
 }
+// A disputed delivery and its predicted exit are one question. Independent
+// differences (including a wrong exit with identical delivery) remain visible.
+export function checksDifference(check: RehearsalCheck, field: string, wanted?: Expectation) {
+  if (check.field === field) return true
+  return (
+    field === 'reason' &&
+    !!wanted?.endNodeId &&
+    check.kind === 'question' &&
+    !!check.field &&
+    check.actual !== undefined &&
+    !sameDelivery(wanted, { ...wanted, [check.field]: check.actual })
+  )
+}
+
 export type RehearsalRunSummary = {
   summary?: RehearsalSummary | null
   id: string

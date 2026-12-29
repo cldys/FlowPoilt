@@ -91,6 +91,7 @@ export const expectation = z.strictObject({
     .max(100)
     .optional(),
   path: z.array(z.enum(nodeTypes)).min(1).max(100).optional(),
+  endNodeId: id.optional(),
   reason: text.optional(),
 })
 export const simulationExample = simulationCase.safeExtend({
@@ -99,6 +100,9 @@ export const simulationExample = simulationCase.safeExtend({
 })
 export type SimulationExample = z.infer<typeof simulationExample>
 export type Expectation = z.infer<typeof expectation>
+export function sameCouponAmounts(a: number[], b: number[]) {
+  return a.length === b.length && a.slice().sort().join() === b.slice().sort().join()
+}
 export type AssertionResult = {
   eventId: string
   actual: Expectation

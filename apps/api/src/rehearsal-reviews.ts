@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { EntityManager } from 'typeorm'
 import {
   checkText,
+  sameCouponAmounts,
   type RehearsalSetSnapshot,
   type RehearsalRun,
   type RehearsalResult,
@@ -18,10 +19,23 @@ function inputKey({
   id,
   targetNodeId,
   check,
+  expectationSource,
+  editedFields,
   sample: { initialState, events, expected },
 }: RehearsalScene) {
   return createHash('sha256')
-    .update(JSON.stringify({ id, targetNodeId, check, initialState, events, expected }))
+    .update(
+      JSON.stringify({
+        id,
+        targetNodeId,
+        check,
+        initialState,
+        events,
+        expected,
+        expectationSource,
+        editedFields,
+      }),
+    )
     .digest('hex')
 }
 
@@ -51,6 +65,8 @@ export function describe(set: RehearsalSetSnapshot, rows: ReviewRecord[]) {
     return {
       sceneId,
       eventId,
+      field,
+      expected,
       label:
         event.userId +
         ' · ' +
@@ -140,7 +156,11 @@ export async function recordReview(
   if (!item || !check || check.actual === undefined)
     throw new BadRequestException('没有对应的待确认问题')
   const expected = decision === 'accept' ? check.actual : input.expected
-  if (decision === 'reject' && isDeepStrictEqual(expected, check.actual))
+  const identical =
+    item.assertions && Array.isArray(expected) && Array.isArray(check.actual)
+      ? sameCouponAmounts(expected, check.actual)
+      : isDeepStrictEqual(expected, check.actual)
+  if (decision === 'reject' && identical)
     throw new BadRequestException('填写的预期与实际一致，请重新核对')
   const entry: ReviewRecord = {
     ...input,

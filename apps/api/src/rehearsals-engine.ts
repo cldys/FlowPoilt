@@ -1,6 +1,7 @@
 import { checkScene, summarize, verdict } from './rehearsal-checks'
 import { BadRequestException } from '@nestjs/common'
 import {
+  caseExpectations,
   type RehearsalResult,
   type RehearsalSetSnapshot,
   type RehearsalStart,
@@ -66,9 +67,9 @@ export async function advanceBatch(
   command?: SimulationCommand,
 ) {
   for (const item of results.filter((r) => r.status === 'pending').slice(0, 5)) {
-    const { initialState, events, expected } = set.scenes.find(
-      (s) => s.id === item.sceneId,
-    )!.sample
+    const scene = set.scenes.find((s) => s.id === item.sceneId)!
+    const { initialState, events } = scene.sample
+    const expected = caseExpectations(scene, item.criteria)
     const { state } = item
     if (command?.mode === 'until' && Date.parse(command.at) < state.now)
       throw new BadRequestException('虚拟时钟不能倒退')

@@ -62,11 +62,16 @@ for (const { name, change, expected } of [
 ]) {
   test('运营送审、审批人核对冻结摘要 · ' + name, async (t) => {
     const pending = change === 'brief'
-    const revision = change === 'confirm' ? 1 : 2
+    const revision = pending ? 3 : change === 'confirm' ? 1 : 2
     const prompts = controlledOnline(t, (context) => {
       const scene = candidate(context)
       scene.sample.name = '运营专用测试订单'
       if (pending) {
+        scene.sample.expected.push({
+          ...scene.sample.expected[0],
+          eventId: 'E2',
+          orderId: 'O2',
+        })
         scene.sample.events.push({
           ...scene.sample.events[0],
           eventId: 'E2',
@@ -86,13 +91,19 @@ for (const { name, change, expected } of [
           await page.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
           await page.getByLabel('活动规则', { exact: true }).fill('')
           await click('保存并编排')
+          if (pending) {
+            await page.getByLabel('比较方式').last().selectOption('gt')
+            await click('保存')
+            await see(page, '修订 2 · 已保存')
+          }
           await click('活动预演')
           const editorUrl = page.url()
           await click('自定义')
           await page.getByLabel('自定义数量').fill('1')
-          await click('生成场景')
-          await click('开始预演（1）')
+          await click('生成用例')
+          await click('执行用例（1）')
           await see(page, '潜在风险 · 待确认')
+          await click('详情')
           assert.equal(await button(page, '去确认').count(), pending ? 2 : 1)
           if (change === 'confirm') {
             await confirmAndRerun(page, 1, false)
@@ -152,6 +163,7 @@ for (const { name, change, expected } of [
             await click('活动预演')
             await click('预演记录')
             await click('回放')
+            await click('详情')
             await confirmAndRerun(page, 2, true)
             await reviewer.reload()
             await checkSnapshot(reviewer)

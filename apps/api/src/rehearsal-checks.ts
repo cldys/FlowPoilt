@@ -1,3 +1,4 @@
+import { caseExpectations, checksDifference } from '@flowpilot/contracts'
 import type {
   RehearsalResult,
   RehearsalCheck,
@@ -15,7 +16,8 @@ export function verdict(result: RehearsalResult): Verdict {
   if (result.status === 'pending') return 'pending'
   if (
     result.status === 'failed' ||
-    result.status === 'different' ||
+    // Raw comparisons stay frozen. A review can resolve one disputed difference.
+    (result.status === 'different' && !checks.some((c) => c.kind === 'question')) ||
     checks.some((c) => c.status === 'failed')
   )
     return 'failed'
@@ -62,6 +64,8 @@ export function checkScene(
 ): RehearsalCheck[] {
   const { state, assertions } = result
   const { initialState, events } = scene.sample
+  const suggested = scene.expectationSource === 'ai'
+  const expected = caseExpectations(scene, result.criteria)
   const checks: RehearsalCheck[] = []
   const has = (type: string) => definition.nodes.some((n) => n.type === type)
   const issued = state.actions.filter((a) => a.kind === 'coupon' && a.outcome === '已发放')
@@ -166,25 +170,8 @@ export function checkScene(
         )
     }
     const assertion = assertions?.find((a) => a.eventId === eventId)
-    if (assertion) {
-      if (!assertion.differences.length)
-        checks.push({
-          eventId,
-          nodeId: here,
-          kind: 'expectation',
-          status: 'passed',
-          message: '与独立预期一致',
-        })
-      for (const diff of assertion.differences)
-        checks.push({
-          eventId,
-          nodeId: diff.nodeId,
-          kind: 'expectation',
-          status: 'failed',
-          message: diff.message,
-        })
-    }
     const ask = (field: ReviewField, message: string, nodeId = here) => {
+      if (scene.editedFields?.some((c) => c.eventId === eventId && c.field === field)) return
       if (checks.some((c) => c.eventId === eventId && c.field === field)) return
       const actual: CheckValue =
         field === 'couponsFen'
@@ -196,7 +183,11 @@ export function checkScene(
               : (job.reason ?? '')
       const prior = result.criteria?.find((c) => c.eventId === eventId && c.field === field)
       if (prior?.expected !== undefined) {
-        const ok = JSON.stringify(actual) === JSON.stringify(prior.expected)
+        // Generated cases already applied this answer in assess(). Preserve its
+        // comparison rules, including order-independent coupon denominations.
+        const ok = assertion
+          ? !assertion.differences.some((d) => d.field === field)
+          : JSON.stringify(actual) === JSON.stringify(prior.expected)
         checks.push({
           eventId,
           nodeId,
@@ -223,9 +214,11 @@ export function checkScene(
       const node = definition.nodes.find((n) => n.id === s.nodeId)
       return node?.type === 'condition' && strictBoundary(node.config.when, s.variables)
     })
-    if (!assertion) {
+    if (!assertion || suggested) {
       for (const criterion of result.criteria ?? [])
         if (criterion.eventId === eventId) ask(criterion.field, '复测已确认的预期')
+      if (suggested && scene.risk?.eventId === eventId && scene.question)
+        ask(scene.risk.field, scene.question)
       if (boundary && has('coupon'))
         ask('couponsFen', '恰好处在条件边界，本次发券结果符合预期吗？', boundary.nodeId)
       if (boundary && !has('coupon') && has('sms'))
@@ -251,6 +244,7 @@ export function checkScene(
       if (notification)
         ask('sms', '发券被拦截后仍发送了短信，符合预期吗？', notification.nodeId)
       if (
+        !assertion &&
         steps.some(
           (step, i) =>
             step.type === 'condition' &&
@@ -265,8 +259,36 @@ export function checkScene(
       )
         ask('reason', '等待后仍使用先前的查询结果，流程结局符合预期吗？')
     }
-    if (scene.targetNodeId && !target) missing('未走到目标节点')
-    else if (target?.type === 'classify' || target?.type === 'copy')
+    if (assertion) {
+      if (!assertion.differences.length)
+        checks.push({
+          eventId,
+          nodeId: here,
+          kind: 'expectation',
+          status: 'passed',
+          message: suggested ? '与用例预期一致' : '与独立预期一致',
+        })
+      const wanted = expected?.find((e) => e.eventId === eventId)
+      for (const diff of assertion.differences) {
+        // A disputed field is decided once, by the corresponding question or
+        // carried answer. All unrelated deviations keep their own failure.
+        if (
+          checks.some((c) => c.eventId === eventId && checksDifference(c, diff.field, wanted))
+        )
+          continue
+        checks.push({
+          eventId,
+          nodeId: diff.nodeId,
+          kind: 'expectation',
+          status: 'failed',
+          message: diff.message,
+        })
+      }
+    }
+    if (scene.targetNodeId && !target) {
+      // For generated outcome cases a rejected path can be the expected result.
+      if (!suggested || scene.check !== 'business') missing('未走到目标节点')
+    } else if (target?.type === 'classify' || target?.type === 'copy')
       missing('AI 节点为模拟输出，无法验证真实分类或文案')
     else if (
       scene.check === 'stock' &&

@@ -266,7 +266,7 @@ function Snapshot({
             <small>
               {stamp(a.report.createdAt)} · 通过中仅执行检查 {a.report.technical} · 核对偏差{' '}
               {a.report.failed - (a.report.errors ?? 0)} · 执行异常 {a.report.errors} ·
-              送审时结果
+              送审时结果，核对依据可能包含 AI 建议预期
             </small>
           </>
         ) : a.report.scope === 'full' ? (

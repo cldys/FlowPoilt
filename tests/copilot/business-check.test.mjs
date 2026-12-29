@@ -32,7 +32,7 @@ async function open(t, reply, brief = '') {
     await see('选中 1 个场景，共 1 笔事件')
   }
   await click('活动预演')
-  await see('根据当前流程生成场景')
+  await see('根据当前流程生成用例')
   assert.equal(await panel.getByLabel(/活动规则原文|仿真用例|重点检查/).count(), 0)
   assert.equal(
     await panel.getByRole('button', { name: /本地生成|AI 生成|金额边界/ }).count(),
@@ -46,7 +46,7 @@ test('无模型可手动添加并修改积分预期，独立判定，原样复�
   const { page, panel, click, see, db, api, saved, button, addManual } = await open(t)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByText(/在线生成不可用/).waitFor()
-  assert.ok(await button('生成场景').isDisabled())
+  assert.ok(await button('生成用例').isDisabled())
   await addManual()
   await click('编辑 未达门槛')
   const edit = page.getByRole('dialog', { name: '编辑场景' })
@@ -60,7 +60,7 @@ test('无模型可手动添加并修改积分预期，独立判定，原样复�
   await edit.waitFor({ state: 'hidden' })
   await panel.getByRole('row').filter({ hasText: '35 积分' }).waitFor()
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
-  await click('开始预演（1）')
+  await click('执行用例（1）')
   await panel.locator('.rhResult').filter({ hasText: '失败' }).waitFor()
   await click('全部重新预演')
   await panel.and(page.locator('[aria-busy=false]')).waitFor()
@@ -100,21 +100,23 @@ test('只选数量，在线请求取未保存的画布并脱敏，执行和历�
   assert.match(await panel.innerText(), /不发送活动说明、消息正文/)
   await chooseOne()
   assert.equal(prompts.length, 0)
-  await click('生成场景')
+  await click('生成用例')
   await see('选中 1 个场景，共 1 笔事件')
   assert.equal(prompts.length, 1)
   const payload = prompts[0].messages.at(-1).content
   assert.doesNotMatch(payload, /私有说明|一百元/)
   assert.match(payload, /15000/)
   const row = panel.getByRole('row').filter({ hasText: '会员支付 150 元' })
-  assert.match(await row.innerText(), /检查支付门槛/)
-  assert.match(await row.innerText(), /业务意图待核实/)
+  assert.match(await row.innerText(), /不发放/)
+  assert.match(await row.innerText(), /潜在风险/)
   await click('会员支付 150 元')
+  await panel.locator('.rhSceneDetail').filter({ hasText: '检查支付门槛' }).waitFor()
   await see('待核实 · 本次购买是否应当发券？')
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
   const run = async () => {
-    await click('开始预演（1）')
+    await click('执行用例（1）')
     await panel.locator('.rhResult').filter({ hasText: '潜在风险' }).waitFor()
+    await click('详情')
     await button('去确认').waitFor()
   }
   await run()
@@ -131,7 +133,7 @@ test('只选数量，在线请求取未保存的画布并脱敏，执行和历�
   assert.equal(runs.length, 2)
   assert.equal(runs[0].set_version_id, runs[1].set_version_id)
   for (const { scenes, results } of runs) {
-    assert.equal(scenes[0].sample.expected, undefined)
+    assert.deepEqual(scenes[0].sample.expected[0].couponsFen, [])
     assert.equal(results[0].verdict, 'risk')
     assert.deepEqual(results[0].state.actions, [])
   }
@@ -179,10 +181,10 @@ test('补充只计算新场景，取消预览不写入、确认后保留人工�
 test('空白说明不阻止生成，错误响应不写入场景，可手动添加或选择历史', async (t) => {
   const { button, panel, chooseOne, click, db } = await open(t, () => ({ scenes: [{}] }))
   await chooseOne()
-  await click('生成场景')
+  await click('生成用例')
   await panel.getByRole('alert').waitFor()
   assert.equal(await panel.getByLabel('自定义数量').inputValue(), '1')
-  assert.ok(await button('生成场景').isEnabled())
+  assert.ok(await button('生成用例').isEnabled())
   assert.ok(await button('手动添加').isEnabled())
   assert.ok(await button('从历史场景选择').isEnabled())
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])
@@ -203,7 +205,7 @@ test('模型请求中断时保留数量，拒绝残缺结果且不切换本地�
       }),
     { times: 1 },
   )
-  await click('生成场景')
+  await click('生成用例')
   await panel
     .getByRole('alert')
     .filter({ hasText: /中断|不完整|没有收到有效/ })
@@ -211,7 +213,7 @@ test('模型请求中断时保留数量，拒绝残缺结果且不切换本地�
   assert.equal(await panel.getByLabel('自定义数量').inputValue(), '1')
   assert.equal(prompts.length, 0)
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])
-  await click('生成场景')
+  await click('生成用例')
   await see('选中 1 个场景，共 1 笔事件')
   assert.equal(prompts.length, 1)
 })
@@ -235,7 +237,7 @@ async function pendingGeneration(t, append = false) {
     await click('补充场景')
   }
   await chooseOne()
-  await click(append ? '生成补充场景' : '生成场景')
+  await click(append ? '生成补充场景' : '生成用例')
   await button('停止生成').waitFor()
   await Promise.race([
     started.promise,
@@ -320,7 +322,7 @@ test('另一页面更新草稿后丢弃过期生成，重试不再付费并保�
     .filter({ hasText: /修订.*已变化/ })
     .waitFor()
   await checkInputs()
-  await click('生成场景')
+  await click('生成用例')
   await page
     .getByRole('alert')
     .filter({ hasText: /修订.*已变化|重新核对修订/ })
@@ -363,7 +365,7 @@ test('生成期间导入新画布取消旧请求，切换模板后自动更新�
   await click('应用到画布')
   await panel.getByText('时间边界', { exact: true }).waitFor()
   assert.equal(await panel.getByText('金额边界').count(), 0)
-  assert.ok(await button('生成场景').isEnabled())
+  assert.ok(await button('生成用例').isEnabled())
   assert.ok(await button('手动添加').isEnabled())
   assert.equal((await api('ai/calls')).length, 1)
   assert.deepEqual(await api('workflows/' + saved.id), saved)
@@ -383,6 +385,6 @@ test('补充场景时 AI 会话失去访问权限，清除显示中的私有内�
   await page.route('**/api/ai/sessions/*/messages', (r) => r.fulfill({ status: 404 }), {
     times: 1,
   })
-  await click('生成场景')
+  await click('生成用例')
   await hidden()
 })

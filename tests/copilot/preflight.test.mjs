@@ -58,7 +58,7 @@ test('跨账号、审批人、过期、无效图和已删除活动不生成、�
   assert.deepEqual(await db.query('SELECT id FROM ai_messages'), [])
 })
 
-test('自定义等待与积分配置送入在线模型，注册后同刻支付作为辅助事件，结果没有预期或提案', async (t) => {
+test('自定义等待与积分配置送入在线模型，仅注册触发绑定预期，拒绝同刻辅助支付的预期', async (t) => {
   const doc = c.template('welcome')
   doc.definition.nodes.find((n) => n.type === 'delay').config.duration = 24
   doc.definition.nodes.find((n) => n.type === 'points').config.points = 98765
@@ -70,7 +70,6 @@ test('自定义等待与积分配置送入在线模型，注册后同刻支付�
     s.targetNodeId = context.nodes.find((n) => n.type === 'delay').id
     s.angles = ['支付时点']
     s.purpose = '检查等待是否提前'
-    delete s.question
     s.sample.name = '注册后 24 小时同刻支付'
     s.sample.events[0].occurredAt = '2026-12-17T08:00:00+08:00'
     s.sample.events.unshift({
@@ -79,13 +78,38 @@ test('自定义等待与积分配置送入在线模型，注册后同刻支付�
       eventId: 'register',
       occurredAt: s.sample.initialState.startAt,
     })
-    return { scenes: [s] }
+    const auxiliary = s.sample.expected[0]
+    s.sample.expected = [
+      {
+        eventId: 'register',
+        userId: 'A',
+        couponsFen: [2000],
+        points: 98765,
+        sms: 0,
+        reason: context.nodes.find((n) => n.type === 'end').id,
+      },
+    ]
+    const invalid = structuredClone(s)
+    invalid.sample.expected.push(auxiliary)
+    return context.count > 1 ? { scenes: [invalid, s] } : { scenes: [] }
   })
   const { saved, input, ask, session, api, db } = await setup(t, gateway, doc)
-  const result = (await ask(session, input)).at(-1)
+  const result = (await ask(session, { ...input, rehearsal: rehearsalRequest(2) })).at(-1)
   assert.equal(result.type, 'done', result.text)
+  assert.equal(result.generation.invalid, 1)
+  assert.equal(result.scenes.length, 1)
   assert.equal(result.scenes[0].sample.events.length, 2)
-  assert.equal(result.scenes[0].sample.expected, undefined)
+  assert.deepEqual(result.scenes[0].sample.expected, [
+    {
+      eventId: 'register',
+      userId: 'A',
+      couponsFen: [2000],
+      points: 98765,
+      sms: 0,
+      reason: '已赠送积分',
+      endNodeId: 'awarded',
+    },
+  ])
   assert.equal(result.patch, undefined)
   const body = prompts[0].messages.at(-1).content
   assert.match(body, /98765/)
@@ -102,7 +126,7 @@ test('已保存场景追加检查版本与容量，禁止跨活动、旧版本�
     gateway,
     c.template('reward'),
   )
-  const scene = { ...candidate(saved.document.definition), origin: '手动', name: '测试' }
+  const scene = { ...candidate(saved.document.definition, 12000), origin: '手动', name: '测试' }
   const save = (workflowId, count, baseId) =>
     api('rehearsals/sets', {
       workflowId,
@@ -170,7 +194,7 @@ test('在线预演能接收多笔用例拆成小帧的流，禁用提案工具�
     { provider: 'deepseek', model: 'deepseek-flash' },
     {
       messages: [],
-      promptVersion: 'preflight-v3',
+      promptVersion: 'preflight-v4',
       attempt: 1,
       json: true,
       log: async () => {},
@@ -206,6 +230,17 @@ for (const template of ['levels', 'bundle'])
               occurredAt: '2026-12-' + (level === 2 ? 16 : 17) + 'T09:00:00+08:00',
             })
           }
+          const amount = template === 'bundle' ? 2000 : [1000, 5000, 5000, 10000][level - 2]
+          s.sample.expected = s.sample.events.map(({ eventId, userId }, i) => ({
+            eventId,
+            userId,
+            couponsFen: i === 0 ? [amount] : [],
+            points: template === 'bundle' && i === 0 ? 100 : 0,
+            sms: template === 'bundle' && i === 0 ? 1 : 0,
+            reason: context.nodes.filter((n) => n.type === 'end')[
+              template === 'bundle' ? (i === 0 ? 1 : 0) : [3, 2, 2, 1][level - 2]
+            ].id,
+          }))
           return s
         }
         return { scenes: [2, 3, 4, 5, 5].slice(0, context.count).map(scene) }

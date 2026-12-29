@@ -1,5 +1,8 @@
 import {
   rehearsalScene,
+  sameDelivery,
+  sameCouponAmounts,
+  reviewField,
   type Expectation,
   type RehearsalScene,
   type SimulationEvent,
@@ -204,6 +207,50 @@ function rewards(row: EventRow, key: string, event: SimulationEvent): Expectatio
   }
 }
 
+// Compare parsed outcomes, not input or display text. Editing another order
+// must never answer a pending business question on the operator's behalf.
+function retainSuggestions(initial: RehearsalScene | undefined, expected: Expectation[]) {
+  const editedFields: NonNullable<RehearsalScene['editedFields']> = []
+  let suggested = false
+  let risk: RehearsalScene['risk']
+  for (const value of expected) {
+    const prior = initial?.sample.expected?.find((item) => item.eventId === value.eventId)
+    if (!prior) {
+      if (initial?.expectationSource === 'ai')
+        for (const field of reviewField.options)
+          editedFields.push({ eventId: value.eventId, field })
+      continue
+    }
+    if (prior.endNodeId && prior.reason === value.reason) {
+      if (sameDelivery(prior, value)) value.endNodeId = prior.endNodeId
+      else delete value.reason
+    }
+    if (initial?.expectationSource !== 'ai') continue
+    const unchanged = {
+      couponsFen: sameCouponAmounts(prior.couponsFen, value.couponsFen),
+      points: prior.points === value.points,
+      sms: prior.sms === value.sms,
+      reason: prior.reason === value.reason,
+    }
+    for (const field of reviewField.options) {
+      if (
+        !unchanged[field] ||
+        initial.editedFields?.some((e) => e.eventId === value.eventId && e.field === field)
+      )
+        editedFields.push({ eventId: value.eventId, field })
+    }
+    if (Object.values(unchanged).every(Boolean)) suggested = true
+    if (initial.risk?.eventId === value.eventId && unchanged[initial.risk.field])
+      risk = initial.risk
+  }
+  return {
+    expectationSource: suggested || risk ? 'ai' : undefined,
+    editedFields: (suggested || risk) && editedFields.length ? editedFields : undefined,
+    risk,
+    question: risk || !initial?.expectationSource ? initial?.question : undefined,
+  }
+}
+
 export function readScene(
   draft: Draft,
   trigger: SimulationEvent['type'],
@@ -289,7 +336,7 @@ export function readScene(
     id: initial?.id ?? crypto.randomUUID(),
     targetNodeId: initial?.targetNodeId,
     check: initial?.check,
-    question: initial?.question,
+    ...retainSuggestions(initial, expected),
     name,
     purpose,
     angles,

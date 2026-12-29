@@ -20,7 +20,7 @@ function group(saved, brief = c.rewardBrief) {
     scenes: plan.scenes.slice(0, plan.count).map((s) => ({ ...s, origin: '人工录入' })),
   }
 }
-const startButton = (p) => p.getByRole('button', { name: /^开始预演（\d+）$/ })
+const startButton = (p) => p.getByRole('button', { name: /^执行用例（\d+）$/ })
 
 test('活动预演独立预期按当前画布运行，局部复测不覆盖整组，历史可复用', async (t) => {
   await withHttp(
@@ -121,6 +121,7 @@ test('离线复用、保存失败可重试、关闭重开继续核对，编辑�
   const { p, button, click, see, db } = await editor(t)
   await click('继续查看场景')
   await p.route('**/api/rehearsals/sets', (route) => route.abort(), { times: 1 })
+  await click('更多操作')
   await click('改名')
   await p.getByLabel('场景集名称').fill('另存名称')
   await click('保存名称')
@@ -137,8 +138,10 @@ test('离线复用、保存失败可重试、关闭重开继续核对，编辑�
   await click('更多操作')
   assert.ok(await button('高级调试').isEnabled())
   await click('更多操作')
+  await click('次日复购')
   await click('复制 次日复购')
   await see('选中 2 个场景，共 4 笔事件')
+  await click('次日复购 副本')
   await click('删除 次日复购 副本')
   await see('选中 1 个场景，共 2 笔事件')
   await click('撤销删除')
@@ -163,6 +166,7 @@ test('PC 展开后按键复用历史场景，保留选择和定位，未到达�
     assert.ok(rect.y + rect.height <= viewport.height && rect.x + rect.width <= viewport.width)
     await startButton(p).click()
     await see('通过 1')
+    await click('更多分析')
     await click('查看流程覆盖')
     await p
       .locator('.rhLine')
@@ -194,6 +198,7 @@ test('提前 12 小时通知能看到时间证据、未验证的角度和用户�
     .getByText(/短信发送提前 12 小时/)
     .first()
     .waitFor()
+  await click('更多分析')
   await click('用户明细')
   await p.locator('.rhTimeline').filter({ hasText: '短信' }).first().waitFor()
   await click('查看流程覆盖')
@@ -266,6 +271,7 @@ test('翻页重试、旧版本编辑冲突可另存，历史画布不覆盖更�
   await click('下一页')
   await click('加载失败，重试')
   await click('使用这组场景')
+  await click('更多操作')
   await click('改名')
   await p.getByLabel('场景集名称').fill('另存旧稿')
   await click('保存名称')
@@ -339,6 +345,7 @@ test('覆盖按证据区分，提前提醒不改变已验证的顺序，缺少�
   await click('历史场景')
   await click('使用这组场景')
   await startButton(p).click()
+  await click('更多分析')
   await click('查看流程覆盖')
   for (const [angle, status] of [
     ['动作时刻', '发现偏差'],
@@ -401,6 +408,7 @@ test('改写和新增分开对照，保存滚动位置，无法定位已删节�
   await p.keyboard.press('Enter')
   assert.equal(await scroll.evaluate((el) => el.scrollTop), top)
   await click('返回场景清单')
+  await click('次日复购')
   await click('复制 次日复购')
   await click('编辑 次日复购')
   const dialog = p.getByRole('dialog')
@@ -410,6 +418,7 @@ test('改写和新增分开对照，保存滚动位置，无法定位已删节�
   await startButton(p).click()
   await see('1 个已改写')
   await see('1 个新增场景')
+  await click('更多分析')
   await click('相同问题')
   await see('同一问题涉及 2 个场景')
   assert.equal(await button('定位限领规则').count(), 1)
@@ -456,12 +465,13 @@ test('长说明不遮挡操作，补测缺口保留选中场景并传递实际�
     { provider: 'deepseek', model: 'deepseek-flash' },
   )
   await p.setViewportSize({ width: 1280, height: 800 })
-  const rect = await button('生成场景').boundingBox()
+  const rect = await button('生成用例').boundingBox()
   assert.ok(rect.y + rect.height <= 800)
   await click('自定义')
   await p.getByLabel('自定义数量').fill('1')
-  await click('生成场景')
+  await click('生成用例')
   await startButton(p).click()
+  await click('更多分析')
   await click('查看流程覆盖')
   await click('补测重复领取')
   await p.getByText(/补测方向.*重复领取/).waitFor()
@@ -469,7 +479,7 @@ test('长说明不遮挡操作，补测缺口保留选中场景并传递实际�
   await p.getByLabel('自定义数量').fill('1')
   await click('生成补充场景')
   await click('确认补充')
-  await button('开始预演（2）').waitFor()
+  await button('执行用例（2）').waitFor()
   assert.equal(prompts.length, 2)
   assert.doesNotMatch(JSON.stringify(prompts), /较长的规则说明/)
 })
@@ -487,6 +497,7 @@ test('到期同刻支付应赠分却发了短信，不能认定积分时刻已�
   await p.getByLabel('选择 到期同刻支付').check()
   await startButton(p).click()
   await see('失败 1')
+  await click('更多分析')
   await click('查看流程覆盖')
   await p
     .locator('.rhLine')

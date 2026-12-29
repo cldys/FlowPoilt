@@ -47,10 +47,7 @@ type Props = {
 
 function generationNotice(stats?: GenerationStats) {
   if (!stats) return ''
-  return [
-    stats.notice,
-    stats.missing.length ? '尚未安排检查 · ' + stats.missing.join('、') : '',
-  ]
+  return [stats.notice, stats.missing.length ? '未覆盖 · ' + stats.missing.join('、') : '']
     .filter(Boolean)
     .join(' ')
 }
@@ -168,6 +165,8 @@ export function Preflight({
           if (event.type === 'tool' || event.type === 'done') {
             if (event.scenes?.length) {
               const scenes = rehearsalScene.array().min(1).max(count).parse(event.scenes)
+              if (scenes.some((s) => !s.sample.expected?.length))
+                throw new Error('生成的用例缺少预期结果')
               valid.current = {
                 scenes,
                 requested: count,
@@ -253,18 +252,18 @@ export function Preflight({
               ? '替换「' + target.name + '」'
               : mode === 'append'
                 ? '补充本组场景'
-                : '根据当前流程生成场景'}
+                : '根据当前流程生成用例'}
           </h3>
           <p>
             {target
               ? '将保留原场景，查看差异后再确认替换。'
               : mode === 'append'
                 ? '优先补充尚未涉及的情况，已生成的场景不计入新增数量。'
-                : '自动模拟不同用户的行为，检查易漏掉的分支和临界值。'}
+                : '每条用例包含输入和预期结果。执行后可对照实际结果。'}
           </p>
           {!target && (
-            <div className="rhOptions" role="group" aria-label="场景数量">
-              <strong>{mode === 'append' ? '新增数量' : '场景数量'}</strong>
+            <div className="rhOptions" role="group" aria-label="用例数量">
+              <strong>{mode === 'append' ? '新增数量' : '用例数量'}</strong>
               {['5', '10', '20', '自定义'].map((n) => (
                 <button
                   key={n}
@@ -306,7 +305,7 @@ export function Preflight({
           )}
         </section>
         <section className="rhTopics">
-          <strong>将优先检查</strong>
+          <strong>自动覆盖易错情况</strong>
           {focus && <p>补测方向 · {focus}</p>}
           {risks.length > 0 && (
             <p>来自流程检查 · {[...new Set(risks.map((r) => r.title))].join('、')}</p>
@@ -334,7 +333,7 @@ export function Preflight({
           ) : session.data?.online ? (
             <details className="rhDisclosure">
               <summary>
-                在线 AI · {session.data.modelLabel} · 将发送必要流程配置
+                在线 AI · {session.data.modelLabel} · 将发送脱敏配置
                 {!badCount && '，最多调用 ' + (Math.ceil(count / 5) + 1) + ' 次'}，可能产生费用
               </summary>
               仅发送脱敏后的触发、分支、条件值、时间、权益配置及检查方向，不发送活动说明、消息正文、真实用户、对话或历史流水。已发出的请求即使停止也可能产生费用。
@@ -384,7 +383,7 @@ export function Preflight({
         ) : (
           <button className="primary" disabled={disabled} onClick={() => void generate()}>
             <Sparkles size={16} />
-            {target ? '重新生成这一条' : mode === 'append' ? '生成补充场景' : '生成场景'}
+            {target ? '重新生成这一条' : mode === 'append' ? '生成补充场景' : '生成用例'}
           </button>
         )}
       </footer>

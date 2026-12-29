@@ -1,3 +1,4 @@
+import { sameCouponAmounts } from '@flowpilot/contracts'
 import type {
   AssertionResult,
   Expectation,
@@ -97,10 +98,7 @@ export function assess(
         duplicate ? '多发 · 检查限领周期' : '多发 · 检查发券条件',
         coupon ?? branch,
       )
-    } else if (
-      JSON.stringify(actual.couponsFen.slice().sort()) !==
-      JSON.stringify(wanted.couponsFen.slice().sort())
-    )
+    } else if (!sameCouponAmounts(actual.couponsFen, wanted.couponsFen))
       issue('couponsFen', '券面额不符', coupon)
     if (
       actual.points !== wanted.points ||
@@ -141,7 +139,13 @@ export function assess(
           steps[index - 1]?.type === 'condition' ? steps[index - 1] : steps[index],
         )
     }
-    if (wanted.reason !== undefined && wanted.reason !== actual.reason)
+    if (wanted.endNodeId && wanted.endNodeId !== last.nodeId)
+      issue(
+        'reason',
+        '结束分支不符 · 预期 ' + wanted.endNodeId + '，实际 ' + last.nodeId,
+        branch,
+      )
+    else if (wanted.reason !== undefined && wanted.reason !== actual.reason)
       issue('reason', '结束原因不符')
     return { eventId, actual, differences }
   })

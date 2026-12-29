@@ -11,7 +11,7 @@ function recall(name, lastLogin) {
     name,
     targetNodeId: 'dormant',
     purpose: '核对登录时间边界',
-    question: '用户是否应该收到提醒？',
+    expectationSource: 'ai',
     angles: ['时间边界'],
     check: 'business',
     sample: {
@@ -21,6 +21,15 @@ function recall(name, lastLogin) {
         openingStock: 10,
         users: [{ userId: 'U1', isMember: true, lastLogin }],
       },
+      expected: [
+        {
+          eventId: 'E1',
+          userId: 'U1',
+          couponsFen: [],
+          points: 0,
+          sms: Date.parse(startAt) - Date.parse(lastLogin) > 30 * 86400000 ? 1 : 0,
+        },
+      ],
       events: [{ eventId: 'E1', type: 'manual', userId: 'U1', occurredAt: startAt }],
     },
   }
@@ -103,11 +112,11 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   await p.getByText(/最多调用 3 次/).waitFor()
   await click('自定义')
   await p.getByLabel('自定义数量').fill('1.5')
-  assert.ok(await button('生成场景').isDisabled())
+  assert.ok(await button('生成用例').isDisabled())
   await click('20')
   await p.getByText(/最多调用 5 次/).waitFor()
   assert.equal(calls.length, 0)
-  await button('生成场景').press('Enter')
+  await button('生成用例').press('Enter')
   await p
     .getByText(/已生成 2 .*20/)
     .first()
@@ -133,7 +142,7 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
     .getByText(/上次登录.*2026/)
     .first()
     .waitFor()
-  assert.ok(await button('开始预演（2）').isDisabled())
+  assert.ok(await button('执行用例（2）').isDisabled())
   await click('关闭活动预演')
   await click('活动预演')
   await click('查看未保存场景')
@@ -147,9 +156,9 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   assert.equal(rows.length, 1)
   assert.equal(rows[0].brief, '')
   assert.equal(rows[0].scenes.length, 2)
-  assert.ok(await button('开始预演（2）').isEnabled())
+  assert.ok(await button('执行用例（2）').isEnabled())
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
-  const rect = await button('开始预演（2）').boundingBox()
+  const rect = await button('执行用例（2）').boundingBox()
   assert.ok(rect.y + rect.height <= 800 && rect.x + rect.width <= 1280)
   await click('关闭活动预演')
   assert.ok(await button('活动预演').evaluate((el) => el === document.activeElement))
@@ -161,7 +170,8 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   assert.equal(await p.getByLabel('自定义数量').inputValue(), '18')
   await click('生成补充场景')
   await click('确认补充')
-  await button('开始预演（2）').waitFor()
+  await button('执行用例（2）').waitFor()
+  await click('补充登录')
   await click('重新生成 补充登录')
   await click('重新生成这一条')
   await click('确认替换')
@@ -178,12 +188,12 @@ test('生成成功但保存服务出错时，明确区分可用场景和保存�
     times: 1,
   })
   await click('活动预演')
-  await click('生成场景')
+  await click('生成用例')
   await button('重试保存').waitFor()
   const alert = p.locator('.lab').getByRole('alert')
   assert.match(await alert.innerText(), /场景.*已保留/)
   assert.doesNotMatch(await alert.innerText(), /暂时无法完成操作|进度可在预演记录/)
-  assert.equal(await button('开始预演（2）').isEnabled(), false)
+  assert.equal(await button('执行用例（2）').isEnabled(), false)
   await click('重试保存')
   await button('补充场景').waitFor()
   assert.equal((await db.query('SELECT id FROM rehearsal_sets')).length, 1)
@@ -194,7 +204,7 @@ test('在线服务不可用时保留历史、手工入口', async (t) => {
   const { p, button, click } = await prepare(t, false)
   await click('活动预演')
   await p.getByText(/在线生成不可用/).waitFor()
-  assert.ok(await button('生成场景').isDisabled())
+  assert.ok(await button('生成用例').isDisabled())
   await click('手动添加')
   await p.getByRole('dialog').waitFor()
   assert.equal(await p.getByLabel('初始库存').count(), 0)
@@ -210,7 +220,7 @@ test('在线模型已启用但缺少迁移时仍禁止生成', async (t) => {
     .getByText(/预演升级/)
     .first()
     .waitFor()
-  assert.ok(await button('生成场景').isDisabled())
+  assert.ok(await button('生成用例').isDisabled())
   assert.equal(calls.length, 0)
 })
 
@@ -223,12 +233,12 @@ test('在线中断保留完整批次，失权清空，画布过期不保存迟�
     { times: 1 },
   )
   await click('活动预演')
-  await click('生成场景')
+  await click('生成用例')
   await p
     .getByText(/请求超时/)
     .first()
     .waitFor()
-  await button('开始预演（2）').waitFor()
+  await button('执行用例（2）').waitFor()
   await click('新建场景组')
   await p.route(
     '**/api/ai/sessions/*/messages',
@@ -236,7 +246,7 @@ test('在线中断保留完整批次，失权清空，画布过期不保存迟�
       route.fulfill(frames(tool, { type: 'error', status: 409, text: '活动修订已变化' })),
     { times: 1 },
   )
-  await click('生成场景')
+  await click('生成用例')
   await p
     .getByText(/修订已变化/)
     .first()
@@ -247,7 +257,7 @@ test('在线中断保留完整批次，失权清空，画布过期不保存迟�
     (route) => route.fulfill(frames(tool, { type: 'error', status: 403, text: '已撤权' })),
     { times: 1 },
   )
-  await click('生成场景')
+  await click('生成用例')
   await p.locator('.lab').waitFor({ state: 'hidden' })
   assert.equal((await db.query('SELECT id FROM rehearsal_sets')).length, 1)
 })
@@ -266,7 +276,7 @@ test('PC 通过受控在线模型按未保存的画布生成，运营可复用�
   await p.getByLabel('自定义数量').fill('1')
   await p.getByText(/最多调用 2 次/).waitFor()
   assert.equal(prompts.length, 0)
-  await button('生成场景').press('Enter')
+  await button('生成用例').press('Enter')
   await p.getByLabel('选择 会员支付 100 元').waitFor()
   assert.equal(prompts.length, 1)
   const prompt = JSON.parse(prompts[0].messages.at(-1).content)
@@ -276,11 +286,12 @@ test('PC 通过受控在线模型按未保存的画布生成，运营可复用�
   )
   await button('补充场景').waitFor()
   const [{ scenes }] = await f.db.query('SELECT scenes FROM rehearsal_sets')
-  assert.equal(scenes[0].sample.expected, undefined)
+  assert.deepEqual(scenes[0].sample.expected[0].couponsFen, [])
   assert.equal(scenes[0].targetNodeId, 'condition')
-  await button('开始预演（1）').click()
+  await button('执行用例（1）').click()
   await button('潜在风险').filter({ hasText: '潜在风险 1' }).waitFor()
   await p.getByText('潜在风险 · 待确认', { exact: true }).waitFor()
+  await button('详情').click()
   await button('去确认').click()
   await button('符合预期').click()
   await p.getByText('通过 · 业务核对', { exact: true }).waitFor()
@@ -291,7 +302,7 @@ test('PC 通过受控在线模型按未保存的画布生成，运营可复用�
     .getByText(/沿用已确认预期.*不发券/)
     .first()
     .waitFor()
-  await button('开始预演（1）').click()
+  await button('执行用例（1）').click()
   await p.getByText('通过 · 业务核对', { exact: true }).waitFor()
   assert.equal(prompts.length, 1)
   assert.equal((await f.db.query('SELECT id FROM rehearsal_runs')).length, 2)
@@ -314,14 +325,14 @@ test('取消或修改画布时，已发请求的迟到响应不会替换场景',
       },
       { times: 1 },
     )
-    await click('生成场景')
+    await click('生成用例')
     await sent.promise
     await button('停止生成').waitFor()
     if (stop) await click('停止生成')
     else await p.getByLabel('比较方式').last().selectOption('gte')
     resolve()
     await p.getByText(stop ? /已停止生成/ : /流程或场景版本已变化/).waitFor()
-    assert.ok(await button('生成场景').isEnabled())
+    assert.ok(await button('生成用例').isEnabled())
     assert.equal(await p.getByLabel('选择 超过 30 天一秒').count(), 0)
   }
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])

@@ -42,7 +42,7 @@ async function editorTest(t, run) {
           (await ctx.request.get(base + new URL(p.url()).hash.slice(1))).json()
         const lab = p.getByRole('region', { name: '活动预演' })
         const scene = (name) =>
-          lab.getByRole('article').filter({ has: p.getByText(name, { exact: true }) })
+          lab.locator('.rhResult').filter({ has: p.getByText(name, { exact: true }) })
         const history = async (key) => {
           const definition = contracts.template(key).definition
           const brief = historicalBriefs[key]
@@ -78,7 +78,7 @@ async function editorTest(t, run) {
             ),
             button
               ? click(button)
-              : lab.getByRole('button', { name: /^开始预演（\d+）$/ }).click(),
+              : lab.getByRole('button', { name: /^执行用例（\d+）$/ }).click(),
           ])
           assert.equal(response.status(), 201)
           const { id } = await response.json()
@@ -133,7 +133,7 @@ test('E01 从空白连接新人转化两条分支，单步调试与整组预演�
     await p.getByText('基础检查通过').last().waitFor()
     await click('关闭助手')
     await click('活动预演')
-    await lab.getByText('根据当前流程生成场景').waitFor()
+    await lab.getByText('根据当前流程生成用例').waitFor()
     assert.equal(await lab.getByLabel('活动规则原文').count(), 0)
     const initial = await debug('到期同刻支付')
     assert.equal(initial.scope, 'debug')
@@ -154,14 +154,14 @@ test('E01 从空白连接新人转化两条分支，单步调试与整组预演�
     assert.equal(await lab.getByRole('button', { name: /查询订单信息/ }).count(), 0)
     await click('运行至结束')
     await lab.getByText('1 / 1 个场景符合预期').waitFor()
-    assert.match(await scene('到期同刻支付').innerText(), /实际 .*100 积分/)
+    assert.match(await scene('到期同刻支付').locator('.rhActual').innerText(), /.*100 积分/)
     const full = await rehearse('全部重新预演')
     assert.equal(full.setVersionId, initial.setVersionId)
     await lab.getByText('5 / 5 个场景符合预期').waitFor()
-    assert.match(await scene('到期前一秒支付').innerText(), /实际 .*100 积分/)
-    assert.match(await scene('到期后一秒支付').innerText(), /实际 .*1 条短信/)
+    assert.match(await scene('到期前一秒支付').locator('.rhActual').innerText(), /.*100 积分/)
+    assert.match(await scene('到期后一秒支付').locator('.rhActual').innerText(), /.*1 条短信/)
     const unpaid = scene('始终未支付')
-    await unpaid.getByText(/节点轨迹（/).click()
+    await unpaid.getByRole('button', { name: '详情', exact: true }).click()
     await unpaid.getByRole('button', { name: /发送短信/ }).click()
     assert.match(await unpaid.locator('pre:visible').innerText(), /您有一张优惠券待使用/)
     await click('关闭活动预演')
@@ -443,7 +443,7 @@ test('T02、E06、E08 模板隔离、布局回显、JSON 往返与整批撤销',
     await click('历史场景')
     await click('使用这组场景')
     await lab.getByText(/6 个场景与当前触发方式不兼容/).waitFor()
-    assert.ok(await lab.getByRole('button', { name: /^开始预演/ }).isDisabled())
+    assert.ok(await lab.getByRole('button', { name: /^执行用例/ }).isDisabled())
     await click('关闭活动预演')
     await click('撤销')
     await card('paid').waitFor()
@@ -573,7 +573,7 @@ test('T03–T05 从两笔偏差定位画布并重跑，刷新后只读回放不�
       .getByText(/失败\s*2/)
       .waitFor()
     const boundary = scene('恰好满额')
-    await boundary.getByText(/节点轨迹（/).click()
+    await boundary.getByRole('button', { name: '详情', exact: true }).click()
     await boundary.getByRole('button', { name: /条件判断/ }).click()
     assert.equal(await p.getByLabel('比较方式').last().inputValue(), 'gte')
     assert.match(await boundary.locator('pre:visible').innerText(), /"gt"/)
@@ -615,10 +615,13 @@ test('工作台和画布提供相同的五个模板，组合权益预演核对�
     const first = await rehearse()
     assert.equal(first.summary.passed, 2)
     assert.match(
-      await scene('组合权益依次发放').innerText(),
-      /实际 20 元券 · 100 积分 · 1 条短信/,
+      await scene('组合权益依次发放').locator('.rhActual').innerText(),
+      /20 元券 · 100 积分 · 1 条短信/,
     )
-    assert.match(await scene('券库存不足').innerText(), /实际 未发券，跳过积分和通知/)
+    assert.match(
+      await scene('券库存不足').locator('.rhActual').innerText(),
+      /未发券，跳过积分和通知/,
+    )
     const [granted, denied] = first.results
     assert.deepEqual(
       granted.state.actions.map((a) => a.kind),
@@ -674,15 +677,19 @@ test('W05、W07 工作台打开分层和召回模板，查看两次用户查询'
       const run = await rehearse()
       assert.equal(run.summary.passed, count)
       if (label === '会员分层营销') {
-        assert.match(await scene('非会员不发券').innerText(), /实际 非会员不发券/)
+        assert.match(
+          await scene('非会员不发券').locator('.rhActual').innerText(),
+          /非会员不发券/,
+        )
         for (const [index, amount] of [10, 50, 50, 100].entries()) {
           const row = scene('LV' + (index + 2) + ' 会员')
-          assert.match(await row.innerText(), new RegExp('实际 ' + amount + ' 元券'))
+          assert.match(await row.locator('.rhActual').innerText(), new RegExp(amount + ' 元券'))
         }
       } else {
         const returned = scene('提醒后回访')
-        await returned.getByText(/节点轨迹（/).click()
+        await returned.getByRole('button', { name: '详情', exact: true }).click()
         assert.equal(await returned.getByRole('button', { name: /查询用户信息/ }).count(), 2)
+        await click('更多分析')
         await click('用户明细')
         assert.match(
           await returned.innerText(),
@@ -721,7 +728,11 @@ test('W03 刷新后从历史续跑，已完成的调试拒绝再次推进且不�
     await click('活动预演')
     await click('继续预演')
     await lab.getByText(/节点轨迹（3 步）/).waitFor()
-    await lab.getByText(/等待至 .*12\/19 10:00:00/).waitFor()
+    await lab.getByText(/^等待至 .*12\/19 10:00:00/).waitFor()
+    await lab
+      .locator('.rhTrail')
+      .getByText(/延时等待 · 等待至 .*12\/19 10:00:00/)
+      .waitFor()
     assert.deepEqual(await get(), started)
     const time = lab.getByLabel('目标时间（北京时间）')
     await time.fill('2026-12-15T12:00:00')

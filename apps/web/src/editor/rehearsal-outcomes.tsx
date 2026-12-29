@@ -26,7 +26,7 @@ export const changesLabel = {
   changed: '需重新核对',
   same: '核对结论不变',
 }
-export function conclusion(r: RehearsalResult) {
+export function conclusion(r: RehearsalResult, ai = false) {
   if (r.status === 'failed') return '失败 · 执行异常'
   if (r.verdict === 'failed')
     return r.checks?.some((c) => c.kind === 'objective' && c.status === 'failed')
@@ -34,6 +34,8 @@ export function conclusion(r: RehearsalResult) {
       : '失败 · 不符合预期'
   if (r.verdict === 'risk') return '潜在风险 · 待确认'
   if (r.verdict === 'unverified') return '未验证'
+  if (r.verdict === 'passed' && ai && !r.checks?.some((c) => c.carried || c.decision))
+    return '通过 · 符合预期'
   if (r.verdict === 'passed')
     return r.checks?.some((c) => c.kind !== 'objective')
       ? '通过 · 业务核对'
@@ -66,7 +68,7 @@ export function Branches({ run }: { run: RehearsalRun }) {
     </>
   )
 }
-function actual(result: RehearsalResult, id: string) {
+export function actual(result: RehearsalResult, id: string) {
   const { steps, actions, jobs } = result.state
   const path = steps
     .filter((s) => s.eventId === id && s.type === 'condition')
@@ -120,11 +122,13 @@ export function Outcomes({
           previous && row.baseline?.input === 'same' ? actual(previous, e.eventId) : undefined
         return (
           <div key={e.eventId}>
-            <span>
-              {e.userId} · {behavior(e)}　
-            </span>
-            {prior && prior !== now && <small>上次 {prior} → 本次 </small>}
-            {now}
+            {(!row.assertions || job.error || (prior && prior !== now)) && (
+              <span>
+                {e.userId} · {behavior(e)} ·{' '}
+                {prior && prior !== now && <small>上次 {prior} → 本次 </small>}
+                {now}
+              </span>
+            )}
             {job.error && (
               <span className="rhRed"> · 执行中断，未完成业务核对。请检查异常节点后复测。</span>
             )}
@@ -133,6 +137,11 @@ export function Outcomes({
               .map((c) => (
                 <div key={c.field} className={'rhLine rhAnswer ' + c.status}>
                   <span>
+                    {row.state.jobs.length > 1 && (
+                      <b>
+                        {e.userId} · {e.type === 'order.paid' ? e.orderId : e.eventId} ·{' '}
+                      </b>
+                    )}
                     {c.message}　实际 {checkText(c.field!, c.actual!)}
                     {c.wanted !== undefined
                       ? '，预期 ' + checkText(c.field!, c.wanted)

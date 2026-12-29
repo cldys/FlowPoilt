@@ -10,10 +10,22 @@ export const rehearsalRequest = (count = 1, options = {}) => ({
 
 export function candidate(context, paidAmountFen = 10000) {
   const startAt = '2026-12-16T08:00:00+08:00'
+  const condition = context.nodes.find((n) => n.type === 'condition')
+  const rule = condition.config?.when.rules.find((r) => r.field?.endsWith('.paidAmountFen'))
+  const amount = context.nodes.find((n) => n.type === 'coupon')?.config.amountFen
+  const boundary = rule?.value === paidAmountFen
+  const eligible = rule && (paidAmountFen > rule.value || (boundary && rule.operator === 'gte'))
+  const source = eligible ? context.nodes.find((n) => n.type === 'coupon') : condition
+  const reason = context.edges?.find(
+    (e) => e.source === source?.id && e.sourcePort === (eligible ? 'next' : 'no'),
+  )?.target
   return {
     purpose: '检查支付门槛',
-    question: '本次购买是否应当发券？',
-    targetNodeId: context.nodes.find((n) => n.type === 'condition').id,
+    ...(boundary && {
+      question: '本次购买是否应当发券？',
+      risk: { eventId: 'E1', field: 'couponsFen' },
+    }),
+    targetNodeId: condition.id,
     check: 'business',
     angles: ['金额边界'],
     sample: {
@@ -23,6 +35,17 @@ export function candidate(context, paidAmountFen = 10000) {
         openingStock: 2,
         users: [{ userId: 'A', isMember: true }],
       },
+      expected: [
+        {
+          eventId: 'E1',
+          userId: 'A',
+          orderId: 'O1',
+          couponsFen: eligible && amount ? [amount] : [],
+          points: 0,
+          sms: 0,
+          reason,
+        },
+      ],
       events: [
         {
           type: 'order.paid',
