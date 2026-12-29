@@ -3,7 +3,7 @@ import { Services } from './services'
 async function main() {
   const app = await createApp()
   app.enableShutdownHooks()
-  const bind = process.env.FLOWPILOT_PORTFOLIO === '1' ? '0.0.0.0' : '127.0.0.1'
-  await app.listen(app.get(Services).config.API_PORT, bind)
+  const { API_HOST, API_PORT } = app.get(Services).config
+  await app.listen(API_PORT, API_HOST)
 }
 void main()

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { workspaceDemo } from '../delivery/workspace-demo.mjs'
+import { workspaceDemo } from '../tests/helpers/workspace-demo.mjs'
 import { withHttp } from '../tests/http-fixture.mjs'
 
 async function record({ base, cfg, request }) {

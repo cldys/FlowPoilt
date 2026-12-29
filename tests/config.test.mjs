@@ -27,6 +27,11 @@ test('配置错误不回显密钥值', () => {
     (error) => error.message.includes('JWT_SECRET') && !error.message.includes('private-value'),
   )
 })
+test('API 默认仅监听本机，容器可显式启用跨容器访问', () => {
+  assert.equal(config.readConfig(values).API_HOST, '127.0.0.1')
+  assert.equal(config.readConfig({ ...values, API_HOST: '0.0.0.0' }).API_HOST, '0.0.0.0')
+  assert.throws(() => config.readConfig({ ...values, API_HOST: 'invalid' }), /API_HOST/)
+})
 test('健康响应缺少依赖信息时拒绝解析', () => {
   assert.equal(contracts.healthSchema.safeParse({ ready: true }).success, false)
 })

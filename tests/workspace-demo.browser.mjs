@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { withHttp } from './http-fixture.mjs'
-import { workspaceDemo } from '../delivery/workspace-demo.mjs'
+import { workspaceDemo } from './helpers/workspace-demo.mjs'
 
 test('X07 · 离线复用历史并编辑满额预期，修正漏发和多发后整组复测并只读回放', async (t) => {
   const provider = process.env.FLOWPILOT_AI_PROVIDER

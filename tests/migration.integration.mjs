@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { isolatedDb } from './isolated-db.mjs'
 import database from '../packages/database/dist/index.js'
 
+test('旧演示环境变量不能再授权专用套接字库创建测试账号', async (t) => {
+  const previous = process.env
+  process.env = { ...previous, FLOWPILOT_PORTFOLIO: '1' }
+  t.after(() => {
+    process.env = previous
+  })
+  const cfg = {
+    NODE_ENV: 'development',
+    DB_HOST: '/var/run/postgresql',
+    DB_NAME: 'flowpilot_portfolio',
+    DEMO_PASSWORD: 'test-only-password',
+  }
+  // 拒绝必须发生在尝试任何数据库操作之前。
+  await assert.rejects(database.seedDemo(database.createDatabase(cfg), cfg), /只允许在本地/)
+})
+
 test('独立测试库可升级、撤回并重新初始化，种子不会覆盖已撤销的权限', async (t) => {
   const { db, cfg } = await isolatedDb(t)
   const applied = await db.runMigrations()

@@ -20,10 +20,8 @@
 !packages/*/src/**
 !fixtures
 !fixtures/five-orders.json
-!delivery
-!delivery/boot.cjs
-!delivery/nginx.conf
-!delivery/tablespace.sql
+!deploy
+!deploy/nginx.conf
 **/.env*
 **/.npmrc
 **/*.pem

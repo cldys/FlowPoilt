@@ -3,7 +3,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { withHttp } from './http-fixture.mjs'
-import { saveRewardWithHistory } from '../delivery/workspace-demo.mjs'
+import { saveRewardWithHistory } from './helpers/workspace-demo.mjs'
 
 test('从历史场景编辑跨日复购，定位金额和时间错误，区分零奖励与观察，修改输入后重新核对', async (t) => {
   await withHttp(
