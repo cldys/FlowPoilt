@@ -382,10 +382,7 @@
   color: #59617b;
 }
 .qaWelcome > div,
-.qaWelcome button,
-.qaSource,
-.qaComposer > div,
-.qaScope {
+.qaWelcome button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -420,15 +417,6 @@
   border-radius: 15px 15px 4px;
   background: #eeecff;
   white-space: pre-wrap;
-}
-.qaSource {
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.qaSource svg {
-  color: var(--accent);
-  flex: none;
 }
 .qaEvidence {
   margin-bottom: 14px;
@@ -522,14 +510,14 @@
   margin: 0 0 10px;
 }
 .qaComposer {
+  display: grid;
+  gap: 8px;
   border-radius: 15px;
   border: 1px solid #ced3e3;
   padding: 14px 16px 12px;
-  box-shadow: 0 3px 12px #16194108;
 }
 .qaComposer:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px #5948ee12;
 }
 .qaComposer textarea {
   resize: none;
@@ -540,40 +528,11 @@
   line-height: 1.65;
   font-size: 15px;
 }
-.qaComposer > div {
-  justify-content: space-between;
-  margin-top: 8px;
-}
-.qaScope {
-  position: relative;
-  margin: 0;
-  max-width: 75%;
-  color: #535c74;
-}
-.qaScope select {
-  appearance: none;
-  padding: 7px 30px;
-  border: none;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  background: #f3f5fa;
-  color: inherit;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.qaScope svg {
-  pointer-events: none;
-  position: absolute;
-  left: 9px;
-}
-.qaScope svg:last-child {
-  left: auto;
-  right: 9px;
+.qaComposer textarea:focus {
+  box-shadow: none;
 }
 .qaComposer .primary {
+  justify-self: end;
   min-height: 36px;
   width: 36px;
   padding: 0;

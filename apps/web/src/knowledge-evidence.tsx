@@ -6,7 +6,7 @@ import type {
   KnowledgeDoc,
   KnowledgeTurn,
 } from '@flowpilot/contracts'
-import { BookOpen, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { api, ApiError } from './api'
 
 // Paragraph numbers count only nonblank lines, even when one line spans many chunks.
@@ -192,7 +192,6 @@ export function Answer({
   documents: Map<string, KnowledgeDoc>
   admin: boolean
 }) {
-  const scope = turn.documentId ? documents.get(turn.documentId)?.title : '全部可见文档'
   const { answer } = turn
   const inScope = ({ id }: Citation) =>
     documents.has(id) && (!turn.documentId || turn.documentId === id)
@@ -201,7 +200,7 @@ export function Answer({
   // A missing source changes reference indexes. Never attach a claim to a different passage.
   const unavailable =
     turn.unavailable ||
-    !scope ||
+    (turn.documentId && !documents.has(turn.documentId)) ||
     citations.length !== turn.citations.length ||
     local.length !== (turn.local?.length ?? 0) ||
     answer?.claims.some(
@@ -215,17 +214,11 @@ export function Answer({
   return (
     <article>
       <p className="qaQuestion">{turn.question}</p>
-      <div className="qaSource">
-        <BookOpen size={15} />
-        {scope ?? '原文档不可用'}
-      </div>
       {!answer && <Passages documents={documents} citations={citations} />}
       {unavailable ? (
         <p className="qaNote">部分引用已不可用，请重新提问。</p>
       ) : insufficient ? (
-        <p>
-          {local.length ? '云端文档' : '在当前范围内'}未找到依据，请补充活动名称或调整检索范围。
-        </p>
+        <p>{local.length ? '云端文档中' : ''}未找到依据，请补充活动名称或更多细节。</p>
       ) : (
         answer?.claims.map(({ text, refs }, i) => (
           <div

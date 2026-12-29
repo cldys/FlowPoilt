@@ -113,20 +113,18 @@ async function setup(t, actor = 'operator', generationEnabled = true) {
     route.fulfill({ json: conversation }),
   )
   await page.route('**/api/knowledge/ask', (route) => {
-    const { requestId, documentId, question } = route.request().postDataJSON()
+    const { requestId, question } = route.request().postDataJSON()
     conversation.turns.push({
       ...turn,
-      local: documentId ? [] : turn.local,
       id: requestId,
       question,
-      documentId: documentId ?? null,
+      documentId: null,
     })
     return route.fulfill({ json: conversation })
   })
   await page.getByRole('button', { name: '知识库' }).click()
   const input = page.getByLabel('输入问题')
   const log = page.getByRole('log')
-  const scope = page.getByLabel('检索范围')
   await input.waitFor()
   async function send(question) {
     await input.fill(question)
@@ -134,17 +132,15 @@ async function setup(t, actor = 'operator', generationEnabled = true) {
     await log.getByText(question, { exact: true }).waitFor()
     await log.getByRole('status').waitFor({ state: 'detached' })
   }
-  return { page, log, input, scope, send, turn, local, cloud, conversation }
+  return { page, log, input, send, turn, conversation }
 }
 
 test('云端按真实阶段显示进度，生成结论逐条关联出处，管理员可核对用量', async (t) => {
-  const { page, log, input, scope, local, turn } = await setup(t, 'admin')
-  await scope.selectOption(local.id)
-  assert.match(await page.locator('#qa form').innerText(), /仅在本机/)
-  await scope.selectOption('')
+  const { page, log, input, turn } = await setup(t, 'admin')
   const notice = await page.locator('#qa form').innerText()
   assert.match(notice, /百炼.*不接收历史/)
   assert.match(notice, /DeepSeek.*同会话同范围.*三轮.*云端问答/)
+  assert.match(notice, /本机文档不外发/)
   const pending = Promise.withResolvers()
   const requested = Promise.withResolvers()
   await page.route('**/api/knowledge/ask', async (route) => {
@@ -199,8 +195,8 @@ test('云端按真实阶段显示进度，生成结论逐条关联出处，管�
   assert.equal(await page.evaluate(() => document.body.scrollWidth > innerWidth), false)
 })
 
-test('全部可见文档中证据失效会重新读取会话，保留问题，切换范围后清除错误', async (t) => {
-  const { page, scope, log, input, send, conversation, local } = await setup(t)
+test('证据失效时重新读取会话并保留问题，可直接重试', async (t) => {
+  const { page, log, input, send, conversation } = await setup(t)
   await send('会员规则呢？')
   assert.match(await log.innerText(), /领券后七天内可用/)
   const previous = conversation.turns[0]
@@ -213,7 +209,9 @@ test('全部可见文档中证据失效会重新读取会话，保留问题，�
       citations: [],
     },
   ]
-  await page.route('**/api/knowledge/ask', (route) => route.fulfill({ status: 422 }))
+  await page.route('**/api/knowledge/ask', (route) => route.fulfill({ status: 422 }), {
+    times: 1,
+  })
   await input.fill('是否还能领取？')
   await input.press('Enter')
   const alert = page.getByRole('alert')
@@ -221,15 +219,22 @@ test('全部可见文档中证据失效会重新读取会话，保留问题，�
   assert.match(await alert.innerText(), /文档.*变化/)
   await log.getByText(/引用已不可用/).waitFor()
   assert.doesNotMatch(await log.innerText(), /领券后七天内可用/)
-  assert.equal(await scope.inputValue(), '')
+  assert.doesNotMatch(await alert.innerText(), /检索范围|重新选择/)
   assert.equal(await input.inputValue(), '是否还能领取？')
-  await scope.selectOption(local.id)
+  const retry = page.waitForRequest('**/api/knowledge/ask')
+  await alert.getByRole('button', { name: '重试' }).click()
+  const body = (await retry).postDataJSON()
+  assert.equal(body.documentId, undefined)
+  assert.equal(body.previousId, previous.id)
+  assert.equal(body.question, '是否还能领取？')
+  await log.getByRole('article').last().getByText('领券后七天内可用。').waitFor()
+  assert.equal(await log.getByRole('article').count(), 2)
+  assert.match(await log.getByRole('article').first().innerText(), /引用已不可用/)
   assert.equal(await alert.count(), 0)
 })
 
-test('生成异常保留可查原文，重试沿用问题、范围和请求编号，运营无诊断', async (t) => {
-  const { page, scope, cloud, input, log, turn } = await setup(t)
-  await scope.selectOption(cloud.id)
+test('生成异常保留可查原文，重试沿用问题和请求编号且不限定文档，运营无诊断', async (t) => {
+  const { page, input, log, turn } = await setup(t)
   const requests = []
   page.on('request', (req) => {
     if (req.url().endsWith('/knowledge/ask')) requests.push(req.postDataJSON())
@@ -254,7 +259,8 @@ test('生成异常保留可查原文，重试沿用问题、范围和请求编�
   await alert.getByRole('button', { name: '重试' }).click()
   await log.getByText('领券后七天内可用。').waitFor()
   assert.equal(requests.length, 2)
-  assert.equal(requests[0].documentId, cloud.id)
+  assert.ok(requests[0].requestId)
+  assert.equal(requests[0].documentId, undefined)
   assert.deepEqual(requests[1], requests[0])
   assert.equal(await log.getByRole('article').count(), 1)
   assert.equal(await log.getByText('检索详情').count(), 0)
@@ -272,6 +278,7 @@ test('澄清和缺少依据分别提示，失效证据及不合法的引用不�
   turn.answer = { status: 'insufficient', claims: [] }
   await send('生日优惠呢？')
   assert.match(await log.getByRole('article').last().innerText(), /未找到依据/)
+  assert.doesNotMatch(await log.innerText(), /全部可见文档|检索范围/)
   turn.answer = { status: 'answered', claims: [{ text: '不可见的结论', refs: [3] }] }
   await send('把规则列出来')
   assert.doesNotMatch(await log.innerText(), /不可见的结论/)
@@ -293,8 +300,8 @@ test('关闭生成时按文档来源区分云端和本机原文', async (t) => {
   assert.doesNotMatch(await page.locator('#qa form').innerText(), /DeepSeek/)
 })
 
-test('生成失败按来源列出原文，切换范围后清除本次临时原文', async (t) => {
-  const { page, turn, log, input, scope, local } = await setup(t)
+test('生成失败按来源列出原文，编辑问题后清除本次临时原文', async (t) => {
+  const { page, turn, log, input } = await setup(t)
   await page.route('**/api/knowledge/ask', (route) =>
     route.fulfill({
       status: 502,
@@ -305,7 +312,8 @@ test('生成失败按来源列出原文，切换范围后清除本次临时原�
   await input.press('Enter')
   await page.getByRole('alert').waitFor()
   assert.match(await log.innerText(), /云端原文.*会员送优惠券.*本机原文.*每人限领一次/s)
-  await scope.selectOption(local.id)
+  await input.fill('换一个问题')
+  await page.getByRole('alert').waitFor({ state: 'detached' })
   assert.doesNotMatch(await log.innerText(), /会员送优惠券|每人限领一次/)
 })
 

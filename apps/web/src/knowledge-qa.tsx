@@ -9,16 +9,7 @@ import type {
   KnowledgeSession,
   KnowledgeStage,
 } from '@flowpilot/contracts'
-import {
-  ArrowUp,
-  ArrowUpRight,
-  BookOpen,
-  ChevronDown,
-  Files,
-  MessageSquare,
-  Plus,
-  Trash2,
-} from 'lucide-react'
+import { ArrowUp, ArrowUpRight, BookOpen, MessageSquare, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from './api'
 
 const progressLabels: Record<KnowledgeStage, string> = {
@@ -46,7 +37,7 @@ function Progress({ requestId }: { requestId?: string }) {
 
 const errorLabels: Record<number, string> = {
   409: '会话已更新，请先核对记录。',
-  422: '可用文档发生变化，请核对更新后的检索范围。',
+  422: '可用文档发生变化，问题已保留。',
   502: '回答生成或核验失败，问题已保留。',
   503: '检索服务暂时不可用，问题已保留。',
 }
@@ -71,7 +62,6 @@ export function KnowledgeQA({
   refresh,
 }: Props) {
   const [sessionId, setSessionId] = useState('')
-  const [selection, setSelection] = useState<string>()
   const [question, setQuestion] = useState('')
   const [deleting, setDeleting] = useState<KnowledgeSession>()
   const input = useRef<HTMLTextAreaElement>(null)
@@ -100,7 +90,6 @@ export function KnowledgeQA({
       client.setQueryData(key(data.id), data)
       setSessionId(data.id)
       setQuestion('')
-      setSelection(undefined)
       void history.refetch()
     },
     onError: (error) => {
@@ -114,7 +103,6 @@ export function KnowledgeQA({
   })
   function switchTo(id: string) {
     setSessionId(id)
-    setSelection(undefined)
     setQuestion('')
     ask.reset()
   }
@@ -131,16 +119,11 @@ export function KnowledgeQA({
   })
   const busy = ask.isPending || remove.isPending
   const last = conversation.data?.turns.at(-1)
-  const scope = selection ?? last?.documentId ?? ''
   const ready = new Map(documents.filter((d) => d.status === 'ready').map((d) => [d.id, d]))
   const failure = ask.error instanceof ApiError ? ask.error : undefined
   const status = failure?.status
-  const unavailable = !!scope && (!ready.has(scope) || status === 422)
-  const passages =
-    failure?.passages?.filter(({ id }) => ready.has(id) && (!scope || scope === id)) ?? []
-  const cloud = cloudEnabled && (!scope || ready.get(scope)?.cloud)
-  const disabled =
-    busy || unavailable || !ready.size || (!!sessionId && !conversation.isSuccess)
+  const passages = failure?.passages?.filter(({ id }) => ready.has(id)) ?? []
+  const disabled = busy || !ready.size || (!!sessionId && !conversation.isSuccess)
 
   useLayoutEffect(() => {
     if (active && log.current) log.current.scrollTop = log.current.scrollHeight
@@ -163,7 +146,6 @@ export function KnowledgeQA({
     submitting.current = true
     ask.mutate({
       question: question.trim(),
-      documentId: scope || undefined,
       sessionId: sessionId || undefined,
       previousId: last?.id,
       requestId:
@@ -233,7 +215,7 @@ export function KnowledgeQA({
               <h2>{ready.size ? '想了解什么规则？' : '暂无可检索文档'}</h2>
               {ready.size ? (
                 <>
-                  <p>从 {ready.size} 份可见文档中查找答案，展开出处核对原文。</p>
+                  <p>输入问题或选择示例，点击回答中的出处核对原文。</p>
                   <div>
                     {['会员赠券金额是多少？', '优惠券有效期是多久？'].map((example) => (
                       <button
@@ -279,7 +261,9 @@ export function KnowledgeQA({
             <article>
               <p className="qaQuestion">{question}</p>
               <Progress
-                requestId={cloud && generationEnabled ? ask.variables.requestId : undefined}
+                requestId={
+                  cloudEnabled && generationEnabled ? ask.variables.requestId : undefined
+                }
               />
             </article>
           )}
@@ -297,17 +281,13 @@ export function KnowledgeQA({
             submit()
           }}
         >
-          {unavailable ? (
-            <p role="alert">所选文档已不可用，请重新选择检索范围。</p>
-          ) : (
-            ask.isError && (
-              <p role="alert">
-                {errorLabels[status ?? 0] ?? '提问失败，问题已保留。'}
-                <button type="submit" className="clearFilters" disabled={disabled}>
-                  重试
-                </button>
-              </p>
-            )
+          {ask.isError && (
+            <p role="alert">
+              {errorLabels[status ?? 0] ?? '提问失败，问题已保留。'}
+              <button type="submit" className="clearFilters" disabled={disabled}>
+                重试
+              </button>
+            </p>
           )}
           <div className="qaComposer">
             <textarea
@@ -320,7 +300,7 @@ export function KnowledgeQA({
               maxLength={500}
               value={question}
               rows={2}
-              disabled={busy || (!ready.size && !scope)}
+              disabled={busy || !ready.size}
               onChange={(e) => {
                 setQuestion(e.target.value)
                 ask.reset()
@@ -332,44 +312,17 @@ export function KnowledgeQA({
                 }
               }}
             />
-            <div>
-              <label className="qaScope">
-                <Files size={15} />
-                <select
-                  aria-label="检索范围"
-                  value={scope}
-                  disabled={busy || (!!sessionId && !conversation.isSuccess)}
-                  onChange={(e) => {
-                    setSelection(e.target.value)
-                    ask.reset()
-                  }}
-                >
-                  <option value="">全部可见文档</option>
-                  {unavailable && (
-                    <option value={scope} disabled>
-                      原文档不可用
-                    </option>
-                  )}
-                  {[...ready.values()].map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      {doc.title}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} />
-              </label>
-              <button
-                aria-label="发送问题"
-                className="primary"
-                type="submit"
-                disabled={disabled || !question.trim()}
-              >
-                <ArrowUp size={20} />
-              </button>
-            </div>
+            <button
+              aria-label="发送问题"
+              className="primary"
+              type="submit"
+              disabled={disabled || !question.trim()}
+            >
+              <ArrowUp size={20} />
+            </button>
           </div>
           <small>
-            {!cloud
+            {!cloudEnabled
               ? '仅在本机检索。回答引用文档原句。'
               : generationEnabled
                 ? '当前问题和获准的云端材料可能发给百炼和 DeepSeek。百炼不接收历史对话。DeepSeek 还会接收同会话同范围最近最多三轮仍有效的云端问答。本机文档不外发。'

@@ -203,17 +203,14 @@ test('从百篇文档末尾预览 ZIP，确认后回到新批次，长文件名�
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
 
-test('旧 ZIP 文档的范围和引用只显示文件名，删除后隐藏出处且范围不会扩大', async (t) => {
+test('旧 ZIP 文档的引用只显示文件名，删除最后一份文档后隐藏出处并禁用提问', async (t) => {
   const { browser, db, seedKnowledge } = await lab(t)
-  const doc = await seedKnowledge({
+  await seedKnowledge({
     title: '历史资料/会员权益.md',
     body: '优惠券有效期为 7 天。',
   })
   await database.indexNextDocument(db)
   const page = await browser(null, 'admin', 'knowledge')
-  const scope = page.getByLabel('检索范围')
-  await scope.selectOption(doc.id)
-  assert.equal(await scope.locator('option:checked').textContent(), '会员权益.md')
   await page.getByLabel('输入问题').fill('优惠券有效期是多久？')
   await page.getByRole('button', { name: '发送问题' }).click()
   const log = page.getByRole('log')
@@ -225,9 +222,9 @@ test('旧 ZIP 文档的范围和引用只显示文件名，删除后隐藏出处
   await page.getByRole('button', { name: '确认删除' }).click()
   await page.getByText('暂无可见文档').waitFor()
   await page.getByRole('tab', { name: '知识问答' }).click()
-  await log.getByText('原文档不可用').waitFor()
+  await log.getByText(/引用已不可用/).waitFor()
   assert.doesNotMatch(await log.innerText(), /7 天|会员权益/)
-  assert.equal(await scope.inputValue(), doc.id)
+  assert.ok(await page.getByLabel('输入问题').isDisabled())
   assert.ok(await page.getByRole('button', { name: '发送问题' }).isDisabled())
 })
 
