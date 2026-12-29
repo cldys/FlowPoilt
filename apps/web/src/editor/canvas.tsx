@@ -31,7 +31,10 @@ import { connect, describe, portLabel, type Point, type EditorStore } from './mo
 export type DraftProposal = Proposal & { sourceDoc: WorkflowDocument }
 export type PreviewTarget = { patch: DraftProposal; original?: boolean; focus?: string }
 
-type Card = Node<{ node: WorkflowNode; issue?: string; text: string; change?: string }, 'card'>
+type Card = Node<
+  { node: WorkflowNode; issue?: string; text: string; change?: string },
+  NodeType
+>
 function NodeCard({ data: { node, issue, text, change } }: NodeProps<Card>) {
   const meta = registry[node.type]
   return (
@@ -63,7 +66,9 @@ function NodeCard({ data: { node, issue, text, change } }: NodeProps<Card>) {
     </div>
   )
 }
-const cards = { card: NodeCard }
+// React Flow remeasures the ports when an import or undo changes a node's type.
+const cards = Object.fromEntries(nodeTypes.map((type) => [type, NodeCard]))
+const cardSize = { width: 210, height: 70 }
 export const fitOptions = { padding: 0.16, maxZoom: 1.1 }
 export function Canvas({
   store,
@@ -137,9 +142,10 @@ export function Canvas({
               : undefined
       return {
         id: node.id,
-        type: 'card',
-        width: 210,
-        height: 70,
+        type: node.type,
+        ...cardSize,
+        // Fixed-size cards keep their measured ports across selection and trail updates.
+        measured: cardSize,
         position: !patch && drag?.id === node.id ? drag.position : doc.layout[node.id]!,
         data: {
           node,

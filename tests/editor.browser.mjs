@@ -491,6 +491,103 @@ test('同一草稿旧修订显示两侧差异并另存画布，原修订不变',
   })
 })
 
+test('会员满额礼预演、切换分支和复测期间，五条连线始终可见', async (t) => {
+  await editorTest(t, async ({ p, click, card, scene, history, rehearse, detail }) => {
+    await p.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
+    await click('保存并编排')
+    const paths = p.locator('.react-flow__edge-path')
+    await paths.nth(4).waitFor({ state: 'attached' })
+    const before = await detail()
+    const strokes = () =>
+      paths.evaluateAll((lines) =>
+        Object.fromEntries(
+          lines.map((line) => [
+            line.closest('.react-flow__edge').dataset.id,
+            getComputedStyle(line).stroke,
+          ]),
+        ),
+      )
+    const normal = await strokes()
+    // A later ResizeObserver callback can restore missing paths before a
+    // Playwright assertion runs. Also check the intervening DOM updates.
+    const minimum = await p.locator('.board').evaluateHandle((board) => {
+      const count = () => board.querySelectorAll('.react-flow__edge-path').length
+      let least = count()
+      const observer = new MutationObserver(() => {
+        least = Math.min(least, count())
+      })
+      observer.observe(board, { subtree: true, childList: true })
+      return () => {
+        observer.disconnect()
+        return least
+      }
+    })
+    const checkRoute = async (ids) => {
+      const current = await strokes()
+      assert.deepEqual(Object.keys(current).sort(), Object.keys(normal).sort())
+      assert.deepEqual(
+        Object.keys(current)
+          .filter((id) => current[id] !== normal[id])
+          .sort(),
+        ids,
+      )
+    }
+    await click('活动预演')
+    await history('reward')
+    await rehearse()
+    await card('excluded').and(p.locator('.inTrail')).waitFor()
+    const rejected = ['condition.no', 'paid.next', 'user.next']
+    await checkRoute(rejected)
+    const boundary = scene('恰好满额')
+    await boundary.getByRole('button', { name: '详情' }).click()
+    await boundary.getByRole('button', { name: /发放优惠券/ }).click()
+    await card('issued').and(p.locator('.inTrail')).waitFor()
+    await checkRoute(['condition.yes', 'coupon.next', 'paid.next', 'user.next'])
+    await rehearse('全部重新预演')
+    await card('excluded').and(p.locator('.inTrail')).waitFor()
+    await checkRoute(rejected)
+    await click('关闭活动预演')
+    await p.locator('.inTrail').first().waitFor({ state: 'detached' })
+    await checkRoute([])
+    assert.equal(await minimum.evaluate((read) => read()), 5)
+    assert.deepEqual((await detail()).document, before.document)
+  })
+})
+
+test('导入同编号但端口不同的节点，应用和撤销后均连接当前出口', async (t) => {
+  await editorTest(t, async ({ p, click }) => {
+    await p.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
+    await click('保存并编排')
+    const edge = (port) =>
+      p.locator(`.react-flow__edge[data-id="condition.${port}"] .react-flow__edge-path`)
+    await edge('yes').waitFor({ state: 'attached' })
+    const doc = contracts.template('reward')
+    // A replacement document can reuse the condition ID for a single-output node.
+    doc.definition.nodes = [
+      contracts.createNode('paid'),
+      contracts.createNode('user', 'condition'),
+      contracts.createNode('end', 'issued'),
+    ]
+    doc.definition.edges = [
+      { source: 'paid', sourcePort: 'next', target: 'condition' },
+      { source: 'condition', sourcePort: 'next', target: 'issued' },
+    ]
+    doc.layout = Object.fromEntries(doc.definition.nodes.map(({ id }) => [id, doc.layout[id]]))
+    await p.getByLabel('选择流程文件').setInputFiles({
+      name: 'replacement.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(doc)),
+    })
+    await click('应用到画布')
+    await edge('next').waitFor({ state: 'attached' })
+    assert.equal(await p.locator('.react-flow__edge-path').count(), 2)
+    await click('撤销')
+    await edge('yes').waitFor({ state: 'attached' })
+    await edge('no').waitFor({ state: 'attached' })
+    assert.equal(await p.locator('.react-flow__edge-path').count(), 5)
+  })
+})
+
 test('T03–T05 从两笔偏差定位画布并重跑，刷新后只读回放不产生写请求', async (t) => {
   await editorTest(t, async (editor) => {
     const { p, click, card, ctx, base, detail, lab, scene, rehearse, history } = editor
