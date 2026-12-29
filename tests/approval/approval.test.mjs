@@ -79,8 +79,12 @@ test('P02 · 驳回保留理由和快照，修订后重新送审，其他运营�
   })
   await page.reload()
   await button(page, '提交审批').click()
-  await page.getByText('对比上次送审内容').waitFor()
-  await page.getByText('送审时没有匹配当前流程的新版整组预演报告').waitFor()
+  await page.getByText('送审快照 · 修订 2').waitFor()
+  await page.getByText('送审时暂无匹配报告').waitFor()
+  await button(page, '查看流程').click()
+  await button(page, '对比上次送审内容').click()
+  await page.getByLabel('送审版本对比').getByText('门槛修订').waitFor()
+  await page.keyboard.press('Escape')
   const rows = await api('approvals')
   assert.deepEqual(
     rows.map((r) => [r.revision, r.status, r.comment]),

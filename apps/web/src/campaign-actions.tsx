@@ -146,7 +146,9 @@ export function CampaignDialog({
         {title} · V{revision}
       </h3>
       {submitting ? (
-        <p>将当前保存的版本提交给其他审批人。提交后将保留此版本的快照。</p>
+        <p>
+          将保留当前版本快照。审批人可查看送审流程和匹配的整组预演报告，包括场景名称与核对明细。
+        </p>
       ) : list.isError ? (
         <button className="clearFilters" onClick={() => void list.refetch()}>
           读取审批记录失败，点击重试

@@ -56,6 +56,7 @@ import { RemoteComparison } from './editor/comparison'
 import { ServiceStatus } from './health'
 import './workspace.css'
 const Editor = lazy(() => import('./editor'))
+const Settings = lazy(() => import('./settings'))
 const Approvals = lazy(() => import('./approvals'))
 const Runs = lazy(() => import('./runs'))
 const Knowledge = lazy(() => import('./knowledge'))
@@ -642,16 +643,19 @@ export function Workspace({
   const id = /^#\/workflows\/([0-9a-f-]{36})$/.exec(route)?.[1]
   const canReview = who.permissions.includes('approval:review')
   const canAccess = canEdit || canReview
+  const admin = who.permissions.includes('admin:manage')
   const tab =
-    canAccess && route.startsWith('#/approvals')
-      ? 'approvals'
-      : canEdit && route.startsWith('#/executions')
-        ? 'runs'
-        : canEdit && route === '#/knowledge'
-          ? 'knowledge'
-          : route === '#/activity' || !canAccess
-            ? 'history'
-            : 'drafts'
+    admin && route === '#/settings'
+      ? 'settings'
+      : canAccess && route.startsWith('#/approvals')
+        ? 'approvals'
+        : canEdit && route.startsWith('#/executions')
+          ? 'runs'
+          : canEdit && route === '#/knowledge'
+            ? 'knowledge'
+            : route === '#/activity' || !canAccess
+              ? 'history'
+              : 'drafts'
   useEffect(() => {
     function navigate() {
       const next = location.hash
@@ -712,7 +716,7 @@ export function Workspace({
           )}
         </nav>
         <ServiceStatus />
-        <AvatarMenu key={entry} name={who.displayName} active={tab === 'history'} />
+        <AvatarMenu key={entry} name={who.displayName} tab={tab} admin={admin} />
         <button
           className="exit"
           onClick={() => {
@@ -729,7 +733,11 @@ export function Workspace({
       </header>
       <div className="content">
         {exitFailed && <div role="alert">退出失败，请重试。</div>}
-        {tab === 'approvals' ? (
+        {tab === 'settings' ? (
+          <Suspense fallback={<div className="empty">读取设置…</div>}>
+            <Settings />
+          </Suspense>
+        ) : tab === 'approvals' ? (
           <Suspense fallback={<div className="empty">读取申请…</div>}>
             <Approvals key={entry} who={who} route={route} />
           </Suspense>

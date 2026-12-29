@@ -128,14 +128,25 @@ test(
     const reviewer = await browser(null, 'reviewb', '')
     await click(reviewer, '去审批')
     await visible(reviewer, '送审快照 · 修订 4')
-    await reviewer
-      .locator('.snapshot')
-      .getByText(
-        '会员满额礼 · 历史回归 · 整组 6 个场景 · 通过 6 · 失败 0 · 潜在风险 0 · 未验证 0 · 待确认问题 0',
-      )
-      .waitFor()
-    await reviewer.getByText(/是否会员（user） 等于 是 且 实付金额（paid） ≥ ¥100/).waitFor()
-    await visible(reviewer, '¥20 · 活动期间每人一次')
+    await click(reviewer, '查看预演报告')
+    const report = reviewer.getByRole('dialog', { name: '送审材料' })
+    await visible(report, '会员满额礼 · 历史回归')
+    for (const label of [
+      '整组 6 个场景',
+      '通过 6',
+      '失败 0',
+      '潜在风险 0',
+      '未验证 0',
+      '待确认问题 0',
+    ])
+      await visible(report, label)
+    await report.getByLabel('场景明细').waitFor()
+    await click(report, '活动流程')
+    await report.locator('.react-flow__node[data-id="condition"]').click()
+    const panel = report.getByLabel('节点详情', { exact: true })
+    await panel.getByText(/是否会员 = 是 且 实付金额 ≥ 100 元/).waitFor()
+    await panel.getByText(/¥20 · 活动期间每人一次/).waitFor()
+    await click(report, '关闭')
     await click(reviewer, '通过审批')
     await reviewer.locator('.snapshot .APPROVED').waitFor()
     await click(page, '刷新活动')

@@ -3,11 +3,14 @@
   color: #232844;
   overflow-wrap: anywhere;
 }
+.approvals .pageTitle {
+  padding: 32px 0 24px;
+}
 .reviewGrid {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(310px, 1fr) minmax(0, 2fr);
   align-items: start;
-  gap: 22px;
+  gap: 20px;
 }
 .reviewList,
 .snapshot,
@@ -15,63 +18,113 @@
   background: white;
   border: 1px solid var(--line);
   border-radius: 16px;
-  overflow: hidden;
 }
 .reviewList {
-  max-height: 70svh;
+  max-height: calc(100svh - 205px);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .reviewList h2,
-.reviewTabs {
+.roleBox h2 {
   font-size: 15px;
-  padding: 19px 18px;
+  padding: 18px 20px;
 }
+.reviewTabs,
 .reviewTools,
 .reviewLink,
 .reviewHeading,
 .reviewItem span,
-.reviewTabs,
 .reviewLog div,
 .decision div,
-.roleBox div {
+.roleBox > div,
+.reviewEvidence button,
+.submissionInfo,
+.approvalViewer header button,
+.viewerTools,
+.viewerTitle,
+.viewerSwitch {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.reviewLink,
-.roleBox button,
+.reviewTabs {
+  padding: 0 18px;
+  gap: 20px;
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
+}
+.reviewTabs button {
+  border-bottom: 2px solid transparent;
+  padding: 17px 0 15px;
+  color: #59617a;
+  white-space: nowrap;
+}
 .reviewTabs button[aria-pressed='true'] {
   color: var(--accent);
+  border-color: currentColor;
   font-weight: 600;
 }
-.reviewTools,
-.reviewTabs {
+.reviewTabs span {
+  font-size: 12px;
+  background: #f0efff;
+  border-radius: 8px;
+  padding: 1px 6px;
+  margin-left: 5px;
+}
+.reviewLink,
+.roleBox button {
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 32px;
+}
+.reviewLink:hover,
+.roleBox button:hover,
+.reviewTabs button:hover {
+  color: #3d2cc8;
+}
+.reviewTools {
   gap: 18px;
+}
+.roleBox > div,
+.roleBox p {
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
 }
 .reviewItem {
   display: block;
   text-align: left;
   width: 100%;
-  padding: 19px 18px;
-  border-top: 1px solid var(--line);
+  padding: 18px;
+  border-top: 1px solid #eef0f6;
+}
+.reviewItem:hover {
+  background: #f7f8fc;
 }
 .reviewItem[aria-pressed='true'] {
   background: #f3f2ff;
   box-shadow: inset 3px 0 var(--accent);
 }
-.reviewItem:hover {
-  background: #f7f8fc;
+.reviewItem:focus-visible {
+  outline-offset: -4px;
 }
 .reviewItem span,
 .reviewHeading,
-.roleBox div {
+.roleBox > div {
   justify-content: space-between;
 }
+.reviewItem strong,
+.viewerTitle strong {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .reviewItem small,
-.reviewNode small {
+.reviewEvidence small {
   display: block;
   margin-top: 7px;
-  color: var(--muted);
+  color: #616982;
   font-size: 12px;
 }
 .approvals :is(.PENDING, .APPROVED, .REJECTED) {
@@ -95,11 +148,119 @@
   color: #ac3042;
 }
 .snapshot {
-  padding: 25px;
+  padding: 26px 28px;
+}
+.reviewHeading h2 {
+  font-size: 21px;
+}
+.submissionInfo {
+  flex-wrap: wrap;
+  color: #616982;
+  gap: 6px 18px;
+  font-size: 13px;
+  margin: 9px 0 22px;
+}
+.reviewBrief h3,
+.decision label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.reviewBrief p,
+.snapshot > p {
+  color: #4e566d;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.reviewBrief p {
+  max-height: clamp(76px, 15vh, 176px);
+  overflow: auto;
+}
+.reviewEvidence {
+  margin: 21px 0 24px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.reviewEvidence button {
+  text-align: left;
+  padding: 16px;
+  border-radius: 11px;
+  border: 1px solid #dfdef8;
+  background: #fafaff;
+  color: #342f69;
+}
+.reviewEvidence button > svg:first-child {
+  color: var(--accent);
+}
+.reviewEvidence button > svg:last-child {
+  margin-left: auto;
+  color: #77739c;
+}
+.reviewEvidence button:enabled:hover {
+  background: #f1efff;
+  border-color: #a8a0fa;
+}
+.reviewEvidence button:disabled,
+.viewerSwitch button:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--muted);
+  background: #f8f9fb;
+  border-color: var(--line);
+}
+.reviewEvidence button:disabled > svg:first-child {
+  color: inherit;
+}
+.reviewEvidence small[data-warning='true'] {
+  color: #a04b16;
+}
+.reviewLog,
+.decision {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.reviewLog {
+  color: #59617a;
+  font-size: 13px;
+  line-height: 1.9;
+}
+.reviewLog blockquote {
+  margin: 9px 0 0;
+  padding: 9px 14px;
+  background: #f7f8fc;
+  color: #323755;
+  white-space: pre-wrap;
+  border-left: 3px solid #ccc8f8;
+}
+.decision textarea {
+  display: block;
+  width: 100%;
+  height: 80px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid #d9ddea;
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+.decision textarea:focus {
+  outline: 2px solid #cecafe;
+  border-color: var(--accent);
+}
+.decision div {
+  justify-content: flex-end;
+}
+.decision .secondary:disabled {
+  cursor: not-allowed;
+}
+.decision .secondary:enabled:hover {
+  color: #ac3042;
+  background: #fff4f4;
 }
 .releaseBox {
   padding: 16px 0;
-  margin-bottom: 16px;
+  margin: 16px 0;
   border-block: 1px solid var(--line);
 }
 .releaseBox p {
@@ -119,82 +280,97 @@
   justify-content: space-between;
   padding: 12px 0;
 }
-.reviewHeading {
-  color: var(--accent);
-  font-weight: 600;
-  font-size: 13px;
-}
-.snapshot h2 {
-  font-size: 21px;
-  margin: 12px 0 5px;
-}
-.snapshot p {
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
-.reviewLog {
-  margin: 18px 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.9;
-}
-.reviewLog blockquote {
-  margin: 9px 0;
-  padding: 9px 14px;
-  background: #f7f8fc;
-  color: #323755;
-  white-space: pre-wrap;
-  border-left: 3px solid #ccc8f8;
-}
-.reportLine {
-  color: #5048a5;
-  background: #f5f4ff;
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-size: 13px;
-}
-.approvals summary {
-  font-weight: 600;
-  cursor: pointer;
-  padding: 19px 0;
-}
-.reviewNode {
-  display: grid;
-  grid-template-columns: minmax(80px, 1fr) minmax(0, 3fr);
-  gap: 12px;
-  padding: 11px 0;
-  border-top: 1px solid #efeff6;
-  font-size: 13px;
-}
-.snapshot .reviewLink {
+.snapshot > .reviewLink {
   margin-top: 18px;
 }
-.decision textarea {
-  width: 100%;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  margin: 17px 0 9px;
+.releaseBox summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding-top: 18px;
 }
-.decision div {
+.approvalViewer {
+  width: min(1440px, 94vw);
+  height: min(960px, 90vh);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: #232844;
+  overflow: hidden;
+  box-shadow: 0 18px 80px #191c3238;
+}
+.approvalViewer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.approvalViewer::backdrop {
+  background: #13183670;
+  backdrop-filter: blur(3px);
+}
+body:has(.approvalViewer[open]) {
+  overflow: hidden;
+}
+.approvalViewer > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.viewerTitle strong {
+  font-size: 16px;
+}
+.viewerTitle span {
+  color: #565f77;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.viewerSwitch {
+  background: #f2f3f9;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 10px;
+}
+.approvalViewer header button {
+  gap: 6px;
+  color: #555f7d;
+  padding: 8px 14px;
+  border-radius: 7px;
+  font-weight: 550;
+}
+.viewerSwitch button[aria-pressed='true'] {
+  color: var(--accent);
+  background: white;
+  box-shadow: 0 1px 5px #2328441a;
+}
+.viewerTools {
   justify-content: flex-end;
 }
-.roleBox {
-  margin-bottom: 20px;
-  padding: 0 20px;
+.viewerTools button:last-child {
+  padding: 8px;
 }
-.roleBox div {
-  padding-bottom: 16px;
+.approvalViewer header button:enabled:hover {
+  color: var(--accent);
+  background: #efeeff;
 }
-@media (max-width: 790px) {
-  .reviewGrid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 15px;
-  }
-  .reviewList {
-    max-height: 225px;
+.viewerReport {
+  min-height: 0;
+}
+.viewerComparison {
+  overflow: auto;
+  padding: 20px;
+}
+.viewerComparison .differences table {
+  font-size: 14px;
+}
+@media (max-height: 800px) {
+  .approvals .pageTitle {
+    padding: 22px 0 18px;
   }
   .snapshot {
-    padding: 18px;
+    padding: 20px 22px;
+  }
+  .reviewEvidence {
+    margin: 15px 0 18px;
   }
 }

@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, History, UserRound } from 'lucide-react'
+import { ChevronDown, History, Settings, UserRound } from 'lucide-react'
 import './avatar-menu.css'
 
-export function AvatarMenu({ name, active }: { name: string; active: boolean }) {
+export function AvatarMenu({
+  name,
+  tab,
+  admin,
+}: {
+  name: string
+  tab: string
+  admin: boolean
+}) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -13,6 +21,16 @@ export function AvatarMenu({ name, active }: { name: string; active: boolean }) 
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false)
     }
     function onKey(event: KeyboardEvent) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const items = Array.from(
+          root.current!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        )
+        const current = items.findIndex((item) => item === document.activeElement)
+        items[
+          (current + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length
+        ]?.focus()
+      }
       if (event.key === 'Escape') {
         setOpen(false)
         trigger.current?.focus()
@@ -55,7 +73,7 @@ export function AvatarMenu({ name, active }: { name: string; active: boolean }) 
             role="menuitem"
             tabIndex={-1}
             autoFocus
-            aria-current={active ? 'page' : undefined}
+            aria-current={tab === 'history' ? 'page' : undefined}
             onClick={() => {
               setOpen(false)
               trigger.current?.focus()
@@ -65,6 +83,21 @@ export function AvatarMenu({ name, active }: { name: string; active: boolean }) 
             <History size={16} aria-hidden="true" />
             操作记录
           </button>
+          {admin && (
+            <button
+              role="menuitem"
+              tabIndex={-1}
+              aria-current={tab === 'settings' ? 'page' : undefined}
+              onClick={() => {
+                setOpen(false)
+                trigger.current?.focus()
+                location.hash = '/settings'
+              }}
+            >
+              <Settings size={16} aria-hidden="true" />
+              系统设置
+            </button>
+          )}
         </div>
       )}
     </div>

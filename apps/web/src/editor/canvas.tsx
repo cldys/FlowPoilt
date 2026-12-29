@@ -18,6 +18,7 @@ import {
   type NodeType,
   type Proposal,
   type WorkflowDocument,
+  type WorkflowEdge,
   type WorkflowNode,
   type Port,
   type Problem,
@@ -31,7 +32,7 @@ import { connect, describe, portLabel, type Point, type EditorStore } from './mo
 export type DraftProposal = Proposal & { sourceDoc: WorkflowDocument }
 export type PreviewTarget = { patch: DraftProposal; original?: boolean; focus?: string }
 
-type Card = Node<
+export type Card = Node<
   { node: WorkflowNode; issue?: string; text: string; change?: string },
   NodeType
 >
@@ -67,9 +68,43 @@ function NodeCard({ data: { node, issue, text, change } }: NodeProps<Card>) {
   )
 }
 // React Flow remeasures the ports when an import or undo changes a node's type.
-const cards = Object.fromEntries(nodeTypes.map((type) => [type, NodeCard]))
+export const cards = Object.fromEntries(nodeTypes.map((type) => [type, NodeCard]))
 const cardSize = { width: 210, height: 70 }
 export const fitOptions = { padding: 0.16, maxZoom: 1.1 }
+export function canvasCard(
+  doc: WorkflowDocument,
+  node: WorkflowNode,
+  options: { change?: string; issue?: string; position?: Point } = {},
+): Card {
+  const text = node.type === 'condition' ? conditionText(node, doc.definition) : describe(node)
+  return {
+    id: node.id,
+    type: node.type,
+    ...cardSize,
+    // Fixed-size cards keep their measured ports across selection and trail updates.
+    measured: cardSize,
+    position: options.position ?? doc.layout[node.id]!,
+    data: { node, text, change: options.change, issue: options.issue },
+    ariaLabel: [registry[node.type].label, text, options.change].filter(Boolean).join(' · '),
+  }
+}
+
+export function canvasEdge(e: WorkflowEdge, routes?: Map<string, string>) {
+  const id = e.source + '.' + e.sourcePort
+  const highlighted = routes?.get(id) === e.target
+  const color = highlighted
+    ? '#5848ed'
+    : { yes: '#0eae8c', no: '#e88c49', next: '#99a4c3' }[e.sourcePort]
+  return {
+    id,
+    source: e.source,
+    target: e.target,
+    sourceHandle: e.sourcePort,
+    style: { stroke: color, strokeWidth: highlighted ? 3.5 : 1.8 },
+    markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 },
+  }
+}
+
 export function Canvas({
   store,
   issues,
@@ -130,8 +165,6 @@ export function Canvas({
   const nodes = useMemo<Card[]>(() => {
     const changed = new Set(patch?.changes.map((item) => item.nodeId))
     return doc.definition.nodes.map((node) => {
-      const text =
-        node.type === 'condition' ? conditionText(node, doc.definition) : describe(node)
       const change =
         !patch || preview?.original
           ? undefined
@@ -141,41 +174,18 @@ export function Canvas({
               ? '已修改'
               : undefined
       return {
-        id: node.id,
-        type: node.type,
-        ...cardSize,
-        // Fixed-size cards keep their measured ports across selection and trail updates.
-        measured: cardSize,
-        position: !patch && drag?.id === node.id ? drag.position : doc.layout[node.id]!,
-        data: {
-          node,
-          text,
+        ...canvasCard(doc, node, {
           change,
           issue: patch ? undefined : issues.find((i) => i.nodeId === node.id)?.message,
-        },
+          position: !patch && drag?.id === node.id ? drag.position : undefined,
+        }),
         selected: node.id === (preview ? preview.focus : selected),
         className: visited.ids.has(node.id) ? 'inTrail' : undefined,
-        ariaLabel: [registry[node.type].label, text, change].filter(Boolean).join(' · '),
       }
     })
   }, [doc, drag, issues, selected, visited, patch, preview])
   const edges = useMemo(
-    () =>
-      doc.definition.edges.map((e) => {
-        const id = e.source + '.' + e.sourcePort
-        const highlighted = visited.routes.get(id) === e.target
-        const color = highlighted
-          ? '#5848ed'
-          : { yes: '#0eae8c', no: '#e88c49', next: '#99a4c3' }[e.sourcePort]
-        return {
-          id,
-          source: e.source,
-          target: e.target,
-          sourceHandle: e.sourcePort,
-          style: { stroke: color, strokeWidth: highlighted ? 3.5 : 1.8 },
-          markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 },
-        }
-      }),
+    () => doc.definition.edges.map((e) => canvasEdge(e, visited.routes)),
     [doc.definition.edges, visited],
   )
   return (

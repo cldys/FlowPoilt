@@ -1,50 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { CheckCircle2, Clock3, FileCheck2, RefreshCw, Undo2 } from 'lucide-react'
+import {
+  CheckCircle2,
+  ChevronRight,
+  FileCheck2,
+  FileChartColumn,
+  RefreshCw,
+  Undo2,
+  Workflow,
+} from 'lucide-react'
 import {
   releaseSchema,
   approvalDetail,
-  approverSchema,
   detailSchema,
-  registry,
-  upstream,
-  type Variables,
-  type Condition,
   type Approval,
   type Profile,
 } from '@flowpilot/contracts'
 import { api, ApiError, queryClient, useApprovals } from './api'
 import { approvalLabels as labels, approvalTime as stamp } from './approval-display'
-import { Difference } from './editor/comparison'
+import { ApprovalViewer } from './approval-viewer'
 import { CampaignTimeline } from './campaign-timeline'
-import { describe, opLabel, portLabel } from './editor/model'
 import './approvals.css'
 
-function conditions(group: Condition, variables: Variables): string {
-  return group.rules
-    .map((rule) => {
-      if ('logic' in rule) return '（' + conditions(rule, variables) + '）'
-      const output = variables.get(rule.field)
-      const value =
-        output?.kind === 'money'
-          ? '¥' + Number(rule.value) / 100
-          : typeof rule.value === 'boolean'
-            ? rule.value
-              ? '是'
-              : '否'
-            : JSON.stringify(rule.value)
-      return (
-        (output?.label ?? rule.field) +
-        '（' +
-        rule.field.split('.')[0] +
-        '） ' +
-        opLabel[rule.operator] +
-        ' ' +
-        value
-      )
-    })
-    .join(group.logic === 'and' ? ' 且 ' : ' 或 ')
-}
 function errorText(e: Error) {
   if (e instanceof ApiError) {
     if (e.status === 409) return '状态已变化，请刷新后核对最新修订和审批记录。'
@@ -52,41 +29,6 @@ function errorText(e: Error) {
     return e.message
   }
   return '无法读取数据，请刷新重试。'
-}
-function Roles() {
-  const users = useQuery({
-    queryKey: ['approvers'],
-    queryFn: async () => approverSchema.array().parse(await api('/approvers')),
-  })
-  const revoke = useMutation({
-    mutationFn: (id: string) => api('/approvers/' + id + '/revoke', {}),
-    onSuccess: () => users.refetch(),
-  })
-  return (
-    <details className="roleBox">
-      <summary>审批角色管理</summary>
-      {users.data?.map((u) => (
-        <div key={u.id}>
-          <span>{u.name}</span>
-          <button
-            disabled={revoke.isPending}
-            onClick={() => {
-              if (
-                confirm(
-                  '撤销 ' + u.name + ' 的审批人员角色？已打开的申请也会立即失去该角色的权限。',
-                )
-              )
-                revoke.mutate(u.id)
-            }}
-          >
-            撤销角色
-          </button>
-        </div>
-      ))}
-      {users.data?.length === 0 && <p>没有审批人员角色可撤销。</p>}
-      {(users.isError || revoke.isError) && <p role="alert">请检查权限并刷新。</p>}
-    </details>
-  )
 }
 function Releases({
   a,
@@ -98,7 +40,7 @@ function Releases({
   a: Approval
   user: string
   refresh: () => void
-  base?: number
+  base: number
   showHistory: boolean
 }) {
   const path = '/workflows/' + a.workflowId
@@ -157,37 +99,27 @@ function Releases({
                   {r.reviewer} 审批 · {r.publisher} 发布 · {stamp(r.publishedAt)}
                 </p>
               </div>
-              {base && (
-                <button
-                  className="reviewLink"
-                  disabled={change.isPending}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        '将修订 ' +
-                          r.revision +
-                          ' 复制为新草稿？当前修订 ' +
-                          base +
-                          ' 将保留在历史中，重新审批发布后才会生效。',
-                      )
+              <button
+                className="reviewLink"
+                disabled={change.isPending}
+                onClick={() => {
+                  if (
+                    confirm(
+                      '将修订 ' +
+                        r.revision +
+                        ' 复制为新草稿？当前修订 ' +
+                        base +
+                        ' 将保留在历史中，重新审批发布后才会生效。',
                     )
-                      change.mutate(r.revision)
-                  }}
-                >
-                  恢复修订 {r.revision}
-                </button>
-              )}
+                  )
+                    change.mutate(r.revision)
+                }}
+              >
+                恢复修订 {r.revision}
+              </button>
             </div>
           ))}
         </details>
-      )}
-      {!base && (
-        <button
-          className="reviewLink"
-          onClick={() => (location.hash = '/approvals/' + a.workflowId)}
-        >
-          管理草稿与版本
-        </button>
       )}
       {change.isSuccess && change.variables && (
         <p role="status">已恢复为草稿修订 {change.data.revision}，请重新提交审批。</p>
@@ -196,6 +128,27 @@ function Releases({
     </section>
   )
 }
+function reportSummary(report: ReturnType<typeof approvalDetail.parse>['report']) {
+  if (!report) return '送审时暂无匹配报告'
+  if (!report.createdAt)
+    return (
+      report.total +
+      (report.scope === 'full' ? ' 个场景' : ' 笔断言') +
+      ' · ' +
+      report.failed +
+      ' 项不符'
+    )
+  const counts = [
+    report.failed && report.failed + ' 失败',
+    report.risk && report.risk + ' 潜在风险',
+    report.unverified && report.unverified + ' 未验证',
+  ].filter(Boolean)
+  const passed = report.technical
+    ? report.passed + ' 通过（' + report.technical + ' 仅执行检查）'
+    : '全部通过'
+  return report.total + ' 个场景 · ' + (counts.join(' · ') || passed)
+}
+
 function Snapshot({
   id,
   who,
@@ -210,6 +163,7 @@ function Snapshot({
   showHistory: boolean
 }) {
   const [comment, setComment] = useState('')
+  const [view, setView] = useState<'report' | 'flow'>()
   const detail = useQuery({
     queryKey: ['approval', who.id, id],
     queryFn: async () => approvalDetail.parse(await api('/approvals/' + id)),
@@ -226,100 +180,83 @@ function Snapshot({
   if (detail.isError) return <p role="alert">{errorText(detail.error)}</p>
   const a = detail.data
   if (!a) return <p>正在读取送审快照…</p>
-  const graph = a.document.definition
   const mine = who.id === a.submitterId
   const canManage =
     mine && !a.workflowDeleted && who.permissions.includes('workflow:manage-own')
   return (
     <article className="snapshot">
       <div className="reviewHeading">
-        <span>送审快照 · 修订 {a.revision}</span>
+        <h2>{a.title}</h2>
         <b className={a.status}>{labels[a.status]}</b>
       </div>
-      <h2>{a.title}</h2>
-      <p>{a.brief || '未填写规则'}</p>
-      <div className="reviewLog">
-        <div>
-          <Clock3 size={15} />
+      <div className="submissionInfo">
+        <span>送审快照 · 修订 {a.revision}</span>
+        <span>
           {a.submitter} 提交 · {stamp(a.submittedAt)}
-        </div>
-        {a.decidedAt && (
+        </span>
+      </div>
+      {a.workflowDeleted && <p>活动已删除，仅保留送审快照和审批记录。</p>}
+      <section className="reviewBrief">
+        <h3>活动规则</h3>
+        <p>{a.brief || '未填写规则'}</p>
+      </section>
+      <div className="reviewEvidence">
+        <button
+          aria-label="查看预演报告"
+          disabled={!a.report}
+          onClick={() => setView('report')}
+        >
+          <FileChartColumn size={20} />
+          <span>
+            <strong>{a.report ? '查看预演报告' : '暂无预演报告'}</strong>
+            <small
+              data-warning={
+                !!(
+                  a.report?.failed ||
+                  (a.report?.createdAt && (a.report.risk || a.report.unverified))
+                )
+              }
+            >
+              {reportSummary(a.report)}
+            </small>
+          </span>
+          {a.report && <ChevronRight size={16} />}
+        </button>
+        <button aria-label="查看流程" onClick={() => setView('flow')}>
+          <Workflow size={20} />
+          <span>
+            <strong>查看流程</strong>
+            <small>{a.document.definition.nodes.length} 个节点 · 只读画布</small>
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+      {view && (
+        <ApprovalViewer
+          approval={a}
+          user={who.id}
+          initialView={view}
+          onClose={() => setView(undefined)}
+        />
+      )}
+      {a.decidedAt && (
+        <div className="reviewLog">
           <div>
             <CheckCircle2 size={15} />
             {a.reviewer} {labels[a.status]} · {stamp(a.decidedAt)}
           </div>
-        )}
-        {a.comment && <blockquote>{a.comment}</blockquote>}
-      </div>
-      {a.workflowDeleted && <p>活动已删除，仅保留送审快照和审批记录。</p>}
-      {canManage && (
-        <Releases a={a} user={who.id} refresh={refresh} base={base} showHistory={showHistory} />
+          {a.comment && <blockquote>{a.comment}</blockquote>}
+        </div>
       )}
-      {canManage && <CampaignTimeline user={who.id} workflowId={a.workflowId} />}
-      <p className="reportLine">
-        {!a.report ? (
-          '送审时没有匹配当前流程的新版整组预演报告'
-        ) : a.report.createdAt ? (
-          <>
-            <span>{`${a.report.name} · 整组 ${a.report.total} 个场景 · 通过 ${a.report.passed} · 失败 ${a.report.failed} · 潜在风险 ${a.report.risk} · 未验证 ${a.report.unverified} · 待确认问题 ${a.report.questions}`}</span>
-            <br />
-            <small>
-              {stamp(a.report.createdAt)} · 通过中仅执行检查 {a.report.technical} · 核对偏差{' '}
-              {a.report.failed - (a.report.errors ?? 0)} · 执行异常 {a.report.errors} ·
-              送审时结果，核对依据可能包含 AI 建议预期
-            </small>
-          </>
-        ) : a.report.scope === 'full' ? (
-          `${a.report.name} · 整组 ${a.report.total} 个场景，${a.report.failed} 个不符`
-        ) : (
-          `${a.report.name} · ${a.report.total} 笔断言，${a.report.failed} 笔不符`
-        )}
-      </p>
-      {a.previous && (
-        <details open>
-          <summary>对比上次送审内容</summary>
-          <Difference
-            before={a.previous}
-            after={a}
-            labels={['修订 ' + a.previous.revision, '修订 ' + a.revision]}
-          />
-        </details>
-      )}
-      <details open>
-        <summary>流程明细 · {graph.nodes.length} 个节点</summary>
-        {graph.nodes.map((node) => (
-          <div key={node.id} className="reviewNode">
-            <b>
-              {registry[node.type].label}
-              <small>{node.id}</small>
-            </b>
-            <div>
-              <p>
-                {node.type === 'condition'
-                  ? conditions(node.config.when, upstream(graph, node.id))
-                  : describe(node)}
-              </p>
-              {node.type === 'coupon' && <p>券模板 · {node.config.template}</p>}
-              {node.type === 'copy' && <p>最多 {node.config.maxLength} 字</p>}
-              {node.type === 'classify' && <p>{node.config.prompt}</p>}
-              <small>
-                {graph.edges
-                  .filter((e) => e.source === node.id)
-                  .map((e) => portLabel[e.sourcePort] + ' → ' + e.target)
-                  .join('　')}
-              </small>
-            </div>
-          </div>
-        ))}
-      </details>
       {a.status === 'PENDING' &&
         (mine ? (
           <p>等待其他审批人处理。</p>
         ) : (
           who.permissions.includes('approval:review') && (
             <div className="decision">
+              <label htmlFor="review-comment">审批意见</label>
               <textarea
-                aria-label="审批意见"
+                id="review-comment"
                 maxLength={500}
                 placeholder="填写审批意见，驳回时必填"
                 value={comment}
@@ -344,7 +281,27 @@ function Snapshot({
             </div>
           )
         ))}
-      {canManage && (
+      {canManage && base && (
+        <>
+          <Releases
+            a={a}
+            user={who.id}
+            refresh={refresh}
+            base={base}
+            showHistory={showHistory}
+          />
+          <CampaignTimeline user={who.id} workflowId={a.workflowId} />
+        </>
+      )}
+      {canManage && !base && (
+        <button
+          className="reviewLink"
+          onClick={() => (location.hash = '/approvals/' + a.workflowId + '/' + a.revision)}
+        >
+          查看活动详情 <ChevronRight size={15} />
+        </button>
+      )}
+      {canManage && base && (
         <button
           className="reviewLink"
           onClick={() => (location.hash = '/workflows/' + a.workflowId)}
@@ -363,7 +320,9 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
   const workflow =
     !review && who.permissions.includes('workflow:manage-own') ? scope : undefined
   const [selected, select] = useState<string>()
-  const [filter, setFilter] = useState('all')
+  const canReview = who.permissions.includes('approval:review') && !workflow
+  const canManage = who.permissions.includes('workflow:manage-own')
+  const [tab, setTab] = useState(canReview ? 'pending' : 'mine')
   const list = useApprovals(who.id)
   const draft = useQuery({
     queryKey: ['reviewDraft', who.id, workflow],
@@ -385,29 +344,40 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
     mutationFn: (revision: number) =>
       api('/workflows/' + workflow + '/submissions', { revision }),
     onSuccess: (a: Approval) => {
-      setFilter('all')
+      setTab('mine')
       select(a.id)
       refresh()
     },
   })
-  const history = (list.data ?? []).filter((a) => !workflow || a.workflowId === workflow)
-  const rows = history.filter(
-    (a) =>
-      filter === 'all' ||
-      (filter === 'mine'
-        ? a.submitterId === who.id
-        : a.status === 'PENDING' && a.submitterId !== who.id),
+  // /me can revoke a reviewer's access while the old list is still cached.
+  const history = (list.data ?? []).filter(
+    (a) => (canReview || a.submitterId === who.id) && (!workflow || a.workflowId === workflow),
   )
+  function category(a: Approval) {
+    return a.submitterId === who.id ? 'mine' : a.status === 'PENDING' ? 'pending' : 'done'
+  }
   // A workbench link refers to one submission, even when older pending items sort first.
   const linked = selected === undefined && (review || !!target)
-  const chosen = linked
-    ? rows.find((a) =>
+  const requested = linked
+    ? history.find((a) =>
         review ? a.id === target : a.workflowId === scope && a.revision === Number(target),
       )
-    : (rows.find((a) => a.id === selected) ?? rows[0])
+    : history.find((a) => a.id === selected)
+  const filter = !canReview ? 'mine' : requested ? category(requested) : tab
+  const rows = history.filter((a) => category(a) === filter)
+  const chosen = requested ?? (linked ? undefined : rows[0])
+  const pendingCount = history.filter((a) => category(a) === 'pending').length
+  // Preserve the selected application across list refreshes and status changes.
+  useEffect(() => {
+    if (!linked && chosen && !selected) select(chosen.id)
+  }, [linked, chosen, selected])
   // Keep an opened workbench link on the visible snapshot without resetting the active filter.
   useEffect(() => {
-    if (!target || linked || !chosen) return
+    if (!target || linked) return
+    if (!chosen) {
+      window.history.replaceState(null, '', '#/approvals')
+      return
+    }
     const path = workflow ? workflow + '/' + chosen.revision : 'review/' + chosen.id
     window.history.replaceState(null, '', '#/approvals/' + path)
   }, [target, linked, chosen, workflow])
@@ -423,12 +393,13 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
     <div className="approvals">
       <div className="pageTitle">
         <div>
-          <h1>{current?.title ?? '审批中心'}</h1>
-          <p>
-            {current
-              ? '当前草稿 · 修订 ' + current.revision + '　送审后将保留此版本。'
-              : '核对送审版本、活动预演结果和审批意见。'}
-          </p>
+          <h1>{workflow ? '活动详情' : '审批中心'}</h1>
+          {current && (
+            <p>
+              {current.title} · 当前草稿修订 {current.revision}
+              {!submitted && ' · 送审将共享匹配报告的场景名称与核对明细。'}
+            </p>
+          )}
         </div>
         <div className="reviewTools">
           <button
@@ -453,7 +424,6 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
           )}
         </div>
       </div>
-      {who.permissions.includes('admin:manage') && !workflow && <Roles />}
       {submit.isError && <p role="alert">{errorText(submit.error)}</p>}
       {list.isError || (draft.isError && !historyOnly) ? (
         <p role="alert">无法读取申请或草稿，请检查权限。</p>
@@ -461,26 +431,32 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
         <p>正在加载申请…</p>
       ) : (
         <div className="reviewGrid">
-          <section className="reviewList">
-            {who.permissions.includes('approval:review') && !workflow ? (
+          <section className="reviewList" aria-label="申请列表">
+            {canReview ? (
               <div className="reviewTabs">
-                {Object.entries({ all: '全部', pending: '待我审批', mine: '我的申请' }).map(
-                  ([key, label]) => (
-                    <button
-                      key={key}
-                      aria-pressed={key === filter}
-                      onClick={() => {
-                        select(chosen?.id ?? '')
-                        setFilter(key)
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ),
-                )}
+                {Object.entries({
+                  pending: '待我审批',
+                  done: '已处理',
+                  ...(canManage ? { mine: '我的申请' } : {}),
+                }).map(([key, label]) => (
+                  <button
+                    key={key}
+                    aria-pressed={key === filter}
+                    onClick={() => {
+                      if (key === filter && chosen) return
+                      select('')
+                      setTab(key)
+                    }}
+                  >
+                    {label}
+                    {key === 'pending' && <span aria-hidden="true">{pendingCount}</span>}
+                  </button>
+                ))}
               </div>
             ) : (
-              <h2>我的申请 · {rows.length}</h2>
+              <h2>
+                {workflow ? '送审记录' : '我的申请'} · {rows.length}
+              </h2>
             )}
             {rows.map((a) => (
               <button
@@ -516,12 +492,14 @@ export default function Approvals({ who, route }: { who: Profile; route: string 
           ) : (
             <div className="list empty">
               <FileCheck2 size={26} />
-              <b>{filter === 'pending' ? '暂无待我审批的申请' : '还没有送审快照'}</b>
-              <p>
-                {workflow
-                  ? '提交后，由另一位审批人核对当前修订。'
-                  : '待处理的申请将在这里显示。'}
-              </p>
+              <b>
+                {filter === 'pending'
+                  ? '暂无待我审批的申请'
+                  : filter === 'done'
+                    ? '暂无已处理的申请'
+                    : '还没有送审快照'}
+              </b>
+              {workflow && <p>提交后，由另一位审批人核对当前修订。</p>}
               {current && <CampaignTimeline user={who.id} workflowId={current.id} />}
               {who.permissions.includes('workflow:manage-own') && (
                 <button

@@ -51,7 +51,7 @@ for (const { name, change, expected } of [
   {
     name: '修改执行条件后没有匹配报告',
     change: 'condition',
-    expected: '送审时没有匹配当前流程的新版整组预演报告',
+    expected: '送审时暂无匹配报告',
   },
   {
     name: '确认预期后复测通过',
@@ -131,17 +131,41 @@ for (const { name, change, expected } of [
           const checkSnapshot = async (viewer) => {
             const snapshot = viewer.locator('.snapshot')
             await see(snapshot, '送审快照 · 修订 ' + revision)
-            await see(snapshot, expected)
-            if (change !== 'condition') {
+            if (change === 'condition') {
+              await see(snapshot, expected)
+              assert.ok(await button(snapshot, '查看预演报告').isDisabled())
+            } else {
+              await button(snapshot, '查看预演报告').click()
+              const report = viewer.getByRole('dialog', { name: '送审材料' })
+              for (const label of expected.split(' · '))
+                await see(report.locator('.approvalReportSummary'), label)
+              const events = report.getByLabel('场景明细')
+              await events.waitFor()
+              assert.equal(await events.locator('h4').count(), pending ? 2 : 1)
+              assert.equal(
+                await events.getByText('待确认', { exact: true }).count(),
+                pending ? 2 : 0,
+              )
+              // Generated samples supply the public scene title. Keep identifiers and the private question out.
+              await events.getByRole('heading', { name: '运营专用测试订单' }).waitFor()
+              assert.doesNotMatch(
+                await report.innerText(),
+                /本次购买是否应当发券|\b(?:O1|E1|O2|E2)\b/,
+              )
+              assert.equal(
+                await report.getByRole('button', { name: /去确认|重新预演|复测|应用/ }).count(),
+                0,
+              )
               const when = latest.created_at.toLocaleString('zh-CN', {
                 timeZone: 'Asia/Shanghai',
                 dateStyle: 'short',
                 timeStyle: 'medium',
                 hour12: false,
               })
-              const detail = await snapshot.locator('.reportLine small').innerText()
+              const detail = await report.locator('.approvalReportSummary').innerText()
               assert.ok(detail.includes(when), detail)
               assert.match(detail, /仅执行检查 0.*核对偏差 0.*执行异常 0/)
+              await button(report, '关闭').click()
             }
             if (pending) await see(snapshot, '只补充运营说明，执行流程不变')
             assert.doesNotMatch(
