@@ -92,7 +92,7 @@ async function prepare(t, online = true) {
   return { ...f, saved, p, calls, button, click }
 }
 
-test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响应后可直接查看并仅重试保存', async (t) => {
+test('PC 默认生成 10 个，收到 2 个后仅重试保存，补足缺口和单条替换均无需选择数量', async (t) => {
   const { p, calls, button, click, db, saved } = await prepare(t)
   await p.setViewportSize({ width: 1280, height: 800 })
   await p.route(
@@ -108,17 +108,26 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   await button('本次预演').waitFor()
   assert.equal(await p.getByLabel('活动规则原文').count(), 0)
   assert.equal(await p.getByLabel('重点检查').count(), 0)
-  assert.equal(await button('10').getAttribute('aria-pressed'), 'true')
+  const panel = p.locator('.lab')
+  assert.equal(await panel.getByRole('group', { name: '用例数量' }).count(), 0)
+  assert.equal(
+    await panel.getByRole('button', { name: /^(5|10|20|自定义|手动添加)$/ }).count(),
+    0,
+  )
+  const description = panel.getByRole('textbox', { name: '场景描述', exact: true })
+  assert.equal(await description.inputValue(), '')
+  assert.equal(await description.getAttribute('maxlength'), '300')
+  assert.match(await panel.innerText(), /10 个用例/)
+  assert.match(await panel.innerText(), /选填/)
   await p.getByText(/最多调用 3 次/).waitFor()
-  await click('自定义')
-  await p.getByLabel('自定义数量').fill('1.5')
+  await description.fill(' 券 ')
   assert.ok(await button('生成用例').isDisabled())
-  await click('20')
-  await p.getByText(/最多调用 5 次/).waitFor()
+  assert.match(await panel.innerText(), /至少输入 2 个字/)
+  await description.fill('  \n  ')
   assert.equal(calls.length, 0)
   await button('生成用例').press('Enter')
   await p
-    .getByText(/已生成 2 .*20/)
+    .getByText(/已生成 2 .*10/)
     .first()
     .waitFor()
   await button('重试保存').waitFor()
@@ -150,7 +159,9 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   await button('补充场景').waitFor()
   assert.equal(calls.length, 1)
   assert.equal(calls[0].rehearsal.version, 3)
-  assert.equal(calls[0].rehearsal.count, 20)
+  assert.equal(calls[0].rehearsal.count, 10)
+  assert.equal('scenarioDescription' in calls[0].rehearsal, false)
+  assert.equal(await button('手动添加').count(), 0)
   assert.deepEqual(calls[0].document, saved.document)
   const rows = await db.query('SELECT brief,scenes FROM rehearsal_sets')
   assert.equal(rows.length, 1)
@@ -167,7 +178,8 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   assert.equal(await p.getByLabel('全选场景').isChecked(), true)
   await p.getByLabel('选择 超过 30 天一秒').uncheck()
   await click('补充场景')
-  assert.equal(await p.getByLabel('自定义数量').inputValue(), '18')
+  assert.equal(await p.getByLabel('自定义数量').count(), 0)
+  await panel.getByText(/补充 8 个/).waitFor()
   await click('生成补充场景')
   await click('确认补充')
   await button('执行用例（2）').waitFor()
@@ -179,7 +191,10 @@ test('PC 无原文只选数量，20 个目标只收到 2 个，丢失保存响�
   assert.equal(await p.getByLabel('选择 超过 30 天一秒').isChecked(), false)
   assert.equal(calls.length, 3)
   assert.ok(calls[1].rehearsal.setVersionId)
+  assert.equal(calls[1].rehearsal.count, 8)
   assert.ok(calls[2].rehearsal.targetId)
+  assert.equal(calls[2].rehearsal.count, 1)
+  assert.equal('scenarioDescription' in calls[2].rehearsal, false)
 })
 
 test('生成成功但保存服务出错时，明确区分可用场景和保存状态', async (t) => {
@@ -200,17 +215,15 @@ test('生成成功但保存服务出错时，明确区分可用场景和保存�
   assert.equal(calls.length, 1)
 })
 
-test('在线服务不可用时保留历史、手工入口', async (t) => {
-  const { p, button, click } = await prepare(t, false)
+test('在线服务不可用时仍可选择历史，无历史则说明需要在线生成', async (t) => {
+  const { p, button, click, calls } = await prepare(t, false)
   await click('活动预演')
   await p.getByText(/在线生成不可用/).waitFor()
   assert.ok(await button('生成用例').isDisabled())
-  await click('手动添加')
-  await p.getByRole('dialog').waitFor()
-  assert.equal(await p.getByLabel('初始库存').count(), 0)
-  await p.keyboard.press('Escape')
+  assert.equal(await button('手动添加').count(), 0)
   await click('从历史场景选择')
-  await p.getByText(/还没有历史场景/).waitFor()
+  await p.getByText(/还没有历史场景.*在线生成/).waitFor()
+  assert.equal(calls.length, 0)
 })
 test('在线模型已启用但缺少迁移时仍禁止生成', async (t) => {
   const { p, button, click, calls } = await prepare(t)
@@ -272,14 +285,13 @@ test('PC 通过受控在线模型按未保存的画布生成，运营可复用�
   await p.getByLabel('比较方式').last().selectOption('gt')
   await button('活动预演').click()
   await button('展开预演').click()
-  await button('自定义').click()
-  await p.getByLabel('自定义数量').fill('1')
-  await p.getByText(/最多调用 2 次/).waitFor()
+  await p.getByText(/最多调用 3 次/).waitFor()
   assert.equal(prompts.length, 0)
   await button('生成用例').press('Enter')
   await p.getByLabel('选择 会员支付 100 元').waitFor()
-  assert.equal(prompts.length, 1)
+  assert.equal(prompts.length, 3)
   const prompt = JSON.parse(prompts[0].messages.at(-1).content)
+  assert.equal('scenarioDescription' in prompt, false)
   assert.equal(
     prompt.nodes.find((n) => n.type === 'condition').config.when.rules[1].operator,
     'gt',
@@ -304,10 +316,88 @@ test('PC 通过受控在线模型按未保存的画布生成，运营可复用�
     .waitFor()
   await button('执行用例（1）').click()
   await p.getByText('通过 · 业务核对', { exact: true }).waitFor()
-  assert.equal(prompts.length, 1)
+  assert.equal(prompts.length, 3)
   assert.equal((await f.db.query('SELECT id FROM rehearsal_runs')).length, 2)
   assert.deepEqual(await f.db.query('SELECT * FROM demo_actions'), [])
   assert.deepEqual((await f.api('workflows/' + saved.id)).document, saved.document)
+})
+
+test('PC 指定场景缺失时保留描述，修改重试后可区分指定和自动用例', async (t) => {
+  const prompts = controlledOnline(t, (context) => {
+    if (context.batch === 2 && !context.scenarioDescription) {
+      const scenes = [9000, 9999, 10000, 10001, 11000].map((amount) => {
+        const scene = candidate(context, amount)
+        scene.sample.name += '（无库存）'
+        scene.sample.initialState.openingStock = 0
+        scene.purpose = '核对无库存时的发券结果'
+        return scene
+      })
+      return { scenes }
+    }
+    if (context.scenarioDescription !== '核对会员支付门槛附近的金额')
+      return { scenes: [candidate(context, 11000)] }
+    const specified = [9999, 10000, 10001].map((amount) => ({
+      ...candidate(context, amount),
+      focusQuote: '会员支付门槛',
+      purpose: '核对会员支付门槛附近的发券条件',
+    }))
+    return { scenes: [...specified, candidate(context, 9000), candidate(context, 11000)] }
+  })
+  const f = await lab(t, { modelGateway: { provider: 'deepseek', model: 'deepseek-flash' } })
+  const saved = await f.draft(c.template('reward'), '')
+  const p = await f.browser(saved.id, 'operator', 'workflows/' + saved.id)
+  p.setDefaultTimeout(5000)
+  await p.setViewportSize({ width: 1080, height: 740 })
+  const button = (name) => p.getByRole('button', { name, exact: true })
+  await button('活动预演').click()
+  const description = p.getByRole('textbox', { name: '场景描述', exact: true })
+  await p.getByText(/最多调用 3 次/).waitFor()
+  for (const field of [description, button('从历史场景选择'), button('生成用例')])
+    assert.ok(
+      await field.evaluate((el) => {
+        const { left, top, right, bottom } = el.getBoundingClientRect()
+        return (
+          left >= 0 &&
+          top >= 0 &&
+          right <= innerWidth &&
+          bottom <= innerHeight &&
+          el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+        )
+      }),
+    )
+  await description.fill('检查同一会员跨日付款')
+  await button('从历史场景选择').click()
+  await p.getByText(/还没有历史场景/).waitFor()
+  await button('本次预演').click()
+  assert.equal(await description.inputValue(), '检查同一会员跨日付款')
+  assert.equal(prompts.length, 0)
+  await button('生成用例').click()
+  await p
+    .getByRole('alert')
+    .filter({ hasText: /未生成符合描述/ })
+    .waitFor()
+  assert.equal(await description.inputValue(), '检查同一会员跨日付款')
+  assert.deepEqual(await f.db.query('SELECT id FROM rehearsal_sets'), [])
+  const retry = prompts.length
+  await description.fill('  核对会员支付门槛附近的金额  ')
+  await button('生成用例').click()
+  await button('补充场景').waitFor()
+  const prompt = JSON.parse(prompts[retry].messages.at(-1).content)
+  assert.equal(prompt.scenarioDescription, '核对会员支付门槛附近的金额')
+  assert.equal(prompt.focusCount, 3)
+  const list = p.locator('.rhScenes')
+  assert.ok(await button('执行用例（10）').isEnabled())
+  assert.equal(await list.getByText('指定场景', { exact: true }).count(), 3)
+  const automatic = list.getByRole('row').filter({ has: button('会员支付 90 元') })
+  assert.doesNotMatch(await automatic.innerText(), /指定场景/)
+  await button('会员支付 100 元').click()
+  await list
+    .locator('.rhSceneDetail')
+    .getByText(/会员支付门槛.*指定场景/)
+    .waitFor()
+  await button('补充场景').click()
+  assert.equal(await description.inputValue(), '')
+  await p.getByText(/计划补充 10 个/).waitFor()
 })
 
 test('取消或修改画布时，已发请求的迟到响应不会替换场景', async (t) => {
@@ -328,6 +418,8 @@ test('取消或修改画布时，已发请求的迟到响应不会替换场景',
     await click('生成用例')
     await sent.promise
     await button('停止生成').waitFor()
+    assert.equal(await button('生成用例').count(), 0)
+    assert.ok(await p.getByLabel('场景描述', { exact: true }).isDisabled())
     if (stop) await click('停止生成')
     else await p.getByLabel('比较方式').last().selectOption('gte')
     resolve()

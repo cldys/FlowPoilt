@@ -122,11 +122,11 @@
 }
 .rhSetup {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
   align-content: center;
   align-content: safe center;
-  gap: clamp(20px, 5cqw, 80px);
-  padding: 18px clamp(22px, 4cqw, 72px);
+  gap: clamp(20px, 4cqw, 64px);
+  padding: 14px clamp(22px, 4cqw, 72px);
 }
 .lab .rhSetup h3,
 .lab .rhCandidate h3 {
@@ -134,12 +134,38 @@
   font-size: 16px;
 }
 .rhSetup p {
-  margin: 0 0 16px;
+  margin: 0 0 10px;
   color: #515977;
+}
+.rhDescription {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.rhDescription label {
+  font-weight: 600;
+}
+.rhSetup textarea {
+  display: block;
+  width: 100%;
+  margin: 5px 0;
+  min-height: 56px;
+  resize: vertical;
+}
+.rhSetup textarea::placeholder {
+  color: #69718b;
+}
+.rhSetup textarea:focus {
+  border-color: var(--accent);
 }
 .rhTopics {
   border-left: 1px solid var(--stroke);
   padding-left: clamp(20px, 4cqw, 60px);
+}
+.rhTopics > strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
 }
 .rhChips {
   display: flex;
@@ -164,7 +190,7 @@
   text-decoration: underline dotted #b8bdd5;
   text-underline-offset: 4px;
 }
-.rhSetup input,
+.rhSetup textarea,
 .rhLine select,
 .rhLine input,
 .lab input[aria-label='场景集名称'] {
@@ -176,20 +202,12 @@
   border-radius: 7px;
   background: #fff;
 }
-.rhSetup input[type='number'] {
-  width: 78px;
-}
 .rhOptions {
   gap: 6px;
 }
-.rhSetup .rhOptions {
-  margin: 12px 0 6px;
-}
-.rhSetup .rhOptions strong {
-  margin-right: 6px;
-}
-.rhSetup .rhOptions button {
-  min-width: 54px;
+.lab small.rhFocused {
+  color: #5140be;
+  font-weight: 500;
 }
 .rhSetName {
   max-width: min(290px, 25cqw);
@@ -382,7 +400,6 @@
   }
   .rhSetup {
     gap: 15px;
-    grid-template-columns: 1fr 1.4fr;
   }
   .labTop b {
     padding-right: 8px;

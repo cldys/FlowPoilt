@@ -143,7 +143,7 @@ const welcome = new RegExp(
 )
 
 export function parseSceneRule(brief: string, definition: WorkflowDefinition) {
-  if (!brief.trim()) return { question: '请填写本次活动规则，或手工设计场景。' }
+  if (!brief.trim()) return { question: '请填写本次活动规则，或使用历史场景。' }
   if (/\d[\s，。；,;]+\d/.test(brief)) {
     return { question: '请核对数字，中间不要使用标点或空格。' }
   }
@@ -208,7 +208,7 @@ export function parseSceneRule(brief: string, definition: WorkflowDefinition) {
   if (bundle && fen(bundle[1]!) && Number(bundle[2]))
     return { kind: 'bundle' as const, coupon: fen(bundle[1]!), points: Number(bundle[2]) }
   return {
-    question: '本地规则无法确认这些条件，请核对触发方式和原文，或使用 AI 生成、手工添加。',
+    question: '本地规则无法确认这些条件，请核对触发方式和原文，或使用 AI 生成、复用历史场景。',
   }
 }
 

@@ -71,6 +71,235 @@ async function usingModel(t, reply, run, source = 'reward') {
   })
 }
 
+test('描述可选，默认生成 10 个，空白不外发，非法描述在调用前被拒绝', async (t) => {
+  await usingModel(
+    t,
+    (context) => ({ scenes: [candidate(context)] }),
+    async ({ input, request, token, url, prompts, send }) => {
+      const rehearsal = rehearsalRequest()
+      delete rehearsal.count
+      for (const scenarioDescription of ['文'.repeat(301), 'A\0B', ' 券 ', 23]) {
+        const res = await request(url, token, {
+          ...input,
+          rehearsal: { ...rehearsal, scenarioDescription },
+        })
+        assert.equal(res.status, 400)
+        assert.match(await res.text(), /场景描述请留空或输入 2 至 300 字/)
+      }
+      assert.equal(prompts.length, 0)
+      const done = (
+        await send({ rehearsal: { ...rehearsal, scenarioDescription: ' \n\t ' } })
+      ).at(-1)
+      assert.equal(done.generation.requested, 10)
+      assert.equal(prompts.length, 3)
+      for (const p of prompts)
+        assert.doesNotMatch(JSON.stringify(p), /scenarioDescription|focusQuote|focusCount/)
+      assert.deepEqual((await send({ rehearsal })).at(-1).scenes, done.scenes)
+      assert.equal(prompts.length, 3)
+    },
+  )
+})
+
+test('指定场景与自动目标混合，原话不写对话，去重和预期沿用流程规则', async (t) => {
+  const scenarioDescription = '库存为零，请测试符合条件时能不能领券。'
+  await usingModel(
+    t,
+    (context) => {
+      const scenes = [9998, 9999, 10000, 10001, 10002].map((amount) =>
+        candidate(context, amount),
+      )
+      if (context.batch === 1) {
+        for (const [index, s] of scenes.entries()) {
+          s.sample.initialState.openingStock = 0
+          if (index >= 2) {
+            s.focusQuote = '库存为零'
+            s.purpose = '检查库存为零且金额达标的情况'
+          }
+        }
+      }
+      return { scenes }
+    },
+    async ({ send, input, db, token, request, url, prompts }) => {
+      input.rehearsal = rehearsalRequest(10, {
+        scenarioDescription: ' ' + scenarioDescription + ' ',
+      })
+      const done = (await send()).at(-1)
+      assert.equal(done.type, 'done', done.text)
+      assert.equal(done.scenes.length, 10)
+      const focused = done.scenes.filter((s) => s.origin.startsWith('AI · 指定场景 · '))
+      assert.equal(focused.length, 3)
+      for (const scene of focused) {
+        assert.equal(scene.sample.initialState.openingStock, 0)
+        assert.deepEqual(scene.sample.expected[0].couponsFen, [])
+        assert.equal(scene.expectationSource, 'ai')
+        assert.equal('focusQuote' in scene, false)
+      }
+      assert.equal(prompts.length, 2)
+      const [first, second] = prompts.map((p) => JSON.parse(p.messages.at(-1).content))
+      assert.equal(first.scenarioDescription, scenarioDescription)
+      assert.equal(first.focusCount, 3)
+      assert.equal(first.goals.length, 2)
+      assert.equal(second.goals.length, 5)
+      assert.ok(!('scenarioDescription' in second))
+      assert.equal(prompts[0].max_tokens, 8192)
+      assert.ok(!prompts[0].messages[0].content.includes(scenarioDescription))
+      assert.ok(
+        !JSON.stringify(await db.query('SELECT * FROM ai_messages')).includes(
+          scenarioDescription,
+        ),
+      )
+      assert.deepEqual((await send()).at(-1).scenes, done.scenes)
+      const stale = await request(url, token, {
+        ...input,
+        rehearsal: { ...input.rehearsal, scenarioDescription: '另一种情况' },
+      })
+      assert.equal(stale.status, 409)
+      assert.equal(prompts.length, 2)
+    },
+  )
+})
+
+test('指定场景被忽略或无效时不把普通用例当作成功结果，补缺仍无效则提示修改', async (t) => {
+  await usingModel(
+    t,
+    (ctx) => {
+      const wrong = candidate(ctx)
+      wrong.focusQuote = ctx.batch === 1 ? '未提及的内容' : '跨日复购'
+      if (ctx.batch === 2) wrong.sample.expected = []
+      return { scenes: [wrong, candidate(ctx, 9999)] }
+    },
+    async ({ send, prompts, db }) => {
+      const events = await send({
+        rehearsal: rehearsalRequest(10, { scenarioDescription: '跨日复购' }),
+      })
+      assert.equal(prompts.length, 3)
+      assert.equal(events.at(-1).type, 'error')
+      assert.match(events.at(-1).text, /未生成符合描述/)
+      assert.equal(
+        events.some((e) => e.scenes?.length),
+        false,
+      )
+      assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])
+    },
+  )
+})
+
+function midnightOrders(context, secondAmount = 10000) {
+  const repeat = candidate(context)
+  repeat.focusQuote = '同一会员'
+  repeat.purpose = '核对同一人连续两天的限领'
+  repeat.sample.events[0].occurredAt = '2026-12-16T23:59:30+08:00'
+  const ids = { eventId: 'E2', orderId: 'O2' }
+  repeat.sample.events.push({
+    ...repeat.sample.events[0],
+    ...ids,
+    paidAmountFen: secondAmount,
+    occurredAt: '2026-12-16T16:00:30Z',
+  })
+  repeat.sample.expected.push({ ...repeat.sample.expected[0], ...ids })
+  return repeat
+}
+
+test('短摘录和照抄描述均不能绕过完整场景的身份、库存、次数、跨日与金额条件', async (t) => {
+  const midnight = '同一会员在午夜前后各支付一笔达标订单'
+  const cases = [
+    [midnight, midnight],
+    ['同一会员跨日支付两次', '同一会员'],
+    ['库存为零', '库存'],
+    ['同一会员支付两次', '同一会员'],
+  ]
+  await usingModel(
+    t,
+    (ctx) => {
+      if (!ctx.scenarioDescription) return { scenes: [candidate(ctx)] }
+      const single = candidate(ctx, 9000)
+      single.purpose = ctx.scenarioDescription
+      single.focusQuote = cases.find(([desc]) => desc === single.purpose)[1]
+      if (single.purpose !== midnight) return { scenes: [single] }
+      const other = midnightOrders(ctx)
+      other.sample.initialState.users.push({ userId: 'B', isMember: true })
+      other.sample.events[1].userId = other.sample.expected[1].userId = 'B'
+      const guest = midnightOrders(ctx)
+      guest.sample.initialState.users[0].isMember = false
+      const sameDay = midnightOrders(ctx)
+      sameDay.sample.events[1].occurredAt = '2026-12-16T15:59:59Z'
+      return { scenes: [single, other, guest, sameDay, midnightOrders(ctx, 9999)] }
+    },
+    async ({ send }) => {
+      for (const [scenarioDescription] of cases) {
+        const events = await send({ rehearsal: rehearsalRequest(10, { scenarioDescription }) })
+        assert.equal(events.at(-1).type, 'error', scenarioDescription)
+        assert.match(events.at(-1).text, /未生成符合描述/)
+        assert.ok(!events.some((e) => e.scenes?.length))
+      }
+    },
+  )
+})
+
+test('跨日复购核对实际订单，允许目的用不同措辞，多个场景可分别覆盖', async (t) => {
+  const scenarioDescription = '库存为零；同一会员在午夜前后各支付一笔达标订单'
+  await usingModel(
+    t,
+    (context) => {
+      if (!context.scenarioDescription) return { scenes: [candidate(context, 9999)] }
+      return { scenes: [midnightOrders(context), candidate(context, 9999)] }
+    },
+    async ({ send }) => {
+      const done = (
+        await send({ rehearsal: rehearsalRequest(10, { scenarioDescription }) })
+      ).at(-1)
+      assert.equal(done.type, 'done', done.text)
+      const requested = done.scenes.filter((s) => s.origin.startsWith('AI · 指定场景 · '))
+      assert.equal(requested.length, 1)
+      assert.equal(requested[0].sample.events.length, 2)
+      assert.equal(requested[0].sample.expected[1].reason, '已领取')
+    },
+  )
+})
+
+test('未达标订单不应被当作达标订单过滤', async (t) => {
+  const scenarioDescription = '会员支付一笔未达标订单'
+  await usingModel(
+    t,
+    (context) => ({
+      scenes: [
+        { ...candidate(context, 9999), focusQuote: '未达标订单', purpose: scenarioDescription },
+      ],
+    }),
+    async ({ send }) => {
+      const done = (await send({ rehearsal: rehearsalRequest(1, { scenarioDescription }) })).at(
+        -1,
+      )
+      assert.equal(done.type, 'done', done.text)
+      assert.deepEqual(done.scenes[0].sample.expected[0].couponsFen, [])
+    },
+  )
+})
+
+test('补缺同样可生成指定用例，最后一个名额留给有效的指定场景', async (t) => {
+  await usingModel(
+    t,
+    (ctx) => {
+      if (ctx.batch === 1) return { scenes: [candidate(ctx, 9999), candidate(ctx, 9998)] }
+      const s = candidate(ctx, 10001)
+      s.purpose = '检查确认库存为零'
+      s.focusQuote = '库存为零'
+      s.sample.initialState.openingStock = 0
+      return { scenes: [s] }
+    },
+    async ({ send, prompts }) => {
+      const events = await send({
+        rehearsal: rehearsalRequest(2, { scenarioDescription: '库存为零' }),
+      })
+      assert.equal(events.at(-1).type, 'done')
+      assert.equal(prompts.length, 2)
+      assert.equal(JSON.parse(prompts[1].messages.at(-1).content).focusCount, 1)
+      assert.equal(events.at(-1).scenes.length, 2)
+      assert.equal(events.at(-1).scenes.filter((s) => s.origin.includes('指定场景')).length, 1)
+    },
+  )
+})
+
 test('支付用例允许模型用结束节点代号说明拒绝分支，核对金额边界且不泄露文案', async (t) => {
   await usingModel(
     t,

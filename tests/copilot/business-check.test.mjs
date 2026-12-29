@@ -18,36 +18,53 @@ async function open(t, reply, brief = '') {
   const click = (name) => button(name).click()
   const see = (text) => page.getByText(text, { exact: true }).first().waitFor()
   const panel = page.getByRole('region', { name: '活动预演' })
-  const chooseOne = async () => {
-    await click('自定义')
-    await panel.getByLabel('自定义数量').fill('1')
-  }
-  const addManual = async () => {
-    await button('手动添加').press('Enter')
-    const form = page.getByRole('dialog', { name: '手动添加场景' })
-    await form.getByLabel('场景名称').fill('未达门槛')
-    await form.getByLabel('检查目的').fill('低于门槛是否奖励积分')
-    await form.getByLabel('实付（元）').fill('90')
-    await click('保存场景')
+  const useHistory = async () => {
+    const name = '未达门槛'
+    const sourceDefinition = saved.document.definition
+    const { initialState, events } = candidate(sourceDefinition, 9000).sample
+    await fixture.api('rehearsals/sets', {
+      workflowId: saved.id,
+      requestId: crypto.randomUUID(),
+      name: '门槛核对',
+      brief: '',
+      sourceDefinition,
+      scenes: [
+        {
+          id: 'below',
+          name,
+          purpose: '低于门槛是否奖励积分',
+          origin: '人工录入',
+          angles: ['金额边界'],
+          sample: { name, initialState, events },
+        },
+      ],
+    })
+    await button('从历史场景选择').press('Enter')
+    await click('使用这组场景')
     await see('选中 1 个场景，共 1 笔事件')
   }
   await click('活动预演')
   await see('根据当前流程生成用例')
-  assert.equal(await panel.getByLabel(/活动规则原文|仿真用例|重点检查/).count(), 0)
   assert.equal(
-    await panel.getByRole('button', { name: /本地生成|AI 生成|金额边界/ }).count(),
+    await panel.getByLabel(/活动规则原文|仿真用例|重点检查|用例数量|自定义数量/).count(),
     0,
   )
-  assert.equal(await button('10').getAttribute('aria-pressed'), 'true')
-  return { ...fixture, page, panel, click, button, see, saved, prompts, chooseOne, addManual }
+  assert.equal(
+    await panel
+      .getByRole('button', { name: /本地生成|AI 生成|金额边界|手动添加|自定义|^(5|10|20)$/ })
+      .count(),
+    0,
+  )
+  assert.equal(await panel.getByLabel('场景描述').inputValue(), '')
+  return { ...fixture, page, panel, click, button, see, saved, prompts, useHistory }
 }
 
-test('无模型可手动添加并修改积分预期，独立判定，原样复测与回放', async (t) => {
-  const { page, panel, click, see, db, api, saved, button, addManual } = await open(t)
+test('无模型可选择历史场景并修改积分预期，独立判定，原样复测与回放', async (t) => {
+  const { page, panel, click, see, db, api, saved, button, useHistory } = await open(t)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByText(/在线生成不可用/).waitFor()
   assert.ok(await button('生成用例').isDisabled())
-  await addManual()
+  await useHistory()
   await click('编辑 未达门槛')
   const edit = page.getByRole('dialog', { name: '编辑场景' })
   await edit.getByLabel('设定预期').check()
@@ -88,8 +105,8 @@ test('无模型可手动添加并修改积分预期，独立判定，原样复�
   assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
-test('只选数量，在线请求取未保存的画布并脱敏，执行和历史复测不重复调用', async (t) => {
-  const { page, click, see, panel, db, button, saved, api, chooseOne, prompts } = await open(
+test('不填描述直接生成，在线请求取未保存的画布并脱敏，执行和历史复测不重复调用', async (t) => {
+  const { page, click, see, panel, db, button, saved, api, prompts } = await open(
     t,
     (ctx) => ({ scenes: [candidate(ctx, 15000)] }),
     '私有说明，仍以一百元为门槛',
@@ -98,14 +115,16 @@ test('只选数量，在线请求取未保存的画布并脱敏，执行和历�
   await page.getByLabel('比较方式').last().selectOption('gt')
   await panel.getByText(/在线 AI .*可能产生费用/).click()
   assert.match(await panel.innerText(), /不发送活动说明、消息正文/)
-  await chooseOne()
   assert.equal(prompts.length, 0)
   await click('生成用例')
   await see('选中 1 个场景，共 1 笔事件')
-  assert.equal(prompts.length, 1)
-  const payload = prompts[0].messages.at(-1).content
-  assert.doesNotMatch(payload, /私有说明|一百元/)
-  assert.match(payload, /15000/)
+  await see('已生成 1 / 10 个')
+  assert.equal(prompts.length, 3)
+  for (const { messages } of prompts) {
+    const payload = messages.at(-1).content
+    assert.doesNotMatch(payload, /私有说明|一百元/)
+    assert.match(payload, /15000/)
+  }
   const row = panel.getByRole('row').filter({ hasText: '会员支付 150 元' })
   assert.match(await row.innerText(), /不发放/)
   assert.match(await row.innerText(), /待确认/)
@@ -138,65 +157,67 @@ test('只选数量，在线请求取未保存的画布并脱敏，执行和历�
     assert.equal(results[0].verdict, 'risk')
     assert.deepEqual(results[0].state.actions, [])
   }
-  assert.equal(prompts.length, 1)
+  assert.equal(prompts.length, 3)
   assert.deepEqual(await api('workflows/' + saved.id), saved)
 })
 
 test('补充只计算新场景，取消预览不写入、确认后保留人工调整', async (t) => {
-  const { page, click, see, db, chooseOne, prompts } = await open(t, (ctx) => ({
+  const { page, click, see, db, useHistory, prompts } = await open(t, (ctx) => ({
     scenes: [candidate(ctx, 9999)],
   }))
   await page.setViewportSize({ width: 1366, height: 768 })
-  await click('手动添加')
-  const dialog = page.getByRole('dialog')
+  await useHistory()
+  await click('编辑 未达门槛')
+  const dialog = page.getByRole('dialog', { name: '编辑场景' })
   await dialog.getByLabel('场景名称').fill('人工调整过的场景')
   await dialog.getByLabel('检查目的').fill('手动设置的门槛')
   await dialog.getByLabel('实付（元）').fill('123')
   await click('保存场景')
-  await see('选中 1 个场景，共 1 笔事件')
-  const before = await db.query('SELECT id,scenes FROM rehearsal_sets')
-  assert.equal(before.length, 1)
+  await page.getByText(/第 2 版 · 已保存/).waitFor()
+  const versions = () => db.query('SELECT id,scenes FROM rehearsal_sets ORDER BY version DESC')
+  const before = await versions()
+  assert.equal(before.length, 2)
+  assert.equal(before[0].scenes[0].sample.events[0].paidAmountFen, 12300)
   const supplement = async () => {
     await click('补充场景')
-    await chooseOne()
     await click('生成补充场景')
     await see('查看新增场景')
-    await see('已生成 1 / 1 个')
+    await see('已生成 1 / 10 个')
     await see('会员支付 99.99 元')
   }
   await supplement()
   await click('取消')
   await see('选中 1 个场景，共 1 笔事件')
-  assert.deepEqual(await db.query('SELECT id,scenes FROM rehearsal_sets'), before)
+  assert.deepEqual(await versions(), before)
   await supplement()
   await click('确认补充')
   await see('选中 2 个场景，共 2 笔事件')
-  await page.getByText(/第 2 版 · 已保存/).waitFor()
-  const [{ scenes }] = await db.query('SELECT scenes FROM rehearsal_sets ORDER BY version DESC')
+  await page.getByText(/第 3 版 · 已保存/).waitFor()
+  const [{ scenes }] = await versions()
   assert.deepEqual(scenes[0], before[0].scenes[0])
   assert.equal(scenes[1].sample.events[0].paidAmountFen, 9999)
-  assert.equal(prompts.length, 2)
+  assert.equal(prompts.length, 6)
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
 })
 
-test('空白说明不阻止生成，错误响应不写入场景，可手动添加或选择历史', async (t) => {
-  const { button, panel, chooseOne, click, db } = await open(t, () => ({ scenes: [{}] }))
-  await chooseOne()
+test('空白说明不阻止生成，错误响应不写入场景，可重试或选择历史', async (t) => {
+  const { button, panel, click, db } = await open(t, () => ({ scenes: [{}] }))
   await click('生成用例')
   await panel.getByRole('alert').waitFor()
-  assert.equal(await panel.getByLabel('自定义数量').inputValue(), '1')
+  assert.equal(await panel.getByLabel('场景描述').inputValue(), '')
   assert.ok(await button('生成用例').isEnabled())
-  assert.ok(await button('手动添加').isEnabled())
+  assert.equal(await button('手动添加').count(), 0)
   assert.ok(await button('从历史场景选择').isEnabled())
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
 })
 
-test('模型请求中断时保留数量，拒绝残缺结果且不切换本地生成，允许重试', async (t) => {
-  const { page, click, panel, see, chooseOne, prompts, db } = await open(t, (ctx) => ({
+test('模型请求中断时保留描述，拒绝残缺结果且不切换本地生成，允许重试', async (t) => {
+  const { page, click, panel, see, prompts, db } = await open(t, (ctx) => ({
     scenes: [candidate(ctx)],
   }))
-  await chooseOne()
+  const description = panel.getByLabel('场景描述')
+  await description.fill('同一会员跨日支付两次')
   await page.route(
     '**/ai/sessions/*/messages',
     (route) =>
@@ -211,12 +232,13 @@ test('模型请求中断时保留数量，拒绝残缺结果且不切换本地�
     .getByRole('alert')
     .filter({ hasText: /中断|不完整|没有收到有效/ })
     .waitFor()
-  assert.equal(await panel.getByLabel('自定义数量').inputValue(), '1')
+  assert.equal(await description.inputValue(), '同一会员跨日支付两次')
   assert.equal(prompts.length, 0)
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])
+  await description.clear()
   await click('生成用例')
   await see('选中 1 个场景，共 1 笔事件')
-  assert.equal(prompts.length, 1)
+  assert.equal(prompts.length, 3)
 })
 
 async function pendingGeneration(t, append = false) {
@@ -232,12 +254,13 @@ async function pendingGeneration(t, append = false) {
     result.sample.name = '过期的候选'
     return { scenes: [result] }
   })
-  const { page, click, addManual, chooseOne, button } = fixture
+  const { page, click, useHistory, button } = fixture
   if (append) {
-    await addManual()
+    await useHistory()
     await click('补充场景')
   }
-  await chooseOne()
+  const description = page.getByLabel('场景描述')
+  await description.fill('会员恰好达到支付门槛')
   await click(append ? '生成补充场景' : '生成用例')
   await button('停止生成').waitFor()
   await Promise.race([
@@ -245,7 +268,7 @@ async function pendingGeneration(t, append = false) {
     wait(5000, null, { ref: false }).then(() => assert.fail('模型请求未到达')),
   ])
   async function checkInputs() {
-    assert.equal(await page.getByLabel('自定义数量').inputValue(), '1')
+    assert.equal(await description.inputValue(), '会员恰好达到支付门槛')
     assert.equal(await page.getByText('过期的候选').count(), 0)
   }
   return { ...fixture, release: release.resolve, checkInputs }
@@ -263,7 +286,7 @@ async function checkCancelled(api) {
   assert.fail('停止或切换画布后未取消生成')
 }
 
-test('主动停止补充生成后保留数量和已有场景，迟到响应不产生场景或运行', async (t) => {
+test('主动停止补充生成后保留描述和已有场景，迟到响应不产生场景或运行', async (t) => {
   const { page, click, see, db, api, release, checkInputs } = await pendingGeneration(t, true)
   try {
     await click('停止生成')
@@ -299,7 +322,7 @@ test('补充生成中关闭面板会取消请求，重新打开仍可继续查�
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
 })
 
-test('另一页面更新草稿后丢弃过期生成，重试不再付费并保留数量', async (t) => {
+test('另一页面更新草稿后丢弃过期生成，重试不再付费并保留描述', async (t) => {
   const { page, api, saved, db, click, release, checkInputs, prompts } =
     await pendingGeneration(t)
   const path = 'workflows/' + saved.id
@@ -367,7 +390,8 @@ test('生成期间导入新画布取消旧请求，切换模板后自动更新�
   await panel.getByText('时间边界', { exact: true }).waitFor()
   assert.equal(await panel.getByText('金额边界').count(), 0)
   assert.ok(await button('生成用例').isEnabled())
-  assert.ok(await button('手动添加').isEnabled())
+  assert.equal(await button('手动添加').count(), 0)
+  assert.ok(await button('从历史场景选择').isEnabled())
   assert.equal((await api('ai/calls')).length, 1)
   assert.deepEqual(await api('workflows/' + saved.id), saved)
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_sets'), [])
@@ -375,10 +399,10 @@ test('生成期间导入新画布取消旧请求，切换模板后自动更新�
 })
 
 test('补充场景时 AI 会话失去访问权限，清除显示中的私有内容', async (t) => {
-  const { page, click, addManual } = await open(t, () => assert.fail('撤权不能调用模型'))
+  const { page, click, useHistory } = await open(t, () => assert.fail('撤权不能调用模型'))
   page.setDefaultTimeout(4500)
   const hidden = () => page.locator('.lab').waitFor({ state: 'hidden' })
-  await addManual()
+  await useHistory()
   await page.route('**/api/ai/sessions', (r) => r.fulfill({ status: 403 }), { times: 1 })
   await click('补充场景')
   await hidden()

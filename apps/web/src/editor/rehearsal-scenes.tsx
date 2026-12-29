@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'luci
 import {
   registry,
   caseExpectations,
+  focusedSceneOrigin,
   workflowDefinition,
   type Expectation,
   type RehearsalScene,
@@ -122,6 +123,12 @@ function userSummary(scene: RehearsalScene, definition?: WorkflowDefinition) {
     labels.push('库存 ' + openingStock + ' 张')
   return labels.join(' · ')
 }
+export function FocusedScene({ origin }: { origin: string }) {
+  return origin.startsWith(focusedSceneOrigin) ? (
+    <small className="rhFocused">指定场景</small>
+  ) : null
+}
+
 export function CaseInput({
   scene,
   definition,
@@ -289,7 +296,7 @@ type Props = {
   definition: WorkflowDefinition
   selected: string[]
   select: (ids: string[]) => void
-  edit: (scene?: RehearsalScene) => void
+  edit: (scene: RehearsalScene) => void
   save: (scenes: RehearsalScene[], name?: string, copy?: boolean) => void
   generate: (target?: RehearsalScene) => void
   remove: (id: string) => void
@@ -354,9 +361,6 @@ export function SceneTable({
                 撤销删除
               </button>
             )}
-            <button disabled={busy || full} onClick={() => edit()}>
-              手动添加
-            </button>
             <button disabled={busy || full || disabled} onClick={() => generate()}>
               补充场景
             </button>
@@ -439,6 +443,7 @@ export function SceneTable({
                         {more ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                         <span>{s.name}</span>
                       </button>
+                      <FocusedScene origin={s.origin} />
                       {needsConfirmation(effective) && <small className="rhRisk">待确认</small>}
                       {unsuitable(s, definition) && (
                         <div className="rhWarning">{unsuitable(s, definition)}</div>

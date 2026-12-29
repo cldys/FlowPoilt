@@ -15,6 +15,7 @@ import { time } from './rehearsal-history'
 import {
   CaseInput,
   CaseValues,
+  FocusedScene,
   SceneDetail,
   behavior,
   effectiveScene,
@@ -164,6 +165,7 @@ export function CaseResult({
       <tr>
         <td>
           <b>{s.name}</b>
+          <FocusedScene origin={s.origin} />
           {r.comparison && r.comparison !== 'same' && (
             <small>{changesLabel[r.comparison]}</small>
           )}

@@ -83,7 +83,7 @@ export function SimulationLab({
   const [set, setGroup] = useState<RehearsalSetSnapshot>()
   const [selected, select] = useState<string[]>([])
   const [copyPending, copyDraft] = useState<() => void>()
-  const [form, edit] = useState<{ initial?: RehearsalScene }>()
+  const [form, edit] = useState<RehearsalScene>()
   const [undo, setUndo] = useState<RehearsalScene[]>()
   const [busy, waiting] = useState(false)
   const [error, warn] = useState('')
@@ -318,14 +318,11 @@ export function SimulationLab({
           : [...rows, ...scenes]
     void save(next, config?.mode === 'new' ? title : set?.name, false, undefined, generated)
   }
-  const manual = (s: RehearsalScene) => {
-    if (config?.mode === 'new') return void save([s], title)
-    if (!set) return
-    const initial = form?.initial
-    if (!initial) return void save([...set.scenes, s])
+  const saveEdit = (s: RehearsalScene) => {
+    if (!set || !form) return
     // The form shows effective values, including answers from earlier runs.
     // Metadata-only edits must keep the original sample and its review identity.
-    const before = simulationExample.parse({ ...initial.sample, name: s.name })
+    const before = simulationExample.parse({ ...form.sample, name: s.name })
     const metadataOnly = JSON.stringify(before) === JSON.stringify(s.sample)
     void save(
       set.scenes.map((old) => {
@@ -631,11 +628,8 @@ export function SimulationLab({
           setVersionId={config.mode === 'new' ? undefined : set?.id}
           existing={config.mode === 'new' ? [] : (set?.scenes ?? [])}
           saving={busy}
+          setDescription={(description) => configure({ ...config, description })}
           history={() => switchTab('历史场景')}
-          manual={() => {
-            reset()
-            edit({})
-          }}
           back={set ? back : undefined}
         />
       ) : run ? (
@@ -667,9 +661,8 @@ export function SimulationLab({
         set && (
           <SceneTable
             key={set.id}
-            {...{ set, definition, busy, selected, select, save, generate }}
+            {...{ set, definition, busy, selected, select, save, generate, edit }}
             disabled={invalid}
-            edit={(initial) => edit({ initial })}
             remove={(id) =>
               void save(
                 set.scenes.filter((s) => s.id !== id),
@@ -754,9 +747,9 @@ export function SimulationLab({
             saving={busy}
             failure={error}
             copyPending={copyPending}
-            initial={form.initial}
+            initial={form}
             definition={definition}
-            onSave={(s) => (retry ? retry() : manual(s))}
+            onSave={(s) => (retry ? retry() : saveEdit(s))}
             onClose={() => {
               if (!busy) {
                 edit(undefined)

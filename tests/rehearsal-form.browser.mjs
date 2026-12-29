@@ -3,8 +3,9 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { withHttp } from './http-fixture.mjs'
+import { saveRewardWithHistory } from '../delivery/workspace-demo.mjs'
 
-test('手动建立跨日复购，定位金额和时间错误，区分零奖励与观察，修改输入后重新核对', async (t) => {
+test('从历史场景编辑跨日复购，定位金额和时间错误，区分零奖励与观察，修改输入后重新核对', async (t) => {
   await withHttp(
     t,
     async ({ base, cfg }) => {
@@ -23,10 +24,11 @@ test('手动建立跨日复购，定位金额和时间错误，区分零奖励�
         await page.locator('#password').fill(cfg.DEMO_PASSWORD)
         await click('登录')
         await page.locator('.examples button').filter({ hasText: '会员满额礼' }).click()
-        await click('保存并编排')
+        await saveRewardWithHistory(page)
         await click('活动预演')
-        await click('手动添加')
-        const dialog = page.getByRole('dialog')
+        await click('继续查看场景')
+        await click('编辑 恰好满额')
+        const dialog = page.getByRole('dialog', { name: '编辑场景' })
         const event = (i) => dialog.getByRole('group', { name: '事件 ' + i, exact: true })
         const one = event(1)
         const two = event(2)

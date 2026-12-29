@@ -201,12 +201,16 @@ try {
   assert.ok(demo.legacy.some((r) => r.id === legacyId && r.state.done))
   assert.equal(demo.sets.length, 2)
   const set = demo.sets.find((s) => s.version === 2)
+  const original = demo.sets.find((s) => s.version === 1)
+  assert.equal(original.scenes[0].sample.expected, undefined)
+  assert.deepEqual(original.scenes[1], set.scenes[1])
   assert.equal(set.brief, '')
   assert.equal(set.scenes.length, 2)
   assert.deepEqual(
     set.scenes.map((s) => s.origin),
-    ['手工', '手工'],
+    ['演示历史 · 人工调整', '演示历史'],
   )
+  assert.ok(set.scenes.every((s) => s.expectationSource === undefined))
   assert.deepEqual(
     set.scenes.map((s) => s.sample.expected.map((e) => e.couponsFen)),
     [[[2000]], [[2000], []]],
@@ -223,7 +227,7 @@ try {
     assert.equal(run.done, true)
   }
   console.log(
-    'X07 · 手动添加、整组复测、首轮回放、历史场景复用、旧仿真兼容、零模型调用和权益写入',
+    'X07 · 离线复用历史场景、编辑预期、整组复测、首轮回放、旧仿真兼容、零模型调用和权益写入',
   )
   const reviewed = await verifyDecision(flow)
   const before = history(main)

@@ -1,5 +1,69 @@
 import assert from 'node:assert/strict'
 
+// Only isolated test and recording workflows receive this synthetic history.
+export async function saveRewardWithHistory(page) {
+  const created = page.waitForResponse(
+    (r) => r.url().endsWith('/api/workflows') && r.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: '保存并编排', exact: true }).click()
+  const flow = await (await created).json()
+  const startAt = '2026-12-16T10:00:00+08:00'
+  const userId = 'U1'
+  const initialState = { startAt, openingStock: 10, users: [{ userId, isMember: true }] }
+  const first = { userId, eventId: 'E1', orderId: 'O1' }
+  const second = { userId, eventId: 'E2', orderId: 'O2' }
+  const purchase = { ...first, type: 'order.paid', occurredAt: startAt }
+  const history = await page.request.post(new URL('/api/rehearsals/sets', page.url()).href, {
+    headers: { 'X-FlowPilot': 'web' },
+    data: {
+      workflowId: flow.id,
+      requestId: crypto.randomUUID(),
+      sourceDefinition: flow.document.definition,
+      name: '会员满额礼',
+      brief: '',
+      scenes: [
+        {
+          id: 'threshold',
+          origin: '演示历史',
+          name: '恰好满额',
+          purpose: '核对会员恰好支付 100 元时的发券规则',
+          angles: ['金额边界'],
+          sample: {
+            name: '恰好满额',
+            initialState,
+            events: [{ ...purchase, paidAmountFen: 10000 }],
+          },
+        },
+        {
+          id: 'repeat',
+          origin: '演示历史',
+          name: '次日复购',
+          purpose: '核对同一会员跨日复购时是否重复领券',
+          angles: ['重复领取'],
+          sample: {
+            name: '次日复购',
+            initialState,
+            events: [
+              { ...purchase, paidAmountFen: 12000 },
+              {
+                ...second,
+                type: 'order.paid',
+                occurredAt: '2026-12-17T10:00:00+08:00',
+                paidAmountFen: 12000,
+              },
+            ],
+            expected: [
+              { ...first, couponsFen: [2000], points: 0, sms: 0 },
+              { ...second, couponsFen: [], points: 0, sms: 0 },
+            ],
+          },
+        },
+      ],
+    },
+  })
+  assert.equal(history.status(), 201, await history.text())
+}
+
 // The recording and the offline delivery check follow the same operator journey.
 export async function workspaceDemo(page, origin, password, show = async () => {}) {
   const button = (name) => page.getByRole('button', { name, exact: true })
@@ -21,7 +85,7 @@ export async function workspaceDemo(page, origin, password, show = async () => {
     '活动目标',
     '会员实付满 100 元领 20 元券，整个活动每人限领一次。',
   )
-  await button('保存并编排').click()
+  await saveRewardWithHistory(page)
 
   const comparison = page.getByLabel('比较方式').last()
   await comparison.selectOption('gt')
@@ -33,37 +97,24 @@ export async function workspaceDemo(page, origin, password, show = async () => {
   await button('活动预演').click()
   await page.getByText(/在线生成不可用/).waitFor()
   assert.ok(await button('生成用例').isDisabled())
-  await show(button('手动添加'), '手动添加', '离线也能预演。准备两种容易出错的消费场景。')
-  const form = page.getByRole('dialog', { name: '手动添加场景' })
-  async function purchase(name, purpose, repeat) {
-    await button('手动添加').click()
-    await form.getByLabel('场景名称').fill(name)
-    await form.getByLabel('检查目的').fill(purpose)
-    const firstDay = '2026-12-16T10:00:00'
-    await form.getByLabel('预演起点').fill(firstDay)
-    const first = form.getByRole('group', { name: '事件 1', exact: true })
-    await first.getByLabel('发生时间').fill(firstDay)
-    await first.getByLabel('实付（元）').fill(repeat ? '120' : '100')
-    if (repeat) {
-      await button('添加事件').click()
-      const next = form.getByRole('group', { name: '事件 2', exact: true })
-      await next.getByLabel('发生时间').fill('2026-12-17T10:00:00')
-      await next.getByLabel('实付（元）').fill('120')
-      await next.getByLabel('设定预期').check()
-    }
-    await first.getByLabel('设定预期').check()
-    await first.getByLabel('券面额（元）').fill('20')
-    await show(form.getByLabel('券面额（元）').last(), name, purpose)
-    await button('保存场景').click()
-    await form.waitFor({ state: 'hidden' })
-    await button(name).waitFor()
-  }
-  await purchase('恰好满额', '会员恰好支付 100 元，应领一张 20 元券。', false)
-  await purchase(
-    '次日复购',
-    '同一会员连续两天各付 120 元。第二笔券面额留空，表示不再发券。',
-    true,
+  assert.equal(await button('手动添加').count(), 0)
+  await show(
+    button('从历史场景选择'),
+    '复用历史',
+    '离线时可以复用历史场景。本次演示已准备好两种消费场景。',
   )
+  await button('从历史场景选择').click()
+  await button('使用这组场景').click()
+  await button('编辑 恰好满额').click()
+  const form = page.getByRole('dialog', { name: '编辑场景' })
+  await form.getByLabel('设定预期').check()
+  const amount = form.getByLabel('券面额（元）')
+  await amount.fill('20')
+  await show(amount, '恰好满额', '补上预期。会员恰好支付 100 元，应领一张 20 元券。')
+  await button('保存场景').click()
+  await form.waitFor({ state: 'hidden' })
+  assert.equal(await button('手动添加').count(), 0)
+  await show(button('次日复购'), '次日复购', '同一会员连续两天各付 120 元。只有第一笔应发券。')
   const selected = label('选中 2 个场景，共 3 笔事件')
   await selected.waitFor()
   await button('展开预演').click()

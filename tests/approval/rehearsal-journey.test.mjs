@@ -98,8 +98,6 @@ for (const { name, change, expected } of [
           }
           await click('活动预演')
           const editorUrl = page.url()
-          await click('自定义')
-          await page.getByLabel('自定义数量').fill('1')
           await click('生成用例')
           await click('执行用例（1）')
           await see(page, '潜在风险 · 待确认')
@@ -173,7 +171,7 @@ for (const { name, change, expected } of [
             (await reviewer.request.get(base + '/rehearsals/runs/' + latest.id)).status(),
             403,
           )
-          assert.equal(prompts.length, 1)
+          assert.equal(prompts.length, 3)
           assert.deepEqual(await db.query('SELECT * FROM demo_actions'), [])
         } finally {
           await browser.close()

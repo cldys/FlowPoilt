@@ -213,7 +213,7 @@ export function SceneForm({
   copyPending,
   onClose,
 }: {
-  initial?: RehearsalScene
+  initial: RehearsalScene
   definition: WorkflowDefinition
   onSave: (scene: RehearsalScene) => void
   onChange: () => void
@@ -223,7 +223,7 @@ export function SceneForm({
   onClose: () => void
 }) {
   const trigger = triggerEvent(definition)
-  const [draft, setDraft] = useState(() => sceneDraft(trigger, initial))
+  const [draft, setDraft] = useState(() => sceneDraft(initial))
   const [changed, setChanged] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
@@ -320,7 +320,7 @@ export function SceneForm({
     })
   }
   return createPortal(
-    <Dialog title={initial ? '编辑场景' : '手动添加场景'} close={onClose}>
+    <Dialog title="编辑场景" close={onClose}>
       <form className="sceneForm" onSubmit={submit} noValidate ref={form}>
         <div className="sceneScroll" inert={saving}>
           <div className="sceneGrid sceneIntro">

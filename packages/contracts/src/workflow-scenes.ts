@@ -1,12 +1,26 @@
 import { z } from 'zod'
 import type { WorkflowDefinition, Condition } from './workflow/schema'
 
+export const defaultRehearsalCount = 10
+export const scenarioDescriptionMin = 2
+export const scenarioDescriptionLimit = 300
+export const focusedSceneOrigin = 'AI · 指定场景 · '
+
 export const workflowSceneRequest = z
   .strictObject({
     version: z.literal(3),
     requestId: z.uuid(),
     mode: z.enum(['new', 'replace', 'append']),
-    count: z.int().min(1).max(20),
+    // Existing v3 clients may still provide a smaller or larger batch.
+    count: z.int().min(1).max(20).default(defaultRehearsalCount),
+    scenarioDescription: z
+      .string()
+      .max(scenarioDescriptionLimit)
+      .regex(/^[^\0]*$/)
+      .trim()
+      .refine((value) => !value || value.length >= scenarioDescriptionMin)
+      .transform((value) => value || undefined)
+      .optional(),
     setVersionId: z.uuid().optional(),
     targetId: z
       .string()

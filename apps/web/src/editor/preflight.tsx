@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Sparkles, Plus, FolderClock, Square } from 'lucide-react'
+import { Sparkles, FolderClock, Square } from 'lucide-react'
 import {
+  defaultRehearsalCount,
   registry,
   rehearsalScene,
+  scenarioDescriptionLimit,
+  scenarioDescriptionMin,
   workflowAngles,
   type GenerationStats,
   type WorkflowSceneRequest,
@@ -21,6 +24,7 @@ export type GeneratorMode = {
   target?: RehearsalScene
   focus?: string
   remaining?: number
+  description?: string
 }
 export type Generated = {
   scenes: RehearsalScene[]
@@ -40,8 +44,8 @@ type Props = {
   invalid: boolean
   saving: boolean
   accept: (result: Generated) => void
+  setDescription: (text: string) => void
   history: () => void
-  manual: () => void
   back?: () => void
 }
 
@@ -65,15 +69,17 @@ export function Preflight({
   invalid,
   saving,
   accept,
+  setDescription,
   history,
-  manual,
   back,
 }: Props) {
-  const { mode, target, focus } = config
-  const capacity = mode === 'append' ? Math.min(20, 50 - existing.length) : 20
-  const initial = String(Math.min(config.remaining || 10, capacity))
-  const [choice, setChoice] = useState(['5', '10', '20'].includes(initial) ? initial : '自定义')
-  const [custom, setCustom] = useState(initial)
+  const { mode, target, focus, description = '' } = config
+  const count =
+    mode === 'append'
+      ? Math.min(config.remaining ?? defaultRehearsalCount, 50 - existing.length)
+      : mode === 'replace'
+        ? 1
+        : defaultRehearsalCount
   const [stage, setStage] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<Generated>()
@@ -114,10 +120,10 @@ export function Preflight({
     risks.flatMap((r) => [r.nodeId, r.relatedId]).concat(target?.targetNodeId),
   )
   const priority = definition.nodes.filter((n) => hintedIds.has(n.id))
-  const count = target ? 1 : Number(choice === '自定义' ? custom : choice)
-  const badCount = !Number.isInteger(count) || count < 1 || count > capacity
   const busy = !!stage || saving
-  const disabled = busy || invalid || badCount || !session.data?.online
+  const scenarioDescription = description.trim() || undefined
+  const tooShort = !!scenarioDescription && scenarioDescription.length < scenarioDescriptionMin
+  const disabled = busy || invalid || count < 1 || !session.data?.online || tooShort
   const valid = useRef<Generated | undefined>(undefined)
 
   function stop() {
@@ -141,6 +147,7 @@ export function Preflight({
       requestId: crypto.randomUUID(),
       mode,
       count,
+      scenarioDescription,
       setVersionId,
       targetId: target?.id,
       priorityNodeIds: priority.map((n) => n.id),
@@ -254,58 +261,53 @@ export function Preflight({
                 ? '补充本组场景'
                 : '根据当前流程生成用例'}
           </h3>
-          <p>
-            {target
-              ? '将保留原场景，查看差异后再确认替换。'
-              : mode === 'append'
-                ? '优先补充尚未涉及的情况，已生成的场景不计入新增数量。'
-                : '每条用例包含输入和预期结果。执行后可对照实际结果。'}
-          </p>
-          {!target && (
-            <div className="rhOptions" role="group" aria-label="用例数量">
-              <strong>{mode === 'append' ? '新增数量' : '用例数量'}</strong>
-              {['5', '10', '20', '自定义'].map((n) => (
-                <button
-                  key={n}
-                  disabled={busy || Number(n) > capacity}
-                  aria-pressed={choice === n}
-                  onClick={() => {
-                    setChoice(n)
-                    setError('')
-                  }}
-                >
-                  {choice === n && <Check size={14} />}
-                  {n}
-                </button>
-              ))}
-              {choice === '自定义' && (
-                <input
-                  type="number"
-                  min={1}
-                  max={capacity}
-                  step={1}
-                  value={custom}
-                  aria-label="自定义数量"
-                  aria-invalid={badCount}
-                  disabled={busy}
-                  onChange={(e) => setCustom(e.target.value)}
-                />
+          {target ? (
+            <p>将保留原场景，查看差异后再确认替换。</p>
+          ) : (
+            <>
+              <p id="rhPlan">
+                {mode === 'append'
+                  ? `本组已有 ${existing.length} 个用例，本次计划补充 ${count} 个。`
+                  : `默认生成 ${count} 个用例。`}
+                {count === 1
+                  ? '填写描述可指定本次要补测的场景。'
+                  : '可指定部分场景，其余由 AI 按流程生成。'}
+              </p>
+              <div className="rhDescription">
+                <label htmlFor="rhScenario">场景描述</label>
+                <small className="rhFill">选填</small>
+                <small>
+                  {description.length} / {scenarioDescriptionLimit}
+                </small>
+              </div>
+              <textarea
+                id="rhScenario"
+                aria-invalid={tooShort}
+                aria-describedby={tooShort ? 'rhLength rhPrivacy' : 'rhPlan rhPrivacy'}
+                rows={2}
+                maxLength={scenarioDescriptionLimit}
+                placeholder="例如，同一会员在午夜前后各支付一笔达标订单"
+                disabled={busy}
+                value={description}
+                onChange={(e) => {
+                  setDescription(e.target.value)
+                  setError('')
+                }}
+              />
+              {tooShort && (
+                <small role="alert" id="rhLength">
+                  请至少输入 {scenarioDescriptionMin} 个字，或留空让 AI 自动生成。
+                </small>
               )}
-            </div>
-          )}
-          {badCount && (
-            <span className="rhRed" role="alert">
-              请填写 1 至 {capacity} 的整数。每组最多 50 个场景。
-            </span>
-          )}
-          {mode === 'append' && (
-            <small>
-              本组已有 {existing.length} 个场景，还可补充 {50 - existing.length} 个。
-            </small>
+              <small id="rhPrivacy">
+                描述将原样发送给在线模型，请勿填写个人信息或敏感数据。
+              </small>
+            </>
           )}
         </section>
         <section className="rhTopics">
           <strong>自动覆盖易错情况</strong>
+          <p>执行前可核对每条用例的输入和预期结果。</p>
           {focus && <p>补测方向 · {focus}</p>}
           {risks.length > 0 && (
             <p>来自流程检查 · {[...new Set(risks.map((r) => r.title))].join('、')}</p>
@@ -333,15 +335,17 @@ export function Preflight({
           ) : session.data?.online ? (
             <details className="rhDisclosure">
               <summary>
-                在线 AI · {session.data.modelLabel} · 将发送脱敏配置
-                {!badCount && '，最多调用 ' + (Math.ceil(count / 5) + 1) + ' 次'}，可能产生费用
+                在线 AI · {session.data.modelLabel} · 将发送脱敏配置，最多调用{' '}
+                {Math.ceil(count / 5) + 1} 次，可能产生费用
               </summary>
-              仅发送脱敏后的触发、分支、条件值、时间、权益配置及检查方向，不发送活动说明、消息正文、真实用户、对话或历史流水。已发出的请求即使停止也可能产生费用。
+              发送脱敏后的触发、分支、条件值、时间、权益配置、检查方向
+              {!target && '及填写的场景描述'}
+              。不发送活动说明、消息正文、对话或历史流水。已发出的请求即使停止也可能产生费用。
             </details>
           ) : (
             <p>
               在线生成不可用，{session.isError ? '无法获取模型状态。' : '请配置在线模型。'}
-              仍可手动添加或使用历史场景。{' '}
+              仍可使用历史场景。{' '}
               <button onClick={() => void session.refetch()} disabled={session.isFetching}>
                 重新检查
               </button>
@@ -361,16 +365,10 @@ export function Preflight({
           </button>
         )}
         {mode === 'new' && (
-          <>
-            <button disabled={busy} onClick={history}>
-              <FolderClock size={15} />
-              从历史场景选择
-            </button>
-            <button disabled={busy} onClick={manual}>
-              <Plus size={15} />
-              手动添加
-            </button>
-          </>
+          <button disabled={busy} onClick={history}>
+            <FolderClock size={15} />
+            从历史场景选择
+          </button>
         )}
         <span className="rhFill" role="status">
           {stage}

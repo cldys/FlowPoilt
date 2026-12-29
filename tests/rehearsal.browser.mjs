@@ -455,7 +455,7 @@ test('改写和新增分开对照，保存滚动位置，无法定位已删节�
 })
 test('长说明不遮挡操作，补测缺口保留选中场景并传递实际方向', async (t) => {
   const prompts = controlledOnline(t, (ctx) => ({
-    scenes: [candidate(ctx, 10000 + prompts.length)],
+    scenes: [candidate(ctx, ctx.mode === 'new' ? 10001 : 9999)],
   }))
   const { p, click, button } = await editor(
     t,
@@ -467,20 +467,18 @@ test('长说明不遮挡操作，补测缺口保留选中场景并传递实际�
   await p.setViewportSize({ width: 1280, height: 800 })
   const rect = await button('生成用例').boundingBox()
   assert.ok(rect.y + rect.height <= 800)
-  await click('自定义')
-  await p.getByLabel('自定义数量').fill('1')
   await click('生成用例')
-  await startButton(p).click()
+  await click('执行用例（1）')
   await click('更多分析')
   await click('查看流程覆盖')
   await click('补测重复领取')
   await p.getByText(/补测方向.*重复领取/).waitFor()
-  await click('自定义')
-  await p.getByLabel('自定义数量').fill('1')
   await click('生成补充场景')
   await click('确认补充')
   await button('执行用例（2）').waitFor()
-  assert.equal(prompts.length, 2)
+  assert.equal(prompts.length, 6)
+  const supplement = JSON.parse(prompts[3].messages.at(-1).content)
+  assert.ok(supplement.priority.includes('重复领取'))
   assert.doesNotMatch(JSON.stringify(prompts), /较长的规则说明/)
 })
 
@@ -550,9 +548,34 @@ test('无订单、无库存的流程不显示无关起始数据和订单输入',
     { ...document.definition.edges[0], source: paid.id, target: end.id },
   ]
   document.layout = Object.fromEntries([paid, end].map((n) => [n.id, document.layout[n.id]]))
-  const { p, click, button } = await editor(t, document, '', false)
-  await click('手动添加')
-  await p.getByRole('dialog').waitFor()
+  const { p, click, button, api, saved } = await editor(t, document, '', false)
+  const startAt = '2026-12-16T08:00:00+08:00'
+  const name = '手动触发'
+  await api('rehearsals/sets', {
+    workflowId: saved.id,
+    requestId: crypto.randomUUID(),
+    name,
+    brief: '',
+    sourceDefinition: document.definition,
+    scenes: [
+      {
+        id: 'manual',
+        name,
+        purpose: '核对手动触发流程',
+        origin: '人工录入',
+        angles: [],
+        sample: {
+          name,
+          initialState: { startAt, openingStock: 0, users: [{ userId: 'U1', isMember: true }] },
+          events: [{ type: 'manual', eventId: 'E1', userId: 'U1', occurredAt: startAt }],
+        },
+      },
+    ],
+  })
+  await click('从历史场景选择')
+  await click('使用这组场景')
+  await click('编辑 手动触发')
+  await p.getByRole('dialog', { name: '编辑场景' }).waitFor()
   assert.equal(await button('添加历史订单').count(), 0)
   assert.equal(await p.getByLabel('初始库存').count(), 0)
   assert.equal(await p.getByLabel('事件类型').locator('option[value="order.paid"]').count(), 0)

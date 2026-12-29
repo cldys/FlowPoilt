@@ -202,7 +202,9 @@ export function RehearsalHistory({
           '正在加载…'
         ) : !items.length && !legacy.length ? (
           <p>
-            {sets ? '还没有历史场景，生成或手动添加后会自动保留。' : '没有符合条件的预演记录。'}
+            {sets
+              ? '还没有历史场景，请先在「本次预演」中在线生成用例。'
+              : '没有符合条件的预演记录。'}
           </p>
         ) : null}
         {items.map((row) => (

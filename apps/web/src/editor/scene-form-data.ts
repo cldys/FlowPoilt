@@ -93,31 +93,24 @@ export function newEvent(
   return { ...eventRow({ type: 'manual', userId, occurredAt, eventId }), type, orderId }
 }
 
-export function sceneDraft(trigger: SimulationEvent['type'], initial?: RehearsalScene) {
-  const sample = initial?.sample
-  const state = sample?.initialState
-  const startAt = state?.startAt ?? new Date(Math.floor(Date.now() / 1000) * 1000).toISOString()
-  const users = state?.users.map(userRow) ?? [userRow({ userId: 'U1', isMember: true })]
-  const orders = state?.orders?.map(orderRow) ?? []
-  const events = sample
-    ? [...sample.events]
-        .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))
-        .map((e) =>
-          eventRow(
-            e,
-            sample.expected?.find((x) => x.eventId === e.eventId),
-          ),
-        )
-    : [newEvent(trigger, users[0]!.key, startAt, [], [])]
+export function sceneDraft({ sample, name, purpose, angles }: RehearsalScene) {
+  const { initialState, events, expected } = sample
   return {
-    name: initial?.name ?? '',
-    purpose: initial?.purpose ?? '',
-    angles: initial?.angles.join('，') ?? '',
-    stock: String(state?.openingStock ?? 10),
-    startAt,
-    users,
-    orders,
-    events,
+    name,
+    purpose,
+    angles: angles.join('，'),
+    stock: String(initialState.openingStock),
+    startAt: initialState.startAt,
+    users: initialState.users.map(userRow),
+    orders: initialState.orders?.map(orderRow) ?? [],
+    events: [...events]
+      .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))
+      .map((e) =>
+        eventRow(
+          e,
+          expected?.find((x) => x.eventId === e.eventId),
+        ),
+      ),
   }
 }
 
@@ -230,23 +223,23 @@ export function remainingUncertainties(
 
 // Compare parsed outcomes, not input or display text. Editing another order
 // must never answer a pending business question on the operator's behalf.
-function retainSuggestions(initial: RehearsalScene | undefined, expected: Expectation[]) {
+function retainSuggestions(initial: RehearsalScene, expected: Expectation[]) {
   const editedFields: NonNullable<RehearsalScene['editedFields']> = []
   let risk: RehearsalScene['risk']
   for (const value of expected) {
-    const prior = initial?.sample.expected?.find((item) => item.eventId === value.eventId)
+    const prior = initial.sample.expected?.find((item) => item.eventId === value.eventId)
     if (!prior) {
-      if (initial?.expectationSource === 'ai')
+      if (initial.expectationSource === 'ai')
         for (const field of reviewField.options)
           editedFields.push({ eventId: value.eventId, field })
       continue
     }
     if (prior.endNodeId && prior.reason === value.reason) {
-      if (sameDelivery(prior, value) || (initial && hasFixedExit(initial, value.eventId)))
+      if (sameDelivery(prior, value) || hasFixedExit(initial, value.eventId))
         value.endNodeId = prior.endNodeId
       else delete value.reason
     }
-    if (initial?.expectationSource !== 'ai') continue
+    if (initial.expectationSource !== 'ai') continue
     const unchanged = {
       couponsFen: sameCouponAmounts(prior.couponsFen, value.couponsFen),
       points: prior.points === value.points,
@@ -264,7 +257,7 @@ function retainSuggestions(initial: RehearsalScene | undefined, expected: Expect
       risk = initial.risk
   }
   const suggested =
-    initial?.expectationSource === 'ai' &&
+    initial.expectationSource === 'ai' &&
     editedFields.length < expected.length * reviewField.options.length
   return {
     expectationSource: suggested ? 'ai' : undefined,
@@ -273,14 +266,14 @@ function retainSuggestions(initial: RehearsalScene | undefined, expected: Expect
       : undefined,
     editedFields: suggested && editedFields.length ? editedFields : undefined,
     risk,
-    question: risk || !initial?.expectationSource ? initial?.question : undefined,
+    question: risk || !initial.expectationSource ? initial.question : undefined,
   }
 }
 
 export function readScene(
   draft: Draft,
   trigger: SimulationEvent['type'],
-  initial?: RehearsalScene,
+  initial: RehearsalScene,
 ): RehearsalScene {
   const { name, purpose, startAt } = draft
   if (!name.trim()) throw new FieldError('name', '请填写场景名称。')
@@ -357,17 +350,16 @@ export function readScene(
       'event0.type',
       '请至少添加一笔与当前流程匹配的' + eventNames[trigger] + '事件。',
     )
-  const origin = initial?.origin ?? '手工'
+  const { origin, id, targetNodeId, check } = initial
   const parsed = rehearsalScene.safeParse({
-    id: initial?.id ?? crypto.randomUUID(),
-    targetNodeId: initial?.targetNodeId,
-    check: initial?.check,
+    id,
+    targetNodeId,
+    check,
     ...retainSuggestions(initial, expected),
     name,
     purpose,
     angles,
-    origin:
-      !initial || origin.endsWith('人工调整') ? origin : origin.slice(0, 113) + ' · 人工调整',
+    origin: origin.endsWith('人工调整') ? origin : origin.slice(0, 113) + ' · 人工调整',
     sample: {
       name,
       events,

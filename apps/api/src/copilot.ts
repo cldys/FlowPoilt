@@ -28,6 +28,8 @@ import {
   type GenerationStats,
   type RehearsalScene,
   type AiEvent,
+  scenarioDescriptionLimit,
+  scenarioDescriptionMin,
   type AiCall,
   type AiErrorCode,
 } from '@flowpilot/contracts'
@@ -179,9 +181,11 @@ export class CopilotController {
     const parsed = aiInput.safeParse(body)
     if (!parsed.success)
       throw new BadRequestException(
-        body && typeof body === 'object' && 'source' in body && body.source === 'preflight'
-          ? '请刷新页面并按当前流程生成场景，数量应为 1 到 20。'
-          : '请检查指令与画布',
+        parsed.error.issues.some((issue) => issue.path.includes('scenarioDescription'))
+          ? `场景描述请留空或输入 ${scenarioDescriptionMin} 至 ${scenarioDescriptionLimit} 字。`
+          : body && typeof body === 'object' && 'source' in body && body.source === 'preflight'
+            ? '请刷新页面并按当前流程生成场景。'
+            : '请检查指令与画布',
       )
     const input = parsed.data
     const { source } = input
@@ -218,7 +222,7 @@ export class CopilotController {
         if (!message) throw new ConflictException('请重新核对修订')
         if (generationOptions) {
           if (this.services.gateway?.provider !== 'deepseek')
-            throw new ServiceUnavailableException('在线 AI 未启用。可使用历史场景或手动添加。')
+            throw new ServiceUnavailableException('在线 AI 未启用。可从历史场景选择已有用例。')
           const prior = await claimGeneration({ ...generationOptions, db: tx }, message.id)
           if (prior) {
             await tx.query('DELETE FROM ai_messages WHERE id=$1', [message.id])
