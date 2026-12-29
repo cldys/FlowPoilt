@@ -13,6 +13,77 @@ const input = (text = instruction, document = c.template('welcome')) => ({
 const change = (nodeId, field, value) => ({ nodeId, field, value, reason: '按活动要求调整' })
 const configure = (...updates) => ({ edit: { kind: 'configure', updates } })
 
+test('配置校验独立拒绝非修改请求，不回显无关节点或误收假设数值', () => {
+  const command = configure(change('dormant', 'when.rules.0.value', 90))
+  for (const text of [
+    '今天天气怎么样？',
+    '别修改沉睡时间为90天',
+    '不把沉睡时间改为90天',
+    '暂时不修改沉睡时间为90天',
+    '不将沉睡时间改成90天',
+    '别更改沉睡时间为90天',
+    '只是问问，把沉睡时间改为90天',
+    '把沉睡时间改为90天，先不要改',
+    '把沉睡时间改为90天，但先不改',
+    '不希望把沉睡时间改成90天',
+    '别帮我把沉睡时间改成90天',
+    '我想知道如果把沉睡时间改为90天会影响谁',
+    '把沉睡时间改为90天是否合理',
+    'dormant 的未登录天数改为90天会有什么影响？',
+    '只想咨询，把 dormant 未登录天数改为90天，不要修改画布',
+  ]) {
+    assert.throws(
+      () => proposals.propose(input(text, c.template('recall')), command),
+      /本轮.*修改/,
+    )
+  }
+})
+
+test('不同字段可分别授权和排除，禁止使用否定分句中的数值', () => {
+  const req = input('不修改券面额为50元，只把积分改到30')
+  const points = change('points', 'points', 30)
+  assert.equal(proposals.propose(req, configure(points)).changes[0].nodeId, 'points')
+  assert.throws(() =>
+    proposals.propose(req, configure(change('coupon', 'amountFen', 5000), points)),
+  )
+})
+
+test('沉睡条件、等待时长和查单周期不能借用同一个天数', () => {
+  const doc = c.template('recall')
+  const threshold = change('dormant', 'when.rules.0.value', 90)
+  const wait = change('delay', 'duration', 90)
+  const period = change('orders', 'period', 'all')
+  const req = input('把沉睡时间改为90天', doc)
+  for (const text of ['把沉睡时长改为90天', '把未登录时长改为90天']) {
+    assert.throws(() => proposals.propose(input(text, doc), configure(wait)))
+  }
+  assert.equal(
+    proposals.propose(input('把沉睡时长改为90天', doc), configure(threshold)).changes[0].nodeId,
+    'dormant',
+  )
+  for (const edits of [[wait], [period], [threshold, wait, period]])
+    assert.throws(() => proposals.propose(req, configure(...edits)), /明确|范围/)
+  assert.equal(proposals.propose(req, configure(threshold)).changes[0].nodeId, 'dormant')
+  assert.equal(
+    proposals.propose(input('把等待时长改为90天', doc), configure(wait)).changes[0].nodeId,
+    'delay',
+  )
+  assert.throws(() =>
+    proposals.propose(input('把沉睡用户的等待时长改为90天', doc), configure(threshold)),
+  )
+  const result = proposals.propose(
+    input('把沉睡门槛改为90天，等待时长改为10天', doc),
+    configure(threshold, change('delay', 'duration', 10)),
+  )
+  assert.equal(result.changes.length, 2)
+  assert.throws(() =>
+    proposals.propose(
+      input('把沉睡门槛改为90天，等待时长改为10天', doc),
+      configure(threshold, wait),
+    ),
+  )
+})
+
 test('模型改券无需预设句式，校验实际数额及授权范围', () => {
   const req = input()
   const expected = structuredClone(req.document)
@@ -246,7 +317,7 @@ test('流程说明中提到注册时立即发券，仍可咨询，不能直接�
     frame({ choices: [{ delta: { content: '注册后发券。' }, finish_reason: 'stop' }] })
   })
   const events = await ask(session, input('用户注册后立即发券，券面额20元。这个流程如何配置？'))
-  assert.equal(events.at(-1).call?.promptVersion, 'copilot-v4')
+  assert.equal(events.at(-1).call?.promptVersion, 'copilot-v5')
   const denied = await ask(session, input('请马上发券给所有用户'))
   assert.match(denied.map((e) => e.text).join(''), /人工审批/)
   assert.equal(count, 1)

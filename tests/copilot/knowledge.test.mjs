@@ -76,7 +76,7 @@ test('普通对话按模型工具检索，知识答案不进入后续模型历�
   const answer = await run('补签期限是多少')
   assert.deepEqual(
     requests[0].tools.map((t) => t.function.name),
-    ['propose', 'search_knowledge'],
+    ['search_knowledge'],
   )
   assert.equal(answer.at(-1).citations[0].id, doc.id)
   assert.deepEqual(

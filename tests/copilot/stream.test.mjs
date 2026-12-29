@@ -67,6 +67,7 @@ test('逐字小帧超过旧上限，跨 UTF-8 分块和缺少用量仍完整接�
 
 for (const [promptVersion, limit] of [
   ['copilot-v4', 4194304],
+  ['copilot-v5', 4194304],
   ['preflight-v1', 4194304],
   ['flow-audit-v1', 1048576],
   ['citation-v1', 262144],
@@ -238,8 +239,59 @@ test('对话允许模型分片选择检索，拒绝未声明的工具和同一�
     ),
     start + frame({ tool_calls: [extra] }) + end,
   ]) {
-    const { call, result } = await receive(t, data + done, { tools })
+    let unexpected = 0
+    const { call, result } = await receive(t, data + done, {
+      tools,
+      onUnexpectedTool: () => unexpected++,
+    })
+    assert.equal(unexpected, 1)
     assert.equal(call.diagnostics.errorCode, 'invalid_response')
     assert.equal(result, undefined)
   }
+})
+
+test('本轮越权工具仅通知一次，保留错误码且不转发工具名或参数', async (t) => {
+  const start = frame({ tool_calls: [{ index: 0, function: { name: 'pro' } }] })
+  const end = frame(
+    { tool_calls: [{ index: 0, function: { name: 'pose', arguments: '{"secret":"VALUE"}' } }] },
+    'tool_calls',
+  )
+  for (const tools of [
+    undefined,
+    [],
+    [{ name: 'search_knowledge', description: '', parameters: {} }],
+  ]) {
+    const events = []
+    const { result, error, call } = await receive(t, start + end + done, {
+      tools,
+      onUnexpectedTool: (...args) => events.push(args),
+      onToolName: (name) => events.push([name]),
+    })
+    assert.equal(result, undefined)
+    assert.equal(call.diagnostics.errorCode, 'invalid_response')
+    assert.deepEqual(events, [[]])
+    assert.doesNotMatch(JSON.stringify(call) + error.message, /VALUE/)
+  }
+})
+
+test('合法分片、普通断流和工具参数异常不触发越权提示', async (t) => {
+  const events = []
+  const options = {
+    tools: [{ name: 'propose', description: '', parameters: {} }],
+    onUnexpectedTool: () => events.push('denied'),
+    onToolName: (name) => events.push(name),
+  }
+  const start = frame({ tool_calls: [{ index: 0, function: { name: 'pro' } }] })
+  const end = (args) =>
+    frame(
+      { tool_calls: [{ index: 0, function: { name: 'pose', arguments: args } }] },
+      'tool_calls',
+    )
+  const partial = await receive(t, start, options)
+  assert.equal(partial.call.diagnostics.errorCode, 'interrupted')
+  const invalid = await receive(t, start + end('{') + done, options)
+  assert.equal(invalid.call.diagnostics.errorCode, 'invalid_response')
+  const valid = await receive(t, start + end('{}') + done, options)
+  assert.deepEqual(valid.result.toolCall, { name: 'propose', arguments: {} })
+  assert.deepEqual(events, ['propose', 'propose'])
 })

@@ -389,9 +389,9 @@ export function Copilot({
             (!session
               ? '正在建立会话…'
               : session.available
-                ? '发送后，' +
+                ? '按需调用 ' +
                   session.modelLabel +
-                  ' 将读取你的指令和当前流程，按需检索你有权查看的文档。检查流程时，模型只读取当前流程。'
+                  '，发送本次指令和当前流程，追问时可能包含近期问答。可检索你有权查看的文档。检查流程只发送当前流程。'
                 : '')}{' '}
           助手无权审批、发布或发放权益。
           {session?.available &&

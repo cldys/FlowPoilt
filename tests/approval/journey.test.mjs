@@ -118,7 +118,7 @@ test(
     assert.deepEqual(initial.demo_actions, [])
     assert.deepEqual(
       initial.ai_calls.map((call) => call.prompt_version),
-      ['copilot-v4'],
+      ['copilot-v5'],
     )
     await click(page, '提交审批')
     await click(page, '确认提交')

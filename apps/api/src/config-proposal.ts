@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common'
 import { isDeepStrictEqual } from 'node:util'
 import {
+  comparisons,
   configUpdates,
   registry,
   validateGraph,
@@ -12,6 +13,7 @@ import {
   type WorkflowNode,
 } from '@flowpilot/contracts'
 import { checkTiming, limits, units, periods, operators } from './copilot-graph'
+import { turnIntent } from './copilot-intent'
 import { affirmativeClauses } from './instruction-evidence'
 
 function checkedPatch(
@@ -128,20 +130,23 @@ function supportsQuantity(text: string, value: number, money: boolean, key: stri
   })
 }
 
+// A unit ("天") or the word "时长" alone could also refer to inactivity
+// or an order window. Require an actual wait when changing the delay.
+const waitSubject = /等待|等候|延[时迟后]|等\d+/
 const scope: Record<string, RegExp> = {
   amountFen: /券|面额|代金|优惠金额/,
   points: /积分|赠分|送分|奖励分/,
   limit: /限领|限发|领取|每人|每单|每笔|每天|每日|频次|次数|上限|活动期/,
-  duration: /等待|等候|延[时迟后]|小时|分钟|秒|天|时长/,
-  unit: /时间|时长|等待|延时|小时|分钟|秒|天/,
+  duration: waitSubject,
+  unit: waitSubject,
   message: /短信|消息|信息|通知|提醒|文案|内容/,
   template: /模板|券名|券种/,
   prompt: /提示|文案|生成|分类|话术|要求/,
   categories: /类别|分类|标签|分组|档位/,
   reason: /结束|原因|终止|结果/,
   maxLength: /长度|字数|字/,
-  period: /订单|查单|查询|天|范围/,
-  at: /时间|时刻|日期|延时|等待/,
+  period: /订单|查单|查询范围/,
+  at: /指定时间|时刻|日期|延时|等待/,
   logic: /同时|任一|任何|逻辑|且|或|全部|所有条件|组合/,
   operator:
     /比较|严格|包含|超过|超出|不低于|以上|不超过|以内|至少|最多|[大等小高低]于|[≥><≤=]|满\d/,
@@ -152,11 +157,30 @@ const conditions: Record<string, RegExp> = {
   hasPaid: /支付|付款|下单|订单|成交/,
   paidAmountFen: /门槛|实付|支付|消费|满|达标|订单/,
   totalFen: /累计|总额|消费|阈值/,
-  inactiveDays: /未登录|沉睡|不活跃|活跃|天/,
+  inactiveDays: /未登录|沉睡|不活跃|活跃/,
   level: /等级|级别|层级|级/,
   count: /笔|单数|订单数|订单量|次数/,
   category: /类别|分类|标签|分组|档位/,
 }
+// Match the original condition itself, so a second rule reading the same field
+// (for example, the upper bound for a return visit) cannot be changed instead.
+function dormantThreshold(peers: WorkflowNode[], update: ConfigUpdate) {
+  const thresholds = peers.flatMap((n) =>
+    n.type === 'condition'
+      ? comparisons(n.config.when).filter(
+          (r) =>
+            r.field.endsWith('.inactiveDays') && (r.operator === 'gt' || r.operator === 'gte'),
+        )
+      : [],
+  )
+  const before = peers.find((n) => n.id === update.nodeId)
+  return (
+    before &&
+    thresholds.length === 1 &&
+    locate(before, update.field).container === thresholds[0]
+  )
+}
+
 function checkScope(
   input: AiInput,
   node: WorkflowNode,
@@ -171,8 +195,18 @@ function checkScope(
   }))
   if (!clauses.length) throw new BadRequestException('本次仅需分析，未接受修改。')
   const peers = input.document.definition.nodes.filter((n) => n.type === node.type)
+  const dormant =
+    peers.length > 1 &&
+    node.type === 'condition' &&
+    key === 'value' &&
+    dormantThreshold(peers, u)
   const candidates =
-    peers.length > 1 ? clauses.filter((c) => c.identifiers.has(node.id)) : clauses
+    peers.length === 1
+      ? clauses
+      : clauses.filter(({ text, identifiers }) => {
+          if (peers.some((p) => identifiers.has(p.id))) return identifiers.has(node.id)
+          return dormant && /沉睡/.test(text) && !waitSubject.test(text)
+        })
   if (!candidates.length)
     throw new BadRequestException(
       '有多个「' +
@@ -223,6 +257,8 @@ function comparisonMeta(document: WorkflowDocument, ref: unknown) {
 }
 
 export function configProposal(input: AiInput, updates: unknown): Proposal {
+  if (turnIntent(input.instruction, false).mode !== 'edit')
+    throw new BadRequestException('本轮没有明确的修改要求，未生成修改提案。')
   const parsed = configUpdates.safeParse(updates)
   if (!parsed.success)
     throw new BadRequestException('修改项格式不完整，请明确节点、字段和新值。')

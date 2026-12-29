@@ -195,7 +195,7 @@ test('新文档固定使用百炼，旧本机文档不外发，引用重排原�
   await p.getByText(/deepseek-flash · citation-v1/).waitFor()
   assert.ok(!JSON.stringify(cloud.sent).includes('本机保留'))
   const calls = await api('ai/calls', undefined, 'admin')
-  assert.deepEqual(calls.map((c) => c.promptVersion).sort(), ['citation-v1', 'copilot-v4'])
+  assert.deepEqual(calls.map((c) => c.promptVersion).sort(), ['citation-v1', 'copilot-v5'])
   assert.equal(calls[0].messageId, calls[1].messageId)
   const query = cloud.sent.find((body) => body.input?.[0] === '赠券金额是多少')
   assert.equal(query.model, 'text-embedding-v4')

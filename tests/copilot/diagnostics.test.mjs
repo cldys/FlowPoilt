@@ -48,7 +48,11 @@ test('错误提示区分服务拒绝、截断和格式问题，明细不暴露�
   ]
   for (const [status, code, hint, body = '{"error":{"message":"SECRET"}}'] of cases) {
     response = new Response(body, { status })
-    const events = await ask(session, input)
+    // The malformed proposal must arrive on a turn where that tool is available.
+    const events = await ask(
+      session,
+      code === 'invalid_response' ? { ...input, instruction: '把金额门槛改为 150 元' } : input,
+    )
     const result = events.at(-1)
     assert.equal(result.type, 'error', code)
     assert.match(result.text, hint)

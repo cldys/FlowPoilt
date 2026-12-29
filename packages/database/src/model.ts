@@ -46,6 +46,7 @@ export type ModelRequest = {
   json?: boolean
   onText?: (delta: string) => void
   onToolName?: (name: string) => void
+  onUnexpectedTool?: () => void
   log: (call: AiCall) => Promise<void>
 }
 export function recordCall(
@@ -144,6 +145,7 @@ async function readStream(
     content = '',
     args = '',
     tool = '',
+    sawTool = false,
     sawSse = false
   for await (const chunk of chunks) {
     signal.throwIfAborted()
@@ -192,17 +194,25 @@ async function readStream(
       for (const part of parts) {
         const name = part?.function?.name ?? ''
         const fragment = part?.function?.arguments ?? ''
+        if (part?.index !== 0) {
+          if (typeof part?.index === 'number' && part.index > 0) request.onUnexpectedTool?.()
+          throw new ModelError('invalid_response')
+        }
         if (
-          !request.tools?.length ||
-          part?.index !== 0 ||
           (part.function !== undefined && !isObject(part.function)) ||
           typeof name !== 'string' ||
           typeof fragment !== 'string'
         )
           throw new ModelError('invalid_response')
+        // Let the assistant distinguish interrupted text from a completed
+        // unauthorized action. Other consumers still reject tools immediately.
+        if (!request.tools?.length && !request.onUnexpectedTool)
+          throw new ModelError('invalid_response')
+        sawTool = true
         tool += name
         args += fragment
-        if (name && request.tools.some((item) => item.name === tool)) request.onToolName?.(tool)
+        if (name && request.tools?.some((item) => item.name === tool))
+          request.onToolName?.(tool)
       }
       if (diagnostics.contentChars + args.length > contentLimit)
         throw new ModelError('content_limit')
@@ -219,9 +229,13 @@ async function readStream(
   if (finish === 'length') throw new ModelError('output_limit')
   if (finish === 'insufficient_system_resource') throw new ModelError('provider_error')
   if (!diagnostics.done) throw new ModelError('interrupted')
-  if (tool || args) {
-    if (!request.tools?.some((item) => item.name === tool) || finish !== 'tool_calls')
+  if (sawTool) {
+    // A tool name may span several frames. An interrupted prefix isn't a tool choice.
+    if (!request.tools?.some((item) => item.name === tool)) {
+      if (tool) request.onUnexpectedTool?.()
       throw new ModelError('invalid_response')
+    }
+    if (finish !== 'tool_calls') throw new ModelError('invalid_response')
     return { content, toolCall: { name: tool, arguments: JSON.parse(args) as unknown } }
   }
   if (!content.trim() || finish !== 'stop') throw new ModelError('invalid_response')
@@ -248,7 +262,10 @@ export async function requestModel(gateway: Gateway, request: ModelRequest) {
     request.promptVersion === 'preflight-v4' ||
     request.promptVersion === 'preflight-v5' ||
     request.promptVersion === 'preflight-v6'
-  const composing = request.promptVersion === 'copilot-v4' || preflight
+  const composing =
+    request.promptVersion === 'copilot-v4' ||
+    request.promptVersion === 'copilot-v5' ||
+    preflight
   const auditing = request.promptVersion === 'flow-audit-v1'
   const knowledge =
     request.promptVersion === 'knowledge-answer-v1' ||

@@ -1,9 +1,13 @@
-// Only affirmative parts of the request can authorize edits or outbound actions.
 // Quoted copy is content for a message, not another instruction.
-export function affirmativeClauses(instruction: string): string[] {
-  const text = instruction
+export function unquoted(instruction: string) {
+  return instruction
     .normalize('NFKC')
-    .replace(/“[^”]*”|「[^」]*」|‘[^’]*’|"[^"]*"|'[^']*'/g, ' ')
+    .replace(/“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/g, ' ')
+}
+
+// Only affirmative parts of the request can authorize edits or outbound actions.
+export function affirmativeClauses(instruction: string): string[] {
+  const text = unquoted(instruction)
     .replace(/\s*\n\s*/g, ',')
     .replace(/\s/g, '')
   if (
@@ -20,7 +24,7 @@ export function affirmativeClauses(instruction: string): string[] {
       )
         return ''
       return part.split(
-        /(?:请)?(?:不要|不得|无需|不必|禁止|别再|不再|不用|不需要|不允许|不可|不(?:推送|发|赠|送|奖|给|改|调|加|设|增|启用|执行)|别(?:发|送|改|动))/,
+        /(?:请)?(?:请勿|切勿|不要|不得|不想|不希望|不打算|无需|不必|禁止|不用|不需要|不允许|不可|(?:不|(?<![分级特])别)(?:再|把|将|帮|推送|发|赠|送|奖|给|改|动|修|更改|变更|调|加|设|增|创建|启用|执行))/,
       )[0]!
     })
     .filter(Boolean)
