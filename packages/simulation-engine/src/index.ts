@@ -27,6 +27,7 @@ export type Simulation = SimulationCase & {
 }
 export class SimulationError extends Error {}
 export { assess } from './assertions'
+export { flowExpectations } from './expectations'
 export function trigger(type: SimulationEvent['type']): 'register' | 'manual' | 'paid' | null {
   return (
     {

@@ -145,7 +145,7 @@ export function assess(
         '结束分支不符 · 预期 ' + wanted.endNodeId + '，实际 ' + last.nodeId,
         branch,
       )
-    else if (wanted.reason !== undefined && wanted.reason !== actual.reason)
+    else if (wanted.reason !== undefined && wanted.reason.trim() !== actual.reason?.trim())
       issue('reason', '结束原因不符')
     return { eventId, actual, differences }
   })

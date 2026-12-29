@@ -20,6 +20,7 @@ function inputKey({
   targetNodeId,
   check,
   expectationSource,
+  uncertainFields,
   editedFields,
   sample: { initialState, events, expected },
 }: RehearsalScene) {
@@ -33,6 +34,7 @@ function inputKey({
         events,
         expected,
         expectationSource,
+        uncertainFields,
         editedFields,
       }),
     )

@@ -157,6 +157,11 @@ export function sameDelivery(a: Delivery, b: Delivery) {
   )
 }
 
+// A coupon can be uncertain while the flow always takes the same exit.
+export function hasFixedExit(scene: RehearsalScene, eventId: string) {
+  return scene.uncertainFields?.some((f) => f.eventId === eventId && f.fixedExit)
+}
+
 // The preview and the simulator apply the same confirmed fields without changing the saved case.
 export function caseExpectations(scene: RehearsalScene, criteria: CaseCriterion[] = []) {
   const { expected } = scene.sample
@@ -168,16 +173,30 @@ export function caseExpectations(scene: RehearsalScene, criteria: CaseCriterion[
         row.sceneId === scene.id &&
         row.eventId === item.eventId &&
         row.expected !== undefined
-      )
+      ) {
         Object.assign(value, { [row.field]: row.expected })
+        if (row.field === 'reason') delete value.endNodeId
+      }
     }
     // An operator changing whether a benefit is due can also change the exit.
-    if (item.endNodeId && (item.reason !== value.reason || !sameDelivery(item, value))) {
+    if (
+      item.endNodeId &&
+      (item.reason !== value.reason ||
+        (!sameDelivery(item, value) && !hasFixedExit(scene, item.eventId)))
+    ) {
       delete value.endNodeId
       if (item.reason === value.reason) delete value.reason
     }
     return value
   })
+}
+
+export function reviewFieldsFor({ nodes }: WorkflowDefinition): ReviewField[] {
+  const fields: ReviewField[] = []
+  if (nodes.some((n) => n.type === 'coupon')) fields.push('couponsFen')
+  if (nodes.some((n) => n.type === 'points')) fields.push('points')
+  if (nodes.some((n) => n.type === 'sms')) fields.push('sms')
+  return fields.length ? fields : ['reason']
 }
 
 export function checkText(field: ReviewField, value: CheckValue) {
@@ -201,11 +220,17 @@ export type RehearsalCheck = {
 }
 // A disputed delivery and its predicted exit are one question. Independent
 // differences (including a wrong exit with identical delivery) remain visible.
-export function checksDifference(check: RehearsalCheck, field: string, wanted?: Expectation) {
+export function checksDifference(
+  check: RehearsalCheck,
+  field: string,
+  wanted: Expectation | undefined,
+  scene: RehearsalScene,
+) {
   if (check.field === field) return true
   return (
     field === 'reason' &&
     !!wanted?.endNodeId &&
+    !hasFixedExit(scene, check.eventId) &&
     check.kind === 'question' &&
     !!check.field &&
     check.actual !== undefined &&

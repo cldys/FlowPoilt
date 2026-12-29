@@ -1,5 +1,6 @@
 import {
   rehearsalScene,
+  hasFixedExit,
   sameDelivery,
   sameCouponAmounts,
   reviewField,
@@ -207,11 +208,30 @@ function rewards(row: EventRow, key: string, event: SimulationEvent): Expectatio
   }
 }
 
+export function remainingUncertainties(
+  scene: RehearsalScene,
+  expected: Expectation[],
+  edits: NonNullable<RehearsalScene['editedFields']>,
+) {
+  return scene.uncertainFields?.flatMap((entry) => {
+    const { eventId, field } = entry
+    const item = expected.find((e) => e.eventId === eventId)
+    if (!item || edits.some((e) => e.eventId === eventId && e.field === field)) return []
+    // Changing whether a reward is due can retire an associated predicted exit.
+    if (
+      !item.endNodeId &&
+      field === 'reason' &&
+      scene.sample.expected?.find((e) => e.eventId === eventId)?.endNodeId
+    )
+      return []
+    return [entry.fixedExit && !item.endNodeId ? { eventId, field } : entry]
+  })
+}
+
 // Compare parsed outcomes, not input or display text. Editing another order
 // must never answer a pending business question on the operator's behalf.
 function retainSuggestions(initial: RehearsalScene | undefined, expected: Expectation[]) {
   const editedFields: NonNullable<RehearsalScene['editedFields']> = []
-  let suggested = false
   let risk: RehearsalScene['risk']
   for (const value of expected) {
     const prior = initial?.sample.expected?.find((item) => item.eventId === value.eventId)
@@ -222,7 +242,8 @@ function retainSuggestions(initial: RehearsalScene | undefined, expected: Expect
       continue
     }
     if (prior.endNodeId && prior.reason === value.reason) {
-      if (sameDelivery(prior, value)) value.endNodeId = prior.endNodeId
+      if (sameDelivery(prior, value) || (initial && hasFixedExit(initial, value.eventId)))
+        value.endNodeId = prior.endNodeId
       else delete value.reason
     }
     if (initial?.expectationSource !== 'ai') continue
@@ -239,13 +260,18 @@ function retainSuggestions(initial: RehearsalScene | undefined, expected: Expect
       )
         editedFields.push({ eventId: value.eventId, field })
     }
-    if (Object.values(unchanged).every(Boolean)) suggested = true
     if (initial.risk?.eventId === value.eventId && unchanged[initial.risk.field])
       risk = initial.risk
   }
+  const suggested =
+    initial?.expectationSource === 'ai' &&
+    editedFields.length < expected.length * reviewField.options.length
   return {
-    expectationSource: suggested || risk ? 'ai' : undefined,
-    editedFields: (suggested || risk) && editedFields.length ? editedFields : undefined,
+    expectationSource: suggested ? 'ai' : undefined,
+    uncertainFields: suggested
+      ? remainingUncertainties(initial, expected, editedFields)
+      : undefined,
+    editedFields: suggested && editedFields.length ? editedFields : undefined,
     risk,
     question: risk || !initial?.expectationSource ? initial?.question : undefined,
   }

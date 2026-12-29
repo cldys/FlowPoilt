@@ -162,15 +162,29 @@ export class RehearsalsController {
       if (prior.id) return readSet(tx, owner, prior.id)
       let setId: string = randomUUID()
       let version = 1
+      let sourceDefinition = input.sourceDefinition
       if (baseId || copyOf) {
-        const source = await one<{ set_id: string; version: number; latest: boolean }>(
+        const source = await one<{
+          set_id: string
+          version: number
+          latest: boolean
+          original: RehearsalSetSnapshot['sourceDefinition']
+        }>(
           tx,
           `
-          SELECT set_id,version,NOT EXISTS(SELECT 1 FROM rehearsal_sets newer
+          SELECT set_id,version,s.source_definition AS original,NOT EXISTS(SELECT 1 FROM rehearsal_sets newer
             WHERE newer.set_id=s.set_id AND newer.version>s.version) AS latest
           FROM rehearsal_sets s WHERE s.id=$1 AND s.workflow_id=$2`,
           [baseId ?? copyOf, workflowId],
         )
+        // New candidates carry their unresolved fields. Older AI cases still
+        // need the original graph, including after supplementing a changed flow.
+        if (
+          sourceDefinition &&
+          source.original &&
+          scenes.some((s) => s.expectationSource === 'ai' && !s.uncertainFields)
+        )
+          sourceDefinition = source.original
         if (baseId) {
           if (!source.latest)
             throw new ConflictException('已有更新版本，请重新加载或复制成新组')
@@ -191,7 +205,7 @@ export class RehearsalsController {
           name,
           brief,
           JSON.stringify(scenes),
-          input.sourceDefinition,
+          sourceDefinition,
           input.generation,
         ],
       )

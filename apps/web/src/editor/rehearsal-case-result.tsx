@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   registry,
-  caseExpectations,
   checkText,
   checksDifference,
   type RehearsalCheck,
@@ -18,6 +17,8 @@ import {
   CaseValues,
   SceneDetail,
   behavior,
+  effectiveScene,
+  expectationBasis,
   revealCase,
   reward,
 } from './rehearsal-scenes'
@@ -122,31 +123,28 @@ export function CaseResult({
   const [expanded, toggle] = useState(run.scope === 'debug')
   const [step, inspect] = useState<SimulationStep>()
   const { state } = r
-  const expected = caseExpectations(s, r.criteria)
+  const effective = effectiveScene(s, r.criteria)
+  const { expected } = effective.sample
   const reviewed = r.checks?.some((c) => c.decision === 'accept' || c.decision === 'reject')
-  const diff =
-    r.assertions?.flatMap((a) =>
-      a.differences.filter(
-        (d) =>
-          !r.checks?.some(
-            (c) =>
-              c.eventId === a.eventId &&
-              c.decision === 'accept' &&
-              checksDifference(
-                c,
-                d.field,
-                expected?.find((e) => e.eventId === a.eventId),
-              ),
-          ),
-      ),
-    ) ?? []
+  // Preserve the original comparison, but let the question and its decision
+  // speak for a disputed field in both the row and its expanded details.
+  const comparisons = r.assertions?.map((a) => {
+    const want = expected?.find((e) => e.eventId === a.eventId)
+    const questions = r.checks?.filter((c) => c.eventId === a.eventId && c.kind === 'question')
+    const differences = a.differences.filter(
+      (d) => !questions?.some((c) => checksDifference(c, d.field, want, s)),
+    )
+    return { ...a, want, differences }
+  })
+  const diff = comparisons?.flatMap((a) => a.differences) ?? []
   const primary = diff.find((d) => d.field === 'error') ?? diff[0]
   const related =
     r.checks?.find((c) => c.status === 'failed') ?? r.checks?.find((c) => c.status === 'risk')
   const node = state.steps.find((st) => st.error)?.nodeId ?? primary?.nodeId ?? related?.nodeId
   const target = snapshot.nodes.find((n) => n.id === node)
   const label =
-    primary?.message.includes('限领') || related?.message.includes('跨日')
+    primary?.message.includes('限领') ||
+    (related && related.nodeId === node && /跨日|限领/.test(related.message))
       ? '限领规则'
       : primary?.message.includes('金额') ||
           (target?.type === 'condition' &&
@@ -188,7 +186,7 @@ export function CaseResult({
           {r.criteria?.length ? (
             <small>沿用已确认预期</small>
           ) : (
-            ai && <small>{s.editedFields?.length ? 'AI 建议 · 人工调整' : 'AI 建议'}</small>
+            ai && <small>{expectationBasis(s)}</small>
           )}
         </td>
         <td className="rhActual">
@@ -238,7 +236,7 @@ export function CaseResult({
             {expanded && (
               <div className="rhCaseDetails">
                 {summary && <Outcomes row={r} scene={s} previous={previous} review={review} />}
-                {r.assertions?.map((a) => {
+                {comparisons?.map((a) => {
                   if (
                     a.differences.some((d) => d.field === 'error') ||
                     (r.assertions?.length === 1 &&
@@ -246,7 +244,7 @@ export function CaseResult({
                       !reviewed)
                   )
                     return null
-                  const want = expected?.find((w) => w.eventId === a.eventId)
+                  const { want } = a
                   const event = s.sample.events.find((e) => e.eventId === a.eventId)
                   return (
                     <div key={a.eventId}>
@@ -321,7 +319,8 @@ export function CaseResult({
             )}
             {expanded && (
               <SceneDetail
-                scene={{ ...s, question: undefined, sample: { ...s.sample, expected } }}
+                result
+                scene={effective}
                 definition={run.set.sourceDefinition ?? snapshot}
               />
             )}

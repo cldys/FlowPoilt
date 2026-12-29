@@ -110,7 +110,7 @@ export async function advanceBatch(
     for (const item of results) {
       if (item.status === 'pending' || item.checks) continue
       const scene = set.scenes.find((s) => s.id === item.sceneId)!
-      item.checks = checkScene(scene, definitionSnapshot, item)
+      item.checks = checkScene(scene, definitionSnapshot, item, set.sourceDefinition)
       item.verdict = verdict(item)
     }
   const count = (status: RehearsalResult['status']) =>

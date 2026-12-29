@@ -1,4 +1,11 @@
-import { caseExpectations, checksDifference } from '@flowpilot/contracts'
+import {
+  caseExpectations,
+  checksDifference,
+  hasFixedExit,
+  reviewFieldsFor,
+  sameCouponAmounts,
+} from '@flowpilot/contracts'
+import { flowExpectations } from '@flowpilot/simulation-engine'
 import type {
   RehearsalResult,
   RehearsalCheck,
@@ -56,16 +63,20 @@ function strictBoundary({ rules }: Condition, values: Record<string, unknown>): 
   )
 }
 
-// Read only evidence that the simulator has already produced. No second execution or inferred reward.
+// The source graph can flag an unreliable legacy suggestion. It never
+// replaces the saved assertion or learns an answer from an execution.
 export function checkScene(
   scene: RehearsalScene,
   definition: WorkflowDefinition,
   result: RehearsalResult,
+  source: WorkflowDefinition = definition,
 ): RehearsalCheck[] {
   const { state, assertions } = result
   const { initialState, events } = scene.sample
   const suggested = scene.expectationSource === 'ai'
   const expected = caseExpectations(scene, result.criteria)
+  const legacy =
+    suggested && !scene.uncertainFields ? flowExpectations(source, scene.sample) : undefined
   const checks: RehearsalCheck[] = []
   const has = (type: string) => definition.nodes.some((n) => n.type === type)
   const issued = state.actions.filter((a) => a.kind === 'coupon' && a.outcome === '已发放')
@@ -170,6 +181,9 @@ export function checkScene(
         )
     }
     const assertion = assertions?.find((a) => a.eventId === eventId)
+    const wanted = expected?.find((e) => e.eventId === eventId)
+    const covered = (field: string) =>
+      checks.some((c) => c.eventId === eventId && checksDifference(c, field, wanted, scene))
     const ask = (field: ReviewField, message: string, nodeId = here) => {
       if (scene.editedFields?.some((c) => c.eventId === eventId && c.field === field)) return
       if (checks.some((c) => c.eventId === eventId && c.field === field)) return
@@ -219,9 +233,58 @@ export function checkScene(
         if (criterion.eventId === eventId) ask(criterion.field, '复测已确认的预期')
       if (suggested && scene.risk?.eventId === eventId && scene.question)
         ask(scene.risk.field, scene.question)
-      if (boundary && has('coupon'))
+      if (suggested && wanted) {
+        const projected = legacy?.get(eventId)
+        const uncertain =
+          scene.uncertainFields?.filter((f) => f.eventId === eventId).map((f) => f.field) ??
+          projected?.uncertain ??
+          (projected ? [] : reviewFieldsFor(source))
+        const fields = projected ? reviewFieldsFor(source) : uncertain
+        for (const field of fields) {
+          if (field === 'reason') continue
+          const differs =
+            projected &&
+            (field === 'couponsFen'
+              ? !sameCouponAmounts(wanted.couponsFen, projected.couponsFen)
+              : wanted[field] !== projected[field])
+          if (!uncertain.includes(field) && !differs) continue
+          if (field === 'couponsFen' && projected?.reason === '已领取') {
+            ask(
+              field,
+              '按原流程的限领规则，该用户已领取。请确认本笔是否还应发券。',
+              steps.find((s) => s.type === 'coupon')?.nodeId,
+            )
+          } else {
+            const label = { couponsFen: '发券结果', points: '积分变动', sms: '短信条数' }[field]
+            ask(
+              field,
+              (uncertain.includes(field)
+                ? '流程无法确定这笔预期'
+                : 'AI 建议与原流程规则不一致') +
+                '，请确认' +
+                label +
+                '。',
+            )
+          }
+        }
+        const differentExit = projected?.endNodeId
+          ? (wanted.endNodeId && projected.endNodeId !== wanted.endNodeId) ||
+            (wanted.reason !== undefined &&
+              projected.reason !== undefined &&
+              wanted.reason !== projected.reason)
+          : uncertain.includes('reason') ||
+            (uncertain.length > 0 &&
+              !hasFixedExit(scene, eventId) &&
+              assertion?.differences.some((d) => d.field === 'reason'))
+        if (differentExit && !covered('reason')) ask('reason', '请确认这笔事件的结束结果。')
+      }
+      // A new boundary or notification on the modified graph cannot
+      // downgrade a discrepancy with a previously established expectation.
+      const open = (field: ReviewField) =>
+        !assertion?.differences.some((d) => d.field === field)
+      if (boundary && has('coupon') && open('couponsFen'))
         ask('couponsFen', '恰好处在条件边界，本次发券结果符合预期吗？', boundary.nodeId)
-      if (boundary && !has('coupon') && has('sms'))
+      if (boundary && !has('coupon') && has('sms') && open('sms'))
         ask('sms', '恰好处在条件边界，本次提醒次数符合预期吗？', boundary.nodeId)
       const repeat = actions.find(
         (a) =>
@@ -235,13 +298,14 @@ export function checkScene(
               state.actions.indexOf(prev) < state.actions.indexOf(a),
           ),
       )
-      if (repeat) ask('couponsFen', '同一用户再次领到同种券，符合预期吗？', repeat.nodeId)
+      if (repeat && !assertion)
+        ask('couponsFen', '同一用户再次领到同种券，符合预期吗？', repeat.nodeId)
       const notification = actions.find(
         (a, i) =>
           a.kind === 'sms' &&
           actions.slice(0, i).some((p) => p.kind === 'coupon' && p.outcome !== '已发放'),
       )
-      if (notification)
+      if (notification && open('sms'))
         ask('sms', '发券被拦截后仍发送了短信，符合预期吗？', notification.nodeId)
       if (
         !assertion &&
@@ -268,14 +332,10 @@ export function checkScene(
           status: 'passed',
           message: suggested ? '与用例预期一致' : '与独立预期一致',
         })
-      const wanted = expected?.find((e) => e.eventId === eventId)
       for (const diff of assertion.differences) {
         // A disputed field is decided once, by the corresponding question or
         // carried answer. All unrelated deviations keep their own failure.
-        if (
-          checks.some((c) => c.eventId === eventId && checksDifference(c, diff.field, wanted))
-        )
-          continue
+        if (covered(diff.field)) continue
         checks.push({
           eventId,
           nodeId: diff.nodeId,
@@ -314,11 +374,9 @@ export function checkScene(
     )
       missing('未经过目标等待节点')
     else if (!assertion && (!scene.check || scene.check === 'business')) {
-      const fields: ReviewField[] = []
-      if (has('coupon')) fields.push('couponsFen')
-      if (has('points')) fields.push('points')
-      if (has('sms')) fields.push('sms')
-      if (!fields.length || (steps.some((s) => s.wake) && has('user'))) fields.push('reason')
+      const fields = reviewFieldsFor(definition)
+      if (!fields.includes('reason') && steps.some((s) => s.wake) && has('user'))
+        fields.push('reason')
       for (const field of fields)
         ask(
           field,

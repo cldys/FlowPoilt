@@ -10,7 +10,7 @@ import {
   type SimulationEvent,
   type WorkflowDefinition,
 } from '@flowpilot/contracts'
-import { eventNames, triggerEvent } from './scene-form-data'
+import { eventNames, remainingUncertainties, triggerEvent } from './scene-form-data'
 import { time } from './rehearsal-history'
 import { Dialog } from './transfer'
 
@@ -21,17 +21,60 @@ export function revealCase(button: HTMLButtonElement) {
 
 export const behavior = (e: SimulationEvent) =>
   e.type === 'order.paid' ? '支付 ' + e.paidAmountFen / 100 + ' 元' : eventNames[e.type]
-export function reward(e: Expectation) {
-  return (
-    [
-      ...e.couponsFen.map((n) => n / 100 + ' 元券'),
-      e.points && e.points + ' 积分',
-      e.sms && e.sms + ' 条短信',
-      e.reason,
-    ]
-      .filter(Boolean)
-      .join(' · ') || '不发放'
+
+// A carried answer must update the source labels alongside the previewed values.
+export function effectiveScene(
+  scene: RehearsalScene,
+  carried: Parameters<typeof caseExpectations>[1],
+): RehearsalScene {
+  if (!carried?.length || scene.expectationSource !== 'ai') return scene
+  const expected = caseExpectations(scene, carried)
+  if (!expected) return scene
+  const resolved = carried.some(
+    (c) => c.eventId === scene.risk?.eventId && c.field === scene.risk?.field,
   )
+  return {
+    ...scene,
+    sample: { ...scene.sample, expected },
+    uncertainFields: remainingUncertainties(scene, expected, carried),
+    editedFields: [
+      ...(scene.editedFields ?? []),
+      ...carried.map(({ eventId, field }) => ({ eventId, field })),
+    ],
+    ...(resolved && { question: undefined, risk: undefined }),
+  }
+}
+
+export function expectationBasis(scene: RehearsalScene, eventId?: string) {
+  const fields = scene.uncertainFields?.filter((e) => !eventId || e.eventId === eventId)
+  const labels = { couponsFen: '发券', points: '积分', sms: '短信', reason: '结束结果' }
+  const suggestions = [...new Set(fields?.map((e) => labels[e.field]))]
+  const edited = scene.editedFields?.some((e) => !eventId || e.eventId === eventId)
+  return [
+    fields ? '流程规则' : 'AI 建议',
+    suggestions.length && 'AI 建议（' + suggestions.join('、') + '）',
+    edited && '人工调整',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function needsConfirmation(scene: RehearsalScene, id?: string) {
+  return (
+    (scene.risk && (!id || scene.risk.eventId === id)) ||
+    scene.uncertainFields?.some((e) => !id || e.eventId === id)
+  )
+}
+
+export function reward(e: Expectation) {
+  const benefits = [
+    ...e.couponsFen.map((n) => n / 100 + ' 元券'),
+    e.points && e.points + ' 积分',
+    e.sms && e.sms + ' 条短信',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return [benefits || '不发放', e.reason].filter(Boolean).join(' · ')
 }
 const actionTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
@@ -112,7 +155,6 @@ export function CaseValues({ values }: { values: Expectation[] }) {
               {e.userId} · {e.orderId ?? e.eventId} ·{' '}
             </span>
           )}
-          {!e.sms && !e.points && !e.couponsFen.length && e.reason && '不发放 · '}
           {reward(e)}
         </div>
       ))}
@@ -124,9 +166,11 @@ export function CaseValues({ values }: { values: Expectation[] }) {
 export function SceneDetail({
   scene,
   definition,
+  result,
 }: {
   scene: RehearsalScene
   definition?: WorkflowDefinition
+  result?: boolean
 }) {
   const { events, expected, initialState } = scene.sample
   const node = definition?.nodes.find((n) => n.id === scene.targetNodeId)
@@ -138,7 +182,7 @@ export function SceneDetail({
       <small>
         检查依据 ·{' '}
         {scene.expectationSource === 'ai'
-          ? 'AI 建议预期'
+          ? expectationBasis(scene)
           : expected
             ? '场景预期'
             : scene.check
@@ -147,7 +191,7 @@ export function SceneDetail({
         {node && ' · ' + registry[node.type].label + '（' + node.id + '）'}
         {scene.angles.length > 0 && ' · ' + scene.angles.join('、')}
       </small>
-      {scene.question && <div>待核实 · {scene.question}</div>}
+      {!result && scene.question && <div>待确认 · {scene.question}</div>}
       <div>
         起点 {time(initialState.startAt)} · {userSummary(scene, definition)} · 北京时间
       </div>
@@ -176,9 +220,17 @@ export function SceneDetail({
             {time(e.occurredAt)}　{e.userId} · {behavior(e)}
             {e.type === 'order.paid' && '（' + e.orderId + '）'}
             {want ? ' → 预期 ' + reward(want) : aux ? ' · 辅助事件' : ''}
+            {want &&
+              scene.expectationSource === 'ai' &&
+              (expected?.length ?? 0) > 1 &&
+              ' · ' + expectationBasis(scene, e.eventId)}
+            {!result && want && needsConfirmation(scene, e.eventId) && (
+              <span className="rhRisk"> · 待确认</span>
+            )}
             {want?.endNodeId && (
               <small>
-                预期结束节点 · {end && end.type === 'end' ? end.config.reason : '原节点'}（
+                预期结束节点 ·{' '}
+                {want.reason ?? (end && end.type === 'end' ? end.config.reason : '原节点')}（
                 {want.endNodeId}）
               </small>
             )}
@@ -295,7 +347,7 @@ export function SceneTable({
           <>
             <span className="rhFill" />
             {scenes.some((s) => s.expectationSource === 'ai') && (
-              <small>AI 提供建议预期，可在执行前编辑</small>
+              <small>预期可编辑，待确认项可在执行后核对</small>
             )}
             {undo && (
               <button disabled={busy} onClick={undo}>
@@ -353,24 +405,8 @@ export function SceneTable({
             {scenes.map((s) => {
               const more = opened === s.id
               const carried = set.carried?.filter((c) => c.sceneId === s.id) ?? []
-              const expected = caseExpectations(s, carried)
-              const resolved = carried.some(
-                (c) => c.eventId === s.risk?.eventId && c.field === s.risk?.field,
-              )
-              const effective =
-                carried.length && expected
-                  ? {
-                      ...s,
-                      sample: { ...s.sample, expected },
-                      ...(s.expectationSource === 'ai' && {
-                        editedFields: [
-                          ...(s.editedFields ?? []),
-                          ...carried.map(({ eventId, field }) => ({ eventId, field })),
-                        ],
-                      }),
-                      ...(resolved && { question: undefined, risk: undefined }),
-                    }
-                  : s
+              const effective = effectiveScene(s, carried)
+              const { expected } = effective.sample
               const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
                 if (!more) revealCase(event.currentTarget)
                 open(more ? undefined : s.id)
@@ -403,7 +439,7 @@ export function SceneTable({
                         {more ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                         <span>{s.name}</span>
                       </button>
-                      {effective.risk && <small className="rhRisk">潜在风险</small>}
+                      {needsConfirmation(effective) && <small className="rhRisk">待确认</small>}
                       {unsuitable(s, definition) && (
                         <div className="rhWarning">{unsuitable(s, definition)}</div>
                       )}
@@ -419,6 +455,9 @@ export function SceneTable({
                         (s.check && s.check !== 'business'
                           ? checkLabels[s.check]
                           : '业务意图待核实')
+                      )}
+                      {s.expectationSource === 'ai' && !carried.length && (
+                        <small>{expectationBasis(s)}</small>
                       )}
                       {carried.map((x, i) => (
                         <small key={i}>沿用已确认预期 · {x.label}</small>

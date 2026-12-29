@@ -26,14 +26,32 @@ export const rehearsalScene = z
     targetNodeId: label(64).optional(),
     question: label(300).optional(),
     expectationSource: z.literal('ai').optional(),
+    // Absent on older cases. Empty when the rules resolve every suggested field.
+    uncertainFields: z
+      .array(fieldRef.extend({ fixedExit: z.literal(true).optional() }))
+      .max(400)
+      .optional(),
     risk: fieldRef.optional(),
     editedFields: z.array(fieldRef).max(400).optional(),
     check: z.enum(['business', 'stock', 'timing', 'recipient', 'points']).optional(),
     sample: simulationExample,
   })
-  .superRefine(({ sample, expectationSource, question, risk, editedFields }, ctx) => {
+  .superRefine((scene, ctx) => {
+    const { sample, expectationSource, uncertainFields, question, risk, editedFields } = scene
     if (
       (expectationSource === 'ai' && (!sample.expected || !!question !== !!risk)) ||
+      (uncertainFields &&
+        (expectationSource !== 'ai' ||
+          new Set(uncertainFields.map((f) => f.eventId + '.' + f.field)).size !==
+            uncertainFields.length ||
+          uncertainFields.some(({ eventId, field, fixedExit }) => {
+            const expected = sample.expected?.find((e) => e.eventId === eventId)
+            return (
+              !expected ||
+              (fixedExit && (field === 'reason' || !expected.endNodeId)) ||
+              editedFields?.some((c) => c.eventId === eventId && c.field === field)
+            )
+          }))) ||
       editedFields?.some(
         ({ eventId, field }) =>
           expectationSource !== 'ai' ||

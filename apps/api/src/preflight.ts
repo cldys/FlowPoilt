@@ -9,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { EntityManager } from 'typeorm'
 import {
   rehearsalScene,
+  reviewFieldsFor,
   type AiCall,
   type AiEvent,
   type AiInput,
@@ -18,6 +19,7 @@ import {
   type WorkflowDefinition,
 } from '@flowpilot/contracts'
 import { requestModel, type Gateway } from '@flowpilot/database'
+import { flowExpectations } from '@flowpilot/simulation-engine'
 import { prepare } from './rehearsals-engine'
 import { requireRehearsalStorage } from './rehearsal-storage'
 import { planFor, sampleStart, scenarioIdentity } from './preflight-plan'
@@ -39,6 +41,7 @@ function casePrompt(definition: WorkflowDefinition) {
       sampleStart +
       '","openingStock":10,"users":[{"userId":"U1","isMember":true}]},"events":[],"expected":[]}}]}。不要输出实际结果、判定、代码或无关字段。',
     '按当前流程独立推算预期，sample.expected 必填。每笔触发恰好一项，照抄该事件 eventId、userId，支付触发还要照抄 orderId。辅助事件绝不写预期。couponsFen 是成功发放的每张券面额数组（分），points 是本次增加的积分总数，sms 是短信条数。没有发放也要完整填写 []、0、0。注意同一模板共享库存和限领，库存不足或已领取不发券。',
+    '对同一用户和同一券模板，limit=campaign 表示整个活动只能成功领取一次，跨零点仍不能再领。day 按触发时刻的北京时间自然日，每日一次。order 按订单号一次，非支付触发按事件编号。相同模板的库存由所有用户共享。条件不满足或发券被拦截时，不消耗库存和领取机会。先核对之前的成功领取，再看库存，后续按 coupon.issued 判断。只在流程规则无法消除业务疑点时提出问题，正常限领拦截无需提问。',
     '本流程每一项 expected 严格填写这些字段：' +
       expectedFields.join('、') +
       '。reason 只填预期到达的 end 节点代号（如 N8），相同权益也要区分不同结局。发券被限领或库存拦截时也要沿 edges 找到实际结束节点。',
@@ -131,6 +134,7 @@ function candidate(
     'id' in obj ||
     'name' in obj ||
     'expectationSource' in obj ||
+    'uncertainFields' in obj ||
     'editedFields' in obj
   )
     return
@@ -174,7 +178,7 @@ function candidate(
       (edge) =>
         edge.target === item.reason && plan.targets.get(edge.source!)?.type === 'coupon',
     )
-    item.reason = afterCoupon ? undefined : end.config.reason
+    item.reason = afterCoupon ? undefined : end.config.reason.trim()
     if ((item.points && !types.has('points')) || (item.sms && !types.has('sms'))) return
   }
   if (
@@ -283,7 +287,7 @@ export async function generatePreflight(
     const { content } = await requestModel(gateway, {
       json: true,
       attempt: n,
-      promptVersion: 'preflight-v4',
+      promptVersion: 'preflight-v5',
       signal,
       log,
       messages: [
@@ -330,6 +334,30 @@ export async function generatePreflight(
         generation.duplicates++
         continue
       }
+      // Resolve only after validation. The model cannot declare its own answers verified.
+      const projected = flowExpectations(definition, scene.sample)
+      const uncertainFields: NonNullable<RehearsalScene['uncertainFields']> = []
+      scene.sample.expected = scene.sample.expected!.map((item) => {
+        const rule = projected.get(item.eventId)
+        if (rule && !rule.uncertain) return rule
+        const fields = rule?.uncertain ?? reviewFieldsFor(definition)
+        for (const field of fields)
+          uncertainFields.push({
+            eventId: item.eventId,
+            field,
+            ...(rule?.endNodeId && { fixedExit: true }),
+          })
+        if (!rule) return item
+        // The model may be needed for one branch even though earlier benefits are fixed.
+        return {
+          ...item,
+          ...(rule.endNodeId && { endNodeId: rule.endNodeId, reason: rule.reason }),
+          couponsFen: fields.includes('couponsFen') ? item.couponsFen : rule.couponsFen,
+          points: fields.includes('points') ? item.points : rule.points,
+          sms: fields.includes('sms') ? item.sms : rule.sms,
+        }
+      })
+      scene.uncertainFields = uncertainFields
       seen.add(key)
       scenes.push(scene)
     }

@@ -108,14 +108,15 @@ test('只选数量，在线请求取未保存的画布并脱敏，执行和历�
   assert.match(payload, /15000/)
   const row = panel.getByRole('row').filter({ hasText: '会员支付 150 元' })
   assert.match(await row.innerText(), /不发放/)
-  assert.match(await row.innerText(), /潜在风险/)
+  assert.match(await row.innerText(), /待确认/)
+  assert.match(await row.innerText(), /流程规则/)
   await click('会员支付 150 元')
   await panel.locator('.rhSceneDetail').filter({ hasText: '检查支付门槛' }).waitFor()
-  await see('待核实 · 本次购买是否应当发券？')
+  await see('待确认 · 本次购买是否应当发券？')
   assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
   const run = async () => {
     await click('执行用例（1）')
-    await panel.locator('.rhResult').filter({ hasText: '潜在风险' }).waitFor()
+    await panel.locator('.rhResult').filter({ hasText: '潜在风险 · 待确认' }).waitFor()
     await click('详情')
     await button('去确认').waitFor()
   }

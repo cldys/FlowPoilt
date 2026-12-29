@@ -60,7 +60,7 @@ async function setup(ctx, scenes) {
   return { api, start, set }
 }
 
-test('AI 用例直接对照，缺少目标覆盖与实际偏差分开，仅临界值需要确认', async (t) => {
+test('历史 AI 建议与生成时规则冲突或边界有疑点时待确认，普通结果直接对照', async (t) => {
   await withHttp(t, async (ctx) => {
     const normal = payment('normal', 10001, [2000])
     const missed = payment('declined', 9999, [])
@@ -74,13 +74,144 @@ test('AI 用例直接对照，缺少目标覆盖与实际偏差分开，仅临�
     const run = await start()
     assert.deepEqual(
       run.results.map((r) => r.verdict),
-      ['passed', 'passed', 'failed', 'risk'],
+      ['passed', 'passed', 'risk', 'risk'],
     )
-    assert.equal(run.summary.questions, 1)
+    assert.equal(run.summary.questions, 2)
+    assert.deepEqual(benefits(run), [])
     assert.deepEqual(run.results[2].state, run.results[0].state)
     assert.equal(run.results[2].assertions[0].differences[0].field, 'couponsFen')
     assert.equal(run.results[3].checks.find((x) => x.status === 'risk').field, 'couponsFen')
     assert.deepEqual(await ctx.db.query('SELECT * FROM demo_actions'), [])
+  })
+})
+
+test('原活动限领一次，历史 AI 误建议两次发券，第二笔待确认、不计漏发且不改旧用例', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const scenes = ['short', 'midnight'].map((id, i) => {
+      const scene = payment(id, 10001, [2000])
+      const ids = { eventId: 'E2', orderId: 'O2' }
+      scene.sample.events.push({
+        ...scene.sample.events[0],
+        ...ids,
+        occurredAt: i ? '2026-12-02T00:01:00+08:00' : '2026-12-01T10:01:00+08:00',
+      })
+      scene.sample.expected.push({ ...scene.sample.expected[0], ...ids })
+      return scene
+    })
+    const { api, set, start } = await setup(ctx, scenes)
+    const original = await start()
+    assert.equal(original.summary.risk, 2)
+    assert.equal(original.summary.failed, 0)
+    assert.equal(original.summary.questions, 2)
+    assert.deepEqual(benefits(original), [])
+    for (const row of original.results) {
+      const question = row.checks.find((c) => c.kind === 'question')
+      assert.equal(question.eventId, 'E2')
+      assert.equal(question.field, 'couponsFen')
+      assert.match(question.message, /限领/)
+      assert.deepEqual(question.actual, [])
+      assert.equal(row.state.inventory[0].remaining, 1)
+    }
+    const reviewed = await api(runs + '/' + original.id + '/reviews', {
+      sceneId: 'short',
+      eventId: 'E2',
+      field: 'couponsFen',
+      decision: 'accept',
+      version: original.version,
+      requestId: randomUUID(),
+    })
+    assert.equal(reviewed.summary.passed, 1)
+    assert.equal(reviewed.summary.risk, 1)
+    const next = await start()
+    assert.deepEqual(
+      next.results.map((r) => r.verdict),
+      ['passed', 'risk'],
+    )
+    assert.deepEqual((await api(sets + '/' + set.id)).scenes, scenes)
+    assert.deepEqual(
+      (await api(runs + '/' + original.id)).results[0].assertions,
+      original.results[0].assertions,
+    )
+  })
+})
+
+test('在改后的画布补充新用例，不改变原有 AI 建议的核对依据', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const old = payment('old', 12000, [2000])
+    const { api, set } = await setup(ctx, [old])
+    const changed = structuredClone(set.sourceDefinition)
+    changed.nodes.find((n) => n.type === 'condition').config.when.rules[1].value = 15000
+    const added = { ...payment('added', 14000, []), uncertainFields: [] }
+    const newer = await api(sets, {
+      workflowId: set.workflowId,
+      baseId: set.id,
+      requestId: randomUUID(),
+      name: '补充后的用例',
+      brief: '',
+      sourceDefinition: changed,
+      scenes: [old, added],
+    })
+    const run = await api(runs, {
+      workflowId: set.workflowId,
+      setVersionId: newer.id,
+      sceneIds: ['old', 'added'],
+      definitionSnapshot: changed,
+      requestId: randomUUID(),
+    })
+    assert.deepEqual(
+      run.results.map((r) => r.verdict),
+      ['failed', 'passed'],
+    )
+  })
+})
+
+test('改图收紧为严格门槛，原有明确满额预期仍能发现真实偏差', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const { api, draft } = await fixture(ctx)
+    const document = c.template('reward')
+    const { id: workflowId } = await draft(document)
+    const scene = payment('boundary', 10000, [2000])
+    scene.uncertainFields = []
+    const set = await api(sets, {
+      workflowId,
+      sourceDefinition: document.definition,
+      scenes: [scene],
+      name: '满额',
+      brief: '',
+      requestId: randomUUID(),
+    })
+    document.definition.nodes.find(
+      (n) => n.type === 'condition',
+    ).config.when.rules[1].operator = 'gt'
+    const run = await api(runs, {
+      workflowId,
+      setVersionId: set.id,
+      definitionSnapshot: document.definition,
+      sceneIds: [scene.id],
+      requestId: randomUUID(),
+    })
+    assert.equal(run.summary.failed, 1)
+    assert.deepEqual(benefits(run), ['漏发 20 元券 × 1'])
+  })
+})
+
+test('无法推导的 AI 预期即使碰巧相同也待确认，人工字段不降级', async (t) => {
+  await withHttp(t, async (ctx) => {
+    const match = payment('same', 12000, [2000])
+    const mismatch = payment('diff', 12000, [])
+    const edited = payment('edited', 12000, [])
+    for (const scene of [match, mismatch])
+      scene.uncertainFields = [{ eventId: 'E1', field: 'couponsFen' }]
+    edited.uncertainFields = []
+    edited.editedFields = [{ eventId: 'E1', field: 'couponsFen' }]
+    const { start } = await setup(ctx, [match, mismatch, edited])
+    const run = await start()
+    assert.deepEqual(
+      run.results.map((r) => r.verdict),
+      ['risk', 'risk', 'failed'],
+    )
+    assert.deepEqual(benefits(run), ['多发 通用满减券 20 元券 × 1'])
+    assert.equal(run.summary.questions, 2)
   })
 })
 
@@ -207,6 +338,7 @@ test('确认发券疑点不覆盖同一笔短信差异，原判断流水保持�
   await withHttp(t, async (ctx) => {
     const scene = payment('separate', 10000, [2000])
     scene.sample.expected[0].sms = 1
+    scene.editedFields = [{ eventId: 'E1', field: 'sms' }]
     const { api, start, set } = await setup(ctx, [scene])
     const flow = structuredClone(set.sourceDefinition)
     const toEnd = flow.edges.find((edge) => edge.source === 'coupon')

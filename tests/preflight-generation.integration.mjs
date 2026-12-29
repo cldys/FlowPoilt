@@ -27,6 +27,9 @@ test('AI 用例按触发事件绑定预期和可选风险，旧记录兼容', ()
   assert.ok(c.rehearsalScene.safeParse(ai).success)
   for (const patch of [
     { sample: old.sample },
+    { uncertainFields: [{ eventId: 'E9', field: 'couponsFen' }] },
+    { uncertainFields: [ai.risk, ai.risk] },
+    { expectationSource: undefined, question: undefined, risk: undefined, uncertainFields: [] },
     { expectationSource: undefined },
     { editedFields: [ai.risk] },
     { editedFields: [{ ...ai.risk, eventId: 'missing' }] },
@@ -113,7 +116,7 @@ test('无原文，自定义未保存配置、金额上下差一分、脱敏、�
       assert.equal(done.type, 'done', done.text)
       assert.equal(done.generation.requested, 3)
       assert.equal(done.generation.batches, 1)
-      assert.equal(done.call.promptVersion, 'preflight-v4')
+      assert.equal(done.call.promptVersion, 'preflight-v5')
       assert.equal(done.call.outputTokens, 222)
       assert.deepEqual(
         done.scenes.map((s) => s.sample.events[0].paidAmountFen),
@@ -499,6 +502,190 @@ test('多笔预期按实际触发顺序展示，拒收零元券与模型附加�
       )
       assert.equal(done.generation.invalid, 4)
       assert.equal(done.scenes.length, 1)
+    },
+  )
+})
+
+test('智能分类决定发券路径时只提供建议，模型不能自行声明已核实的规则', async (t) => {
+  await usingModel(
+    t,
+    (context) => {
+      const raw = candidate(context, 11000)
+      raw.angles = ['条件分支']
+      const coupon = context.nodes.find((n) => n.type === 'coupon')
+      raw.sample.expected[0].couponsFen = [2000]
+      raw.sample.expected[0].reason = context.edges.find((e) => e.source === coupon.id).target
+      // A can consume at most one of the two coupons. B qualifies regardless of classification.
+      const second = { userId: 'B', orderId: 'O2', eventId: 'E2' }
+      raw.sample.initialState.users.push({ userId: 'B', isMember: true })
+      raw.sample.events.push({ ...raw.sample.events[0], ...second, paidAmountFen: 12000 })
+      raw.sample.expected.push({ ...raw.sample.expected[0], ...second, couponsFen: [] })
+      const scarce = structuredClone(raw)
+      scarce.sample.initialState.openingStock = 1
+      scarce.sample.expected[1].reason = context.edges.find(
+        (edge) => edge.sourcePort === 'no',
+      ).target
+      return {
+        scenes: context.batch === 1 ? [{ ...raw, uncertainFields: [] }, raw, scarce] : [],
+      }
+    },
+    async ({ send, input, api, saved }) => {
+      const { definition } = input.document
+      const classify = c.createNode('classify')
+      const points = c.createNode('points')
+      definition.nodes.push(points, classify)
+      input.document.layout[points.id] = { x: 0, y: 5 }
+      definition.edges.push({ source: points.id, sourcePort: 'next', target: classify.id })
+      input.document.layout[classify.id] = { x: 10, y: 10 }
+      definition.edges.find((e) => e.target === 'condition').target = points.id
+      definition.edges.push({ source: classify.id, sourcePort: 'next', target: 'condition' })
+      const when = definition.nodes.find((n) => n.type === 'condition').config.when
+      when.logic = 'or'
+      when.rules = [
+        {
+          field: classify.id + '.category',
+          operator: 'eq',
+          value: classify.config.categories[0],
+        },
+        { field: 'paid.paidAmountFen', operator: 'gte', value: 12000 },
+      ]
+      const done = (await send({ rehearsal: rehearsalRequest(3) })).at(-1)
+      assert.equal(done.type, 'done', done.text)
+      assert.equal(done.generation.invalid, 1)
+      assert.equal(done.scenes.length, 2)
+      const [scene, scarce] = done.scenes
+      assert.deepEqual(scarce.uncertainFields, [
+        { eventId: 'E1', field: 'couponsFen' },
+        { eventId: 'E2', field: 'couponsFen', fixedExit: true },
+      ])
+      assert.equal(scarce.sample.expected[1].endNodeId, 'issued')
+      assert.equal(scarce.sample.expected[1].reason, undefined)
+      assert.equal(scene.sample.expected[0].points, 100)
+      assert.deepEqual(scene.sample.expected[1].couponsFen, [2000])
+      assert.deepEqual(scene.uncertainFields, [{ eventId: 'E1', field: 'couponsFen' }])
+      const set = await api('/rehearsals/sets', {
+        workflowId: saved.id,
+        requestId: randomUUID(),
+        sourceDefinition: definition,
+        name: '待核对',
+        brief: '',
+        scenes: [scene, scarce],
+      })
+      const run = await api('/rehearsals/runs', {
+        workflowId: saved.id,
+        setVersionId: set.id,
+        requestId: randomUUID(),
+        definitionSnapshot: definition,
+        sceneIds: [scene.id],
+      })
+      assert.equal(run.summary.risk, 1)
+      assert.equal(run.summary.failed, 0)
+      assert.equal(run.summary.questions, 1)
+      points.config.points = 200
+      const retry = await api('/rehearsals/runs', {
+        workflowId: saved.id,
+        setVersionId: set.id,
+        requestId: randomUUID(),
+        definitionSnapshot: definition,
+        sceneIds: [scene.id],
+      })
+      assert.equal(retry.summary.failed, 1)
+      assert.equal(retry.summary.questions, 1)
+      assert.equal(retry.results[0].checks.find((c) => c.status === 'risk').field, 'couponsFen')
+      assert.match(retry.results[0].checks.find((c) => c.status === 'failed').message, /积分/)
+      points.config.points = 100
+      when.rules = [{ field: 'paid.paidAmountFen', operator: 'gt', value: 12000 }]
+      const changed = await api('/rehearsals/runs', {
+        workflowId: saved.id,
+        setVersionId: set.id,
+        requestId: randomUUID(),
+        definitionSnapshot: definition,
+        sceneIds: [scene.id],
+      })
+      assert.equal(changed.summary.failed, 1)
+      assert.equal(changed.summary.questions, 1)
+      assert.equal(changed.results[0].checks.find((c) => c.status === 'failed').eventId, 'E2')
+      const wrongExit = await api('/rehearsals/runs', {
+        workflowId: saved.id,
+        setVersionId: set.id,
+        requestId: randomUUID(),
+        definitionSnapshot: definition,
+        sceneIds: [scarce.id],
+      })
+      assert.equal(wrongExit.summary.failed, 1)
+      assert.equal(wrongExit.summary.questions, 2)
+      const failure = wrongExit.results[0].checks.find((c) => c.status === 'failed')
+      assert.equal(failure.eventId, 'E2')
+      assert.match(failure.message, /结束分支/)
+      const corrected = c.caseExpectations(scarce, [
+        { sceneId: scarce.id, eventId: 'E2', field: 'couponsFen', expected: [2000] },
+      ])
+      assert.equal(corrected[1].endNodeId, 'issued')
+    },
+  )
+})
+
+test('在线建议两单都发券，入选前按活动限领、门槛及库存逐笔纠正，复测不按改图重算', async (t) => {
+  await usingModel(
+    t,
+    (context) => {
+      const repeat = (acrossDay) => {
+        const s = candidate(context, 10001)
+        const ids = { eventId: 'E2', orderId: 'O2' }
+        s.sample.events.push({
+          ...s.sample.events[0],
+          ...ids,
+          occurredAt: acrossDay ? '2026-12-17T00:01:00+08:00' : '2026-12-16T08:01:00+08:00',
+        })
+        s.sample.expected.push({ ...s.sample.expected[0], ...ids })
+        return s
+      }
+      const empty = candidate(context, 10001)
+      empty.sample.initialState.openingStock = 0
+      const under = candidate(context, 9999)
+      under.sample.expected = candidate(context, 10001).sample.expected
+      return { scenes: [repeat(false), repeat(true), empty, under] }
+    },
+    async ({ send, prompts, api, input, saved, db }) => {
+      input.document.definition.nodes.find((n) => n.id === 'excluded').config.reason =
+        ' 未达标 '
+      const done = (await send({ rehearsal: rehearsalRequest(4) })).at(-1)
+      assert.equal(done.type, 'done', done.text)
+      assert.deepEqual(
+        done.scenes.map((s) => s.sample.expected.map((e) => e.couponsFen)),
+        [[[2000], []], [[2000], []], [[]], [[]]],
+      )
+      assert.deepEqual(
+        done.scenes.map((s) => s.sample.expected.at(-1).reason),
+        ['已领取', '已领取', '库存不足', '未达标'],
+      )
+      assert.deepEqual(done.scenes[0].uncertainFields, [])
+      assert.match(prompts[0].messages[0].content, /campaign.*活动.*day.*北京.*order/)
+      assert.deepEqual(await db.query('SELECT id FROM rehearsal_runs'), [])
+      const set = await api('/rehearsals/sets', {
+        workflowId: saved.id,
+        requestId: randomUUID(),
+        name: '限领核对',
+        brief: '',
+        scenes: done.scenes,
+        sourceDefinition: input.document.definition,
+      })
+      const run = (definitionSnapshot) =>
+        api('/rehearsals/runs', {
+          workflowId: saved.id,
+          requestId: randomUUID(),
+          setVersionId: set.id,
+          definitionSnapshot,
+          sceneIds: done.scenes.map((s) => s.id),
+        })
+      const original = await run(input.document.definition)
+      assert.equal(original.summary.passed, 4)
+      const changed = structuredClone(input.document.definition)
+      changed.nodes.find((n) => n.type === 'coupon').config.limit = 'day'
+      const retry = await run(changed)
+      assert.equal(retry.summary.failed, 1)
+      assert.equal(retry.results[1].verdict, 'failed')
+      assert.equal(prompts.length, 1)
     },
   )
 })

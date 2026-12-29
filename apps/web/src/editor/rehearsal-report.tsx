@@ -222,7 +222,7 @@ export function RehearsalReport({
             )}
             <small>
               {results.some((r) => sceneOf(run, r.sceneId).expectationSource === 'ai')
-                ? '预期含 AI 建议，通过仅表示与用例预期一致'
+                ? '通过仅表示与用例预期一致'
                 : summary.passed - summary.technical + ' / ' + total + ' 个场景符合预期'}
               {summary.technical ? ' · 仅执行检查通过 ' + summary.technical + ' 个' : ''}
               {summary.errors ? ' · 执行异常 ' + summary.errors + ' 个' : ''}

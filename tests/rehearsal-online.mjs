@@ -136,7 +136,7 @@ async function generate(t, { api, token, request }, flow, document, count) {
         call.attempt === i + 1 &&
         call.messageId === last.messageId &&
         call.status === 'completed' &&
-        call.promptVersion === 'preflight-v4',
+        call.promptVersion === 'preflight-v5',
     ),
   )
   for (const { check, targetNodeId, expectationSource, sample } of scenes) {

@@ -194,7 +194,7 @@ test('在线预演能接收多笔用例拆成小帧的流，禁用提案工具�
     { provider: 'deepseek', model: 'deepseek-flash' },
     {
       messages: [],
-      promptVersion: 'preflight-v4',
+      promptVersion: 'preflight-v5',
       attempt: 1,
       json: true,
       log: async () => {},
